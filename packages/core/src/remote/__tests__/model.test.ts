@@ -3,6 +3,7 @@ import { createRemoteModel } from "../create-remote-model";
 import { createDeferredProvider } from "./fixtures/provider";
 import {
   capabilities,
+  groupedQuery,
   query,
   session,
   type Row,
@@ -104,6 +105,77 @@ describe("headless remote read model", () => {
     f.model.dispose();
     expect(publications).toBe(seen);
     expect(f.model.getSnapshot().displayCount).toBe(0);
+  });
+  it("loads and retries the last root ordinal at the safe integer limit", async () => {
+    const f = setup({ blockSize: 100 });
+    const end = Number.MAX_SAFE_INTEGER;
+    const last = end - 1;
+    const viewport = { start: last, end };
+    const block = { route: [], start: end - 91, end };
+    await f.ready(query, end);
+    const before = f.model.getSnapshot();
+    const demand = f.model.demandViewport(viewport);
+    const same = f.model.demandViewport(viewport);
+    expect(f.reads.map((read) => read.request)).toMatchObject([
+      { route: [], start: 0, end: 100 },
+      block,
+    ]);
+    const pending = f.model.getSnapshot();
+    expect(pending.readSlot(last)).toMatchObject({
+      kind: "loading",
+      ordinal: last,
+    });
+    f.reads[1]!.resolve({ ok: false, error: { code: "timeout" } });
+    await Promise.all([demand, same]);
+    const failed = f.model.getSnapshot();
+    expect(failed.readSlot(last)).toMatchObject({
+      kind: "error",
+      ordinal: last,
+      error: { code: "timeout" },
+    });
+    const retry = f.model.retry();
+    expect(f.reads[2]!.request).toMatchObject(block);
+    await f.read(2);
+    await retry;
+    expect(f.model.readSlot(last)).toMatchObject({
+      kind: "loaded",
+      node: { id: last, row: { value: last } },
+    });
+    expect(f.model.readSlot(end)).toBeUndefined();
+    expect(before.readSlot(last)?.kind).toBe("unloaded");
+    expect(pending.readSlot(last)?.kind).toBe("loading");
+    expect(failed.readSlot(last)?.kind).toBe("error");
+    f.model.dispose();
+  });
+  it("covers adjacent child blocks by sibling ordinal at the safe integer limit", async () => {
+    const f = setup({ blockSize: 4 });
+    const end = Number.MAX_SAFE_INTEGER;
+    const childCount = end - 1;
+    const route = [{ columnId: "value", key: 1 }];
+    const id = remoteGroupId(route);
+    await f.ready({ ...groupedQuery, aggregates: [] }, 1, [
+      { kind: "group", id, route, label: "one", childCount, aggregates: {} },
+    ]);
+    expect(f.model.setExpanded(id, true)).toBe(true);
+    const demand = f.model.demandViewport({ start: end - 3, end });
+    expect(f.reads.map((read) => read.request)).toMatchObject([
+      { route: [], start: 0, end: 4 },
+      { route, start: end - 7, end: end - 3 },
+      { route, start: end - 3, end },
+    ]);
+    expect(f.model.readSlot(end - 1)).toMatchObject({
+      kind: "loading",
+      route,
+      ordinal: end - 2,
+    });
+    await f.read(1, undefined, childCount);
+    await f.read(2, undefined, childCount);
+    await demand;
+    const loaded = [...f.model.getSnapshot().loadedEntries()];
+    expect(loaded.slice(1).map(({ index, node }) => [index, node.id])).toEqual(
+      Array.from({ length: 6 }, (_, i) => [end - 6 + i, end - 7 + i]),
+    );
+    f.model.dispose();
   });
   it("deduplicates demand and cancels obsolete viewport without accepting late data", async () => {
     const f = setup();

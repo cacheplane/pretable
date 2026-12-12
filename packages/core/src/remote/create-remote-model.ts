@@ -9,7 +9,11 @@ import {
 } from "./session";
 import { createRemoteScheduler } from "./scheduler";
 import { ModelRetention, wireBytes } from "./model-retention";
-import { createModelView, type ModelBlock } from "./model-view";
+import {
+  alignedModelBlock,
+  createModelView,
+  type ModelBlock,
+} from "./model-view";
 import {
   canonicalRemoteRoute,
   prepareRemoteQuery,
@@ -668,9 +672,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
         address.parent === null
           ? []
           : retention.groups.get(address.parent)!.route;
-      const start = Math.floor(address.ordinal / blockSize) * blockSize;
-      const block = { route, start, end: start + blockSize };
-      demands.set(rangeAddress(route, start, block.end), block);
+      const block = alignedModelBlock(route, address.ordinal, blockSize);
+      demands.set(rangeAddress(route, block.start, block.end), block);
       rank += Math.min(block.end - address.ordinal, address.end - rank);
       if (demands.size > 64) {
         retention.capacity = "minimum-visible-too-large";

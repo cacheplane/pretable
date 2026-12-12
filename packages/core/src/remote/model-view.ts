@@ -16,6 +16,17 @@ export interface ModelBlock {
   readonly start: number;
   readonly end: number;
 }
+/** Keep full aligned blocks even for short branches. Only the safe integer
+ * limit can shorten the exclusive end shared by requests and slot keys. */
+export function alignedModelBlock(
+  route: PretableRemoteRoute,
+  ordinal: number,
+  blockSize: number,
+): ModelBlock {
+  const start = ordinal - (ordinal % blockSize);
+  const end = start + Math.min(blockSize, Number.MAX_SAFE_INTEGER - start);
+  return { route, start, end };
+}
 export function createModelView<TRow extends object, TColumns>(
   state: RemoteSessionSnapshot<TRow>,
   retention: ModelRetention<TRow>,
@@ -113,8 +124,12 @@ export function createModelView<TRow extends object, TColumns>(
         .get(canonicalRemoteRoute(route))
         ?.get(address.ordinal);
       if (found) return found;
-      const start = Math.floor(address.ordinal / blockSize) * blockSize;
-      const key = rangeAddress(route, start, start + blockSize);
+      const { start, end } = alignedModelBlock(
+        route,
+        address.ordinal,
+        blockSize,
+      );
+      const key = rangeAddress(route, start, end);
       const error = state.errors?.[key];
       return Object.freeze(
         error
