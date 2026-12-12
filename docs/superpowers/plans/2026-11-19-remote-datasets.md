@@ -222,6 +222,12 @@ smoke evidence still fails one synchronous-command p95 (8.154 ms). Neither serie
 certifies a quiet host. Quiet-host reproduction and any resulting fixes remain
 required. See `status/remote-datasets/publication-budget.md`.
 
+The follow-ups in `6ca4dc80` and `7a432774` avoid full descriptor rebuilds
+for a single resident group toggle and correct large sibling offsets and final
+range addresses. The new checks pass with 365 core tests and unchanged window
+compatibility coverage. The timing evidence above predates these changes.
+Steps 4 and 5 of Task 9b remain open pending the repeated quiet-host check.
+
 ## Tasks
 
 ### Task 1: Compatibility baseline and executable window matrix

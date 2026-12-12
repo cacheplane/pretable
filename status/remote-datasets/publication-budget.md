@@ -1,6 +1,43 @@
-# Task 9 b: integrated publication processing budget
+# Task 9b — integrated publication processing budget
 
-Status: functional optimization and staged accounting implemented. **Repeated default-100 diagnostics still fail the scheduled preparation-slice maximum; quiet-host verification remains pending. Task 9 b is not complete.** Earlier failures and intermediate evidence below are preserved.
+**The timing gate is pending.** The recorded timing runs predate the incremental
+expansion change below. They include a failed preparation maximum and a failed
+synchronous command p95. The new work counts establish no elapsed-time result.
+
+## Incremental expansion follow-up
+
+At `6ca4dc80`, a single resident expansion or collapse with the same root count
+and group map shares the validated descriptors. It shallow-copies the branch map
+and replaces only interval lists along the affected path. A hidden branch keeps
+its updated extent until its parent reopens. Topology changes and pruning still
+use full validation. The current candidate owns the replacement geometry under
+the existing topology allowance. There is no chain of prior index versions.
+Copying map entries, scanning expansion intent and publishing loaded ranks still
+take work proportional to retained data.
+
+A deterministic public-model check used 100 million logical root positions,
+the default block size of 100, and 5,000 resident groups with child counts
+equal to the group ordinal modulo 13. It toggled ordinals
+`4999, 0, 2500, 13, 11, 2, 0, 2500, 12, 13, 4999, 11, 2, 12`.
+Across those 14 changes, full descriptor rebuilds fell from 14 to zero
+and descriptors revalidated by those rebuilds fell from 70,000 to zero.
+Both versions produced the expected 70,000 loaded positions, retained the
+original snapshot and made no additional provider reads after the initial 50.
+The publication and sparse-index tests cover the update path, hidden descendants,
+fallbacks, overflow refusal and exact rank lookup after a sibling with 2⁵² children.
+
+At `7a432774`, viewport demand and status slots share a single aligned sibling
+range calculation. The last block ends at `Number.MAX_SAFE_INTEGER` if the
+usual exclusive end would exceed it. Other blocks retain their existing bounds,
+including on short branches. The former request for the last root ordinal was
+rejected before the provider received it. The same request now loads that record.
+The model tests cover duplicate demand, failure, explicit retry, preserved
+snapshots and two adjacent blocks under an expanded parent at the count limit.
+
+Verification after these changes passed 365 core tests, 163 layout tests,
+201 renderer tests and 23 focused React windowing and eviction tests. Core lint,
+type checking, API extraction and both public consumer type checks passed.
+The timing series remains deferred.
 
 The original diagnostic and `layout-publication-performance.json` are preserved.
 `publication-before.json` reproduces 5000 resident group payloads, 5001 topology
