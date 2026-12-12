@@ -528,17 +528,34 @@ export class ModelRetention<TRow extends object> {
       protected: protectedRange,
     };
   }
+  private reuseIndex(
+    rootCount: number,
+    groups: Map<string, ModelGroup>,
+    expanded: Set<string>,
+  ): SparseIndex | undefined {
+    const previous = this.geometry;
+    if (previous?.rootCount !== rootCount || previous.groups !== groups) return;
+    if (previous.expanded === expanded) return previous.index;
+    const adding = expanded.size > previous.expanded.size;
+    const larger = adding ? expanded : previous.expanded;
+    const smaller = adding ? previous.expanded : expanded;
+    if (larger.size !== smaller.size + 1) return;
+    let changed: string | undefined;
+    for (const id of larger) {
+      if (smaller.has(id)) continue;
+      if (changed !== undefined) return;
+      changed = id;
+    }
+    if (changed !== undefined && this.residentGroups.has(changed))
+      return previous.index.withExpansion(changed, adding);
+  }
   private *indexSteps(
     rootCount: number,
     groups: Map<string, ModelGroup>,
     expanded: Set<string>,
   ): Generator<void, SparseIndex> {
-    if (
-      this.geometry?.rootCount === rootCount &&
-      this.geometry.groups === groups &&
-      this.geometry.expanded === expanded
-    )
-      return this.geometry.index;
+    const reused = this.reuseIndex(rootCount, groups, expanded);
+    if (reused) return reused;
     const index = new SparseIndex(rootCount, {
       maxNodes: this.cache.limits.topology,
       maxDepth: this.cache.limits.depth,
@@ -551,12 +568,8 @@ export class ModelRetention<TRow extends object> {
     return index;
   }
   index(rootCount: number, groups = this.groups, expanded = this.expanded) {
-    if (
-      this.geometry?.rootCount === rootCount &&
-      this.geometry.groups === groups &&
-      this.geometry.expanded === expanded
-    )
-      return this.geometry.index;
+    const reused = this.reuseIndex(rootCount, groups, expanded);
+    if (reused) return reused;
     const index = new SparseIndex(rootCount, {
       maxNodes: this.cache.limits.topology,
       maxDepth: this.cache.limits.depth,

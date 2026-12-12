@@ -61,21 +61,48 @@ async function ready(rootCount = 1) {
   await model.setQuery({ ...groupedQuery, aggregates: [] });
   return { model, id };
 }
-it("constructs one immutable geometry per expansion and reuses it during publication", async () => {
-  const { model, id } = await ready();
+it("publishes resident expansion and collapse without rebuilding accepted topology", async () => {
+  const { model, id } = await ready(2);
+  await model.demandViewport({ start: 0, end: 2 });
   const before = model.getSnapshot();
-  const builds = vi.spyOn(SparseIndex.prototype, "resolveBatch");
+  const builds = vi.spyOn(SparseIndex.prototype, "resolveBatchSteps");
+  const updates = vi.spyOn(SparseIndex.prototype, "withExpansion");
   expect(model.setExpanded(id, true)).toBe(true);
-  expect(builds).toHaveBeenCalledTimes(1);
-  expect(model.getSnapshot().displayCount).toBe(3);
-  expect(before.displayCount).toBe(1);
-  expect(before.readSlot(1)).toBeUndefined();
-  builds.mockClear();
   const expanded = model.getSnapshot();
+  expect(expanded.displayCount).toBe(4);
+  expect([...expanded.loadedEntries()].map((entry) => entry.index)).toEqual([
+    0, 3,
+  ]);
+  expect(expanded.readSlot(3)).toEqual(before.readSlot(1));
+  expect(before.displayCount).toBe(2);
+  expect(before.readSlot(2)).toBeUndefined();
   expect(model.setExpanded(id, false)).toBe(true);
-  expect(builds).toHaveBeenCalledTimes(1);
-  expect(model.getSnapshot().displayCount).toBe(1);
+  expect(model.getSnapshot().displayCount).toBe(2);
+  expect(model.getSnapshot().readSlot(1)).toEqual(before.readSlot(1));
   expect(expanded.readSlot(1)?.kind).toBe("unloaded");
+  expect(expanded.readSlot(3)).toEqual(before.readSlot(1));
+  expect(builds).not.toHaveBeenCalled();
+  expect(updates.mock.calls).toEqual([
+    [id, true],
+    [id, false],
+  ]);
+  model.dispose();
+});
+
+it("applies unresolved intent when a later range first supplies the descriptor", async () => {
+  const { model } = await ready(2);
+  const route = [{ columnId: "value", key: 2 }];
+  expect(model.setExpanded(remoteGroupId(route), true)).toBe(true);
+  const before = model.getSnapshot();
+  expect(before.displayCount).toBe(2);
+  await model.demandViewport({ start: 0, end: 2 });
+  expect(model.getSnapshot().displayCount).toBe(4);
+  expect(model.getSnapshot().readSlot(3)).toEqual({
+    kind: "unloaded",
+    route,
+    ordinal: 1,
+  });
+  expect(before.readSlot(3)).toBeUndefined();
   model.dispose();
 });
 
@@ -209,6 +236,62 @@ it("stages geometry atomically and rejects superseded or closed-scope candidates
   expect(retention.groups.size).toBe(0);
   expect(before.rowCount).toBe(1);
   expect(before.at(0)).toEqual({ parent: null, ordinal: 0 });
+});
+
+it("only reuses compatible geometry for an isolated resident intent change", async () => {
+  const { ModelRetention } = await import("../model-retention");
+  const retention = new ModelRetention<Row>({});
+  retention.begin(1);
+  const entries = [1, 2, 3].map((key) => {
+    const route = [{ columnId: "value", key }];
+    return {
+      kind: "group" as const,
+      id: remoteGroupId(route),
+      route,
+      label: String(key),
+      childCount: key,
+      aggregates: {},
+    };
+  });
+  const a = entries[0]!.id,
+    b = entries[1]!.id,
+    c = entries[2]!.id;
+  const range = {
+    ...session,
+    route: [],
+    start: 0,
+    end: 3,
+    siblingCount: 3,
+    entries,
+  };
+  const root = retention.prepare({
+    root: true,
+    additions: [retention.responseRecord(1, range, true)],
+    expanded: new Set([a]),
+  })!;
+  const before = root.index(3);
+  expect(root.commit()).toBe(true);
+  const both = new Set([a, b]);
+  const candidate = retention.prepare({ expanded: both })!;
+  const step = candidate.indexSteps(3).next();
+  expect(step.done && step.value?.rowCount).toBe(6);
+  candidate.discard();
+  expect(retention.index(3)).toBe(before);
+  expect(retention.preparationOwnership).toEqual({
+    builders: 0,
+    candidates: 0,
+    credits: 0,
+  });
+
+  // A net increase by one may still contain a removal and two additions.
+  const replaced = retention.index(3, retention.groups, new Set([b, c]));
+  expect(replaced.rowCount).toBe(8);
+  expect(replaced.rank(a, 0)).toBeUndefined();
+  expect(retention.index(4, retention.groups, both).rowCount).toBe(7);
+  const changed = new Map(retention.groups);
+  changed.set(b, { ...changed.get(b)!, childCount: 8 });
+  expect(retention.index(3, changed, both).rowCount).toBe(12);
+  expect(before.rowCount).toBe(4);
 });
 
 it("validates a root request without rebuilding retained row evidence", async () => {

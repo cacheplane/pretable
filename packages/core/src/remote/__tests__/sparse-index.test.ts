@@ -213,3 +213,132 @@ it("publishes a batch of descriptors and expansions atomically without per-node 
   expect(index.rowCount).toBe(11000);
   expect(index.allocatedNodes).toBe(1001);
 });
+
+it("visits only affected descriptors when toggling among 5000 accepted groups", () => {
+  const index = new SparseIndex(5000);
+  index.resolveBatch(
+    Array.from({ length: 5000 }, (_, ordinal) => ({
+      id: String(ordinal),
+      parent: null,
+      ordinal,
+      childCount: 3,
+    })),
+  );
+  const before = index.preparationWork;
+  index.setExpanded("2500", true);
+  expect(index.at(2503)).toEqual({ parent: "2500", ordinal: 2 });
+  expect(index.rank(null, 2501)).toBe(2504);
+  index.setExpanded("2500", false);
+  expect(index.rowCount).toBe(5000);
+  expect(index.preparationWork - before).toBe(2);
+});
+
+it("matches rebuilt ranks and spans through hidden changes and sibling insertions and removals", () => {
+  const groups = [
+    { id: "last", parent: null, ordinal: 6, childCount: 2 },
+    { id: "first", parent: null, ordinal: 0, childCount: 3 },
+    { id: "middle", parent: null, ordinal: 3, childCount: 4 },
+    { id: "empty", parent: null, ordinal: 1, childCount: 0 },
+    { id: "child", parent: "middle", ordinal: 2, childCount: 5 },
+    { id: "deep", parent: "child", ordinal: 1, childCount: 2 },
+  ];
+  let index = new SparseIndex(7);
+  index.resolveBatch(groups);
+  const open = new Set<string>();
+  const versions = [];
+  for (const id of [
+    "last",
+    "first",
+    "middle",
+    "empty",
+    "child",
+    "deep",
+    "middle",
+    "deep",
+    "middle",
+    "first",
+    "last",
+    "empty",
+    "child",
+    "middle",
+  ]) {
+    if (!open.delete(id)) open.add(id);
+    index = index.withExpansion(id, open.has(id));
+    const rebuilt = new SparseIndex(7);
+    rebuilt.resolveBatch(groups, open);
+    versions.push({ index, rebuilt });
+  }
+  for (const { index, rebuilt } of versions) {
+    expect(index.rowCount).toBe(rebuilt.rowCount);
+    for (let rank = 0; rank <= rebuilt.rowCount; rank++) {
+      expect(index.at(rank)).toEqual(rebuilt.at(rank));
+      expect(index.spanAt(rank)).toEqual(rebuilt.spanAt(rank));
+    }
+    for (const { id, childCount } of [{ id: null, childCount: 7 }, ...groups])
+      for (let ordinal = 0; ordinal < childCount; ordinal++)
+        expect(index.rank(id, ordinal)).toBe(rebuilt.rank(id, ordinal));
+  }
+});
+
+it("isolates pending intent and later mutable operations across versions", () => {
+  const original = new SparseIndex(2, { maxExpanded: 1 });
+  const pending = original.withExpansion("later", true);
+  const group = { id: "later", parent: null, ordinal: 0, childCount: 1 };
+  original.resolve(group);
+  expect(pending.allocatedNodes).toBe(1);
+  expect(() => pending.withExpansion("other", true)).toThrow("Expansion cap");
+  pending.resolve(group);
+  expect(pending.rowCount).toBe(3);
+  expect(original.rowCount).toBe(2);
+  const collapsed = pending.withExpansion("later", false);
+  pending.setExpanded("later", false);
+  collapsed.setExpanded("later", true);
+  expect(pending.rowCount).toBe(2);
+  expect(collapsed.rowCount).toBe(3);
+});
+
+it("refuses overflow in a hidden expanded ancestor without changing earlier geometry", () => {
+  const index = new SparseIndex(1);
+  index.resolveBatch(
+    [
+      {
+        id: "hidden",
+        parent: null,
+        ordinal: 0,
+        childCount: Number.MAX_SAFE_INTEGER - 1,
+      },
+      { id: "child", parent: "hidden", ordinal: 0, childCount: 1 },
+      { id: "deep", parent: "child", ordinal: 0, childCount: 1 },
+    ],
+    ["child"],
+  );
+  expect(() => index.withExpansion("deep", true)).toThrow(RangeError);
+  expect(() => index.withExpansion("hidden", true)).toThrow(RangeError);
+  expect(index.rowCount).toBe(1);
+  const visible = index
+    .withExpansion("child", false)
+    .withExpansion("hidden", true);
+  expect(visible.rowCount).toBe(Number.MAX_SAFE_INTEGER);
+  expect(visible.at(2)).toEqual({ parent: "hidden", ordinal: 1 });
+});
+
+it("keeps exact offsets after a large preceding expansion", () => {
+  const groups = [
+    { id: "a", parent: null, ordinal: 0, childCount: 2 ** 52 },
+    { id: "b", parent: null, ordinal: 1, childCount: 1 },
+  ];
+  const rebuilt = new SparseIndex(4);
+  rebuilt.resolveBatch(groups, ["a", "b"]);
+  const expected = 2 ** 52 + 3;
+  function check(index: SparseIndex) {
+    expect(index.rank(null, 2)).toBe(expected);
+    expect(index.at(expected)).toEqual({ parent: null, ordinal: 2 });
+    expect(index.spanAt(expected)).toEqual({
+      parent: null,
+      ordinal: 2,
+      end: expected + 2,
+    });
+  }
+  check(rebuilt);
+  check(rebuilt.withExpansion("a", false).withExpansion("a", true));
+});
