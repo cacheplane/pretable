@@ -32,6 +32,8 @@ export interface CellEditController<TRowId extends PretableRowId = string> {
     authorization?: CellEditAuthorization,
   ): Promise<void>;
   cancel(): void;
+  cancelHistoryEdit(): void;
+  reconcile(): void;
   invalidate(): void;
 }
 
@@ -335,6 +337,19 @@ export function createCellEditController<
           grid.moveFocus(moveDirection);
       } catch (err) {
         fail(s, err);
+      }
+    },
+    // Grid reconciliation can remove an editor without an editor event.
+    // Release only this session's lease. The owner may have other surfaces.
+    reconcile() {
+      if (session?.lease && !current(session)) invalidate();
+    },
+    cancelHistoryEdit() {
+      // A lease cancellation may be the result of invalidate() above. Never
+      // close a different session that replaced the one being released.
+      if (session?.lease && current(session)) {
+        invalidate();
+        grid.cancelEdit();
       }
     },
     cancel() {

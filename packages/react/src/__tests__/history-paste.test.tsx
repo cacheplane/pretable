@@ -351,3 +351,58 @@ test("Escape cancels only the owning grid's pending paste", async () => {
   fireEvent.keyDown(first!, { key: "Escape" });
   expect(history.getSnapshot().pending).toBeUndefined();
 });
+test.each(["beforeRowChange", "onPaste", "stale", "limit"])(
+  "preserves skipped and clipped counts after a %s save refusal",
+  async (reason) => {
+    const columns = [
+      column.accessor("name", {
+        type: "text",
+        editable: true,
+        setValue: ({ value }) => ({
+          name: reason === "limit" ? "X".repeat(524288) : value,
+        }),
+      }),
+      column.accessor("note", {
+        type: "text",
+        editable: true,
+        validate: () => "private rejection",
+      }),
+    ] as const;
+    const model = createLocalRowModel({ rows: [row], columns });
+    const history = createModelHistory(model, {
+      owner: 1,
+      policy: { generation: () => 1, authorize: () => true },
+    });
+    const veto = () => {
+      throw new Error("private veto");
+    };
+    const onPaste = () => {
+      if (reason === "onPaste") veto();
+      if (reason === "stale")
+        model.applyTransaction({
+          update: [{ id: 1, changes: { note: "locked" } }],
+        });
+    };
+    render(
+      <PretableSurface
+        {...props}
+        model={model}
+        history={history}
+        onPaste={onPaste}
+        beforeRowChange={reason === "beforeRowChange" ? veto : undefined}
+      />,
+    );
+    await paste("accepted\tbad\tclipped");
+    expect(history.getSnapshot().lastResult).toMatchObject({
+      status: "refused",
+      accepted: 1,
+      rejected: 1,
+      clipped: 1,
+    });
+    expect(model.getState().snapshot.dataRowAt(0)?.row.name).toBe(row.name);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Cannot paste.*No cells saved, 1 rejected, 1 clipped/,
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("private");
+  },
+);

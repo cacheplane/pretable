@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -483,4 +484,97 @@ test("reserves parsed edit values before entering asynchronous validation", asyn
   expect(validate).not.toHaveBeenCalled();
   expect(row()).toBe(initial);
   expect(history.getSnapshot().lastRefusal).toBe("limit");
+});
+test.each(["idle", "validating"])(
+  "releases the %s editor hidden by a filter without cancelling the next shared request",
+  async (phase) => {
+    let resolve!: (result: true) => void;
+    const schema = [
+      column.accessor("name", {
+        type: "text",
+        editable: true,
+        validate: () =>
+          new Promise<true>((done) => {
+            resolve = done;
+          }),
+      }),
+    ] as const;
+    const model = createLocalRowModel({
+      rows: [initial, { ...initial, id: 18, name: "visible" }],
+      columns: schema,
+    });
+    const history = createModelHistory(model, config);
+    const shared = { ...props, model, history };
+    render(
+      <>
+        <PretableSurface {...shared} />
+        <PretableSurface {...shared} />
+      </>,
+    );
+    if (phase === "validating") await edit();
+    else fireEvent.doubleClick(screen.getAllByRole("gridcell")[0]!);
+    expect(history.getSnapshot().pending).toBe("edit");
+    await act(async () => {
+      await model.setQuery({
+        filters: [{ columnId: "name", operator: "startsWith", value: "vis" }],
+        sort: [],
+        rowGroups: [],
+      }).finished;
+    });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(history.getSnapshot().pending).toBeUndefined();
+    fireEvent.doubleClick(screen.getAllByRole("gridcell").at(-1)!);
+    expect(screen.getByRole("textbox")).toHaveValue("visible");
+    if (phase === "validating") await act(async () => resolve(true));
+    expect(history.getSnapshot().pending).toBe("edit");
+    expect(history.getSnapshot().undoCount).toBe(0);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(history.getSnapshot().pending).toBeUndefined();
+  },
+);
+test("keeps a confirmed edit whose own write hides the target", async () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  await model.setQuery({
+    filters: [{ columnId: "name", operator: "startsWith", value: "priv" }],
+    sort: [],
+    rowGroups: [],
+  }).finished;
+  const history = createModelHistory(model, config);
+  render(<PretableSurface {...props} model={model} history={history} />);
+  await edit();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(model.getState().snapshot.visibleDataRowCount).toBe(0);
+  expect(history.getSnapshot()).toMatchObject({
+    canUndo: true,
+    lastResult: { status: "committed" },
+  });
+  await act(async () => {
+    await history.undo();
+  });
+  expect(model.getState().snapshot.dataRowAt(0)?.row).toEqual(initial);
+});
+test("collapsing a group releases the hidden editor's lease", async () => {
+  const model = createLocalRowModel({
+    rows: [initial],
+    columns,
+    initialExpansion: { kind: "expanded" },
+  });
+  await model.setQuery({
+    filters: [],
+    sort: [],
+    rowGroups: [{ columnId: "active" }],
+  }).finished;
+  const history = createModelHistory(model, config);
+  render(<PretableSurface {...props} model={model} history={history} />);
+  fireEvent.doubleClick(
+    screen.getByText("private").closest('[role="gridcell"]')!,
+  );
+  expect(history.getSnapshot().pending).toBe("edit");
+  act(() => {
+    model.collapseAll();
+  });
+  expect(model.getState().snapshot.visibleDataRowCount).toBe(0);
+  await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(history.getSnapshot().undoCount).toBe(0);
 });

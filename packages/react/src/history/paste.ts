@@ -160,10 +160,22 @@ export async function pasteWithHistory<
     source: { rows: blockRows, columns: blockCols },
     clipped,
   };
-  let rejected = 0;
+  // Keep the validated outcomes even if staging, a forward veto, or the final
+  // compare-and-swap fails. Accepted cells have not been written yet.
+  const rejected = outcomes.reduce(
+    (count, { result }) => count + Number("reason" in result),
+    0,
+  );
+  if (
+    !lease.setPasteCounts(
+      outcomes.length - rejected,
+      rejected,
+      targetCount - outcomes.length,
+    )
+  )
+    return;
   for (const { rowId, row, column, r, c, result } of outcomes) {
-    if ("reason" in result) rejected++;
-    else {
+    if (!("reason" in result)) {
       const cell = stageCell(lease, rowId, row, column, result.value);
       if (!cell) return;
       changes.push(cell);
@@ -182,8 +194,5 @@ export async function pasteWithHistory<
   }
   if (notify && lease.reserve(0))
     await waitForLease(history, lease, notify(payload));
-  await lease.submit(changes, {
-    rejected,
-    clipped: targetCount - outcomes.length,
-  });
+  await lease.submit(changes);
 }

@@ -911,6 +911,7 @@ export interface PretableHistoryLease<Row extends object, Id extends PretableRow
     // (undocumented)
     readonly remainingBytes: number;
     reserve(bytes: number, ...values: unknown[]): boolean;
+    setPasteCounts(accepted: number, rejected: number, clipped: number): boolean;
     submit(cells: readonly {
         readonly rowId: Id;
         readonly columnId: string;

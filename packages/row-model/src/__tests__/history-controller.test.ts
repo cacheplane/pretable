@@ -818,3 +818,44 @@ it("keeps a synchronous commit despite a rejected untyped writer promise", async
   expect(await edit(3)).toMatchObject({ status: "committed" });
   expect(writes).toHaveLength(1);
 });
+
+it("retains validated paste counts on veto and capacity refusal without retaining callback data", () => {
+  const { history } = store();
+  for (const reason of ["refused", "limit"] as const) {
+    const lease = history.begin("paste")!;
+    lease.preflight(1, 2);
+    expect(lease.setPasteCounts(1, 1, 7)).toBe(true);
+    if (reason === "refused") lease.cancel(reason);
+    else expect(lease.reserve(lease.remainingBytes + 1)).toBe(false);
+    expect(history.getSnapshot().lastResult).toMatchObject({
+      status: "refused",
+      reason,
+      accepted: 1,
+      rejected: 1,
+      clipped: 7,
+    });
+  }
+});
+it("checks paste counts against the rectangle and the actual submission", async () => {
+  const { history, writes } = store();
+  const excess = history.begin("paste")!;
+  excess.preflight(1, 2);
+  expect(excess.setPasteCounts(2, 1, 7)).toBe(false);
+  expect(history.getSnapshot().lastRefusal).toBe("limit");
+  const mismatch = history.begin("paste")!;
+  mismatch.capture(1);
+  expect(mismatch.setPasteCounts(2, 1, 7)).toBe(true);
+  expect(await mismatch.submit([cell(1, 12)])).toMatchObject({
+    status: "refused",
+  });
+  expect(writes).toHaveLength(0);
+  const valid = history.begin("paste")!;
+  valid.capture(1);
+  expect(valid.setPasteCounts(1, 1, 7)).toBe(true);
+  expect(await valid.submit([cell(1, 12)])).toMatchObject({
+    status: "committed",
+    accepted: 1,
+    rejected: 1,
+    clipped: 7,
+  });
+});

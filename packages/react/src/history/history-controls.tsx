@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import type { PretableHistorySnapshot } from "@pretable/core";
 import { usePretableComponents } from "../components/context";
 import type { PretableSurfaceMessages } from "../pretable-surface";

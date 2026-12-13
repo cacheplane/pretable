@@ -38,14 +38,17 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
       (clipped ? `, ${clipped} clipped` : "");
     if (result.status === "refused") {
       const prefix = `Cannot ${action}.`;
+      const diagnostics =
+        direction === "paste" && skipped ? ` No cells saved${skipped}` : "";
       if (result.reason === "conflict")
-        return `${prefix} One of the edited values changed.`;
+        return `${prefix} One of the edited values changed.${diagnostics}`;
       if (result.reason === "limit")
-        return `${prefix} The change exceeds the history limit.`;
+        return `${prefix} The change exceeds the history limit.${diagnostics}`;
       if (result.reason === "stale")
-        return `${prefix} The data changed. Try again.`;
-      if (result.reason === "cancelled") return "Change cancelled";
-      return prefix + (skipped ? ` No cells saved${skipped}` : "");
+        return `${prefix} The data changed. Try again.${diagnostics}`;
+      if (result.reason === "cancelled")
+        return `Change cancelled${diagnostics}`;
+      return prefix + diagnostics;
     }
     if (result.status === "noop")
       return gesture === "paste" ? `No cells pasted${skipped}` : "No changes";

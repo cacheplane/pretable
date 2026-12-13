@@ -123,10 +123,15 @@ export class Budget {
     this.charge(16 * this.addressed);
   }
 
-  cells(accepted: number, rejected: number, clipped: number) {
+  validateCounts(accepted: number, rejected: number, clipped: number) {
     count(clipped);
     const total = count(accepted) + count(rejected);
     if (total > (this.addressed ?? MAX_TARGETS)) throw new Refusal("limit");
+    return total;
+  }
+
+  cells(accepted: number, rejected: number, clipped: number) {
+    const total = this.validateCounts(accepted, rejected, clipped);
     if (this.addressed === undefined) this.preflight(total, 1);
     this.charge(8 * total);
   }

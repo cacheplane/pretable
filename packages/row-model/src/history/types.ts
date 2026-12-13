@@ -157,6 +157,12 @@ export interface PretableHistoryLease<
   readonly remainingBytes: number;
   /** Call once before mapping a clipped paste rectangle. False terminates the request. */
   preflight(rows: number, columns: number): boolean;
+  /**
+   * Optionally record final cell counts once validation completes, before
+   * staging and vetoes. Refusals retain these counts. Submission must agree
+   * with the recorded accepted count and may omit the other counts.
+   */
+  setPasteCounts(accepted: number, rejected: number, clipped: number): boolean;
   /** Reserve additional candidate, outcome or diagnostic storage plus scalar payloads. */
   reserve(bytes: number, ...values: unknown[]): boolean;
   /** Cancel only this lease. Safe after unmount or supersession. */

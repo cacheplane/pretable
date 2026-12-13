@@ -2881,6 +2881,7 @@ export function PretableSurface<
   const editSessionRef = useRef(editSession);
   const editControllerRef = useRef<{
     cancel(): void;
+    cancelHistoryEdit(): void;
     invalidate(): void;
   } | null>(null);
   const replacedControllerSessionTokenRef = useRef<number | null>(null);
@@ -4633,11 +4634,15 @@ export function PretableSurface<
     setLiveMessage(message);
     setHistorySequence((n) => n + 1);
   }, []);
+  const cancelHistoryEdit = useCallback(
+    () => editControllerRef.current?.cancelHistoryEdit(),
+    [],
+  );
   const { snapshot: historySnapshot, actions: historyActions } = useHistory(
     history,
     effectiveMessages,
     announceHistory,
-    cancelControllerEdit,
+    cancelHistoryEdit,
   );
   // The edit controller is stable across ordinary renders. Read through
   // refs to find the latest inputs when starting the next gesture.
@@ -4884,6 +4889,12 @@ export function PretableSurface<
       }
     };
   }, [editController, editControllerGrid, endEditSession, history]);
+
+  useLayoutEffect(() => {
+    if (!history) return;
+    editController.reconcile();
+    return indexedGrid.subscribe(editController.reconcile);
+  }, [editController, history, indexedGrid]);
 
   useLayoutEffect(() => {
     const pending = pendingRowsEditRef.current;

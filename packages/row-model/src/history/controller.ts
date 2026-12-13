@@ -521,6 +521,13 @@ export function createHistory<
         },
         preflight: (height, width) =>
           reserve(() => req.budget.preflight(height, width)),
+        setPasteCounts: (accepted, rejected, clipped) =>
+          reserve(() => {
+            if (gesture !== "paste" || req.label)
+              throw new Refusal("unsupported");
+            req.budget.validateCounts(accepted, rejected, clipped);
+            req.label = Object.freeze({ gesture, accepted, rejected, clipped });
+          }),
         reserve: (bytes, ...values) =>
           reserve(() => {
             req.budget.charge(bytes);
@@ -539,19 +546,31 @@ export function createHistory<
             return false;
           }
         },
-        submit(cells, { rejected, clipped } = { rejected: 0, clipped: 0 }) {
+        submit(
+          cells,
+          { rejected, clipped } = req.label ?? { rejected: 0, clipped: 0 },
+        ) {
           if (req.submitted)
             return Promise.resolve(refused(active === req ? "busy" : "stale"));
           if (active !== req) return req.promise;
           req.submitted = true;
           try {
+            if (
+              req.label &&
+              (req.label.accepted !== cells.length ||
+                req.label.rejected !== rejected ||
+                req.label.clipped !== clipped)
+            )
+              throw new Refusal("unsupported");
             req.budget.cells(cells.length, rejected, clipped);
-            const label = Object.freeze({
-              gesture,
-              accepted: cells.length,
-              rejected,
-              clipped,
-            });
+            const label =
+              req.label ??
+              Object.freeze({
+                gesture,
+                accepted: cells.length,
+                rejected,
+                clipped,
+              });
             req.label = label;
             for (const { rowId } of cells)
               if (!req.rows.has(rowId)) throw new Refusal("stale");
