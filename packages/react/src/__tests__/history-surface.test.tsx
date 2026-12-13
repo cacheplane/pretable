@@ -578,3 +578,71 @@ test("collapsing a group releases the hidden editor's lease", async () => {
   expect(history.getSnapshot().pending).toBeUndefined();
   expect(history.getSnapshot().undoCount).toBe(0);
 });
+
+test.each(["setter", "veto", "refused", "validation", "boolean"])(
+  "announces one localized history failure without disclosing %s details",
+  async (mode) => {
+    const details = "17: private exception";
+    const fail = (): never => {
+      throw new Error(details);
+    };
+    const schema = [
+      column.accessor("name", {
+        type: "text",
+        editable: true,
+        ...(mode === "setter" ? { setValue: fail } : {}),
+        ...(mode === "validation" ? { validate: () => details } : {}),
+      }),
+      column.accessor("active", { type: "boolean", editable: true }),
+    ] as const;
+    const model = createLocalRowModel({ rows: [initial], columns: schema });
+    const history = createModelHistory(model, {
+      owner: 1,
+      policy: { generation: () => 1, authorize: () => mode !== "refused" },
+    });
+    const historyAnnouncement = vi.fn(() => "Échec de la modification");
+    const view = render(
+      <PretableSurface
+        {...props}
+        model={model}
+        history={history}
+        beforeRowChange={
+          mode === "veto" || mode === "boolean" ? fail : undefined
+        }
+        messages={{ historyAnnouncement }}
+      />,
+    );
+    if (mode === "boolean")
+      await act(async () => {
+        fireEvent.click(screen.getByRole("checkbox"));
+      });
+    else await edit();
+    expect(history.getSnapshot().lastResult?.status).toBe("refused");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Échec de la modification",
+    );
+    expect(historyAnnouncement).toHaveBeenCalledOnce();
+    expect(view.container.innerHTML).not.toContain(details);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      view.container.querySelector("[data-pretable-edit-error]"),
+    ).toHaveTextContent("Échec de la modification");
+    expect(
+      screen.getByRole(mode === "boolean" ? "checkbox" : "textbox"),
+    ).toHaveAttribute("aria-invalid", "true");
+  },
+);
+test("retains the legacy editor's alert when history is disabled", async () => {
+  render(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={columns}
+      onRowChange={() => {
+        throw new Error("Legacy error");
+      }}
+    />,
+  );
+  await edit();
+  expect(screen.getByRole("alert")).toHaveTextContent("Legacy error");
+});

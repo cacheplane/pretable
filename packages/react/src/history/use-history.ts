@@ -33,9 +33,14 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
   const actions = useMemo(() => {
     if (!history) return;
     const owner = Symbol();
+    // Reuse the single localized refusal for the inline error. Never pass
+    // a consumer exception or a private validation message to an editor.
+    let editError = "";
     return {
       subscribe: history.subscribe,
+      editError: () => editError,
       begin(gesture: "edit" | "paste") {
+        if (gesture === "edit") editError = "";
         if (history.getSnapshot().pending) return;
         origins.set(history, owner);
         const lease = history.begin(gesture);
@@ -50,7 +55,9 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
         void history[direction]();
         return true;
       },
-      takeResult() {
+      takeResult(
+        format: Required<PretableSurfaceMessages>["historyAnnouncement"],
+      ) {
         const result = history.getSnapshot().lastResult;
         const origin = origins.get(history);
         if (
@@ -61,7 +68,10 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
           return;
         announced.add(result);
         origins.delete(history);
-        return result;
+        const message = format(result);
+        if (result.direction === "edit" && result.status === "refused")
+          editError = message;
+        return { result, message };
       },
       cancelPaste() {
         return (
@@ -81,15 +91,16 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
   useLayoutEffect(
     () =>
       history?.subscribe(() => {
-        const result = actions?.takeResult();
-        if (!result) return;
+        const completion = actions?.takeResult(messages.historyAnnouncement);
+        if (!completion) return;
+        const { result, message } = completion;
         if (
           result.direction === "edit" &&
           result.status === "refused" &&
           (result.reason === "cancelled" || result.reason === "disposed")
         )
           cancelEdit();
-        announce(messages.historyAnnouncement(result));
+        announce(message);
       }),
     [history, actions, announce, messages, cancelEdit],
   );

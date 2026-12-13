@@ -9,6 +9,8 @@ import type { PretableEditorInput } from "./types";
 
 export interface CellEditorProps {
   input: PretableEditorInput;
+  /** History sends the same error to the grid’s polite region. */
+  announceError?: boolean;
 }
 
 function editorFor(input: PretableEditorInput) {
@@ -29,7 +31,7 @@ function editorFor(input: PretableEditorInput) {
  * else the built-in editor for `column.type`. Renders the shared error
  * element for every built-in editor.
  */
-export function CellEditor({ input }: CellEditorProps) {
+export function CellEditor({ input, announceError = true }: CellEditorProps) {
   if (input.column.renderEditor) {
     return <>{input.column.renderEditor(input)}</>;
   }
@@ -41,7 +43,7 @@ export function CellEditor({ input }: CellEditorProps) {
         <div
           id={errorId}
           data-pretable-edit-error
-          role="alert"
+          role={announceError ? "alert" : undefined}
           title={input.error}
         >
           {input.error}

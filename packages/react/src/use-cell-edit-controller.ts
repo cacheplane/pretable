@@ -44,7 +44,7 @@ export interface CellEditControllerOptions<
   history?: Pick<
     PretableHistoryController<TRow, TRowId>,
     "begin" | "subscribe"
-  >;
+  > & { editError: () => string };
   grid: {
     beginEdit(
       addr: { readonly rowId: TRowId; readonly columnId: string },
@@ -147,12 +147,14 @@ export function createCellEditController<
       value,
     };
   };
+  const editorMessage = (err: unknown) =>
+    opts.history ? opts.history.editError() : errorMessage(err);
   const fail = (s: Session, err: unknown) => {
     if (!current(s)) return;
     s.lease?.cancel("refused");
     s.lease = undefined;
     s.phase = "error";
-    grid.markEditError(errorMessage(err));
+    grid.markEditError(editorMessage(err));
   };
   const gate = <T>(s: Session, result: T | Promise<T>) =>
     opts.history && s.lease
@@ -300,7 +302,7 @@ export function createCellEditController<
             s.phase = "editing";
             s.lease?.cancel("refused");
             s.lease = undefined;
-            grid.markEditInvalid(parsed.message);
+            grid.markEditInvalid(editorMessage(parsed.message));
             return;
           }
           value = parsed.value;
@@ -315,7 +317,7 @@ export function createCellEditController<
             s.phase = "editing";
             s.lease?.cancel("refused");
             s.lease = undefined;
-            grid.markEditInvalid(result);
+            grid.markEditInvalid(editorMessage(result));
             return;
           }
         }

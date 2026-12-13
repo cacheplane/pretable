@@ -8071,7 +8071,7 @@ export function PretableSurface<
                           <div
                             id={`pretable-edit-error-${id}-${column.id}`}
                             data-pretable-edit-error
-                            role="alert"
+                            role={history ? undefined : "alert"}
                             title={cellEdit.error}
                           >
                             {cellEdit.error}
@@ -8080,6 +8080,7 @@ export function PretableSurface<
                       </>
                     ) : cellEdit ? (
                       <CellEditor
+                        announceError={!history}
                         key={editSession.activeToken ?? "edit"}
                         input={
                           {
