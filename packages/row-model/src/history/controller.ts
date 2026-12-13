@@ -39,7 +39,12 @@ function reason(error: unknown) {
 export function createRowsHistory<Row extends object, Id extends PretableRowId>(
   options: PretableRowsHistoryOptions<Row, Id>,
 ): PretableHistoryController<Row, Id, "rows"> {
-  return createHistory(options, "rows");
+  return createHistory(options, "rows").controller;
+}
+
+export interface ExternalChange<Id> {
+  track(rowId: Id, key: string): boolean;
+  commit(): void;
 }
 
 export function createHistory<
@@ -49,7 +54,10 @@ export function createHistory<
 >(
   options: PretableRowsHistoryOptions<Row, Id>,
   kind: Kind,
-): PretableHistoryController<Row, Id, Kind> {
+): {
+  controller: PretableHistoryController<Row, Id, Kind>;
+  prepareExternalChange: () => ExternalChange<Id> | undefined;
+} {
   type Request = {
     budget: Budget;
     id: number;
@@ -80,6 +88,7 @@ export function createHistory<
   let active: Request | undefined;
   const listeners = new Set<() => void>();
   let publishing = false;
+  let writing = false;
   let disposed = false;
   let branch = 0;
   let requestId = 0;
@@ -382,7 +391,15 @@ export function createHistory<
       confirm(req);
       return;
     }
-    const returned: unknown = options.write(req.proposal!, () => confirm(req));
+    // Confirmation publishes history before the writer notifies its own
+    // observers. Keep both sets of observers inside the reentrancy guard.
+    let returned: unknown;
+    writing = true;
+    try {
+      returned = options.write(req.proposal!, () => confirm(req));
+    } finally {
+      writing = false;
+    }
     // Close the confirmation window before touching any untyped thenable.
     // A synchronous commit already finished this request and wins permanently.
     finish(req, refused("refused"));
@@ -391,7 +408,8 @@ export function createHistory<
 
   function replay(direction: "undo" | "redo") {
     if (disposed) return Promise.resolve(refused("disposed"));
-    if (active || publishing) return Promise.resolve(refused("busy"));
+    if (active || publishing || writing)
+      return Promise.resolve(refused("busy"));
     const command = (direction === "undo" ? undo : redo).at(-1);
     if (!command) return Promise.resolve(refused("empty"));
     const req = start(direction, command.label.gesture);
@@ -433,7 +451,31 @@ export function createHistory<
     retainedBytes = 0;
     if (!cancel(active, disposed ? "disposed" : "cancelled")) publish();
   }
-  return {
+  function prepareExternalChange(): ExternalChange<Id> | undefined {
+    if (!redo.length || active?.swapping) return;
+    // Index the bounded branch instead of copying an unbounded external batch.
+    const keys = new Map<Id, Set<string>>();
+    for (const { fields } of redo)
+      for (const { rowId, key } of fields) {
+        let set = keys.get(rowId);
+        if (!set) keys.set(rowId, (set = new Set()));
+        set.add(key);
+      }
+    const capturedBranch = branch;
+    let conflict = false;
+    return {
+      track(rowId, key) {
+        return (conflict ||= keys.get(rowId)?.has(key) === true);
+      },
+      commit() {
+        if (!conflict || capturedBranch !== branch) return;
+        discardRedo();
+        if (active?.direction === "redo") cancel(active, "stale");
+        else publish();
+      },
+    };
+  }
+  const controller: PretableHistoryController<Row, Id, Kind> = {
     kind,
     hasPolicy: policy !== "allow-all",
     subscribe(listener) {
@@ -452,26 +494,16 @@ export function createHistory<
       if (!publishing) listeners.clear();
     },
     externalChange(changes) {
-      if (!redo.length || active?.swapping) return;
-      // Index the bounded branch instead of copying an unbounded external batch.
-      const keys = new Map<Id, Set<string>>();
-      for (const { fields } of redo)
-        for (const { rowId, key } of fields) {
-          let set = keys.get(rowId);
-          if (!set) keys.set(rowId, (set = new Set()));
-          set.add(key);
-        }
-      for (const { rowId, key } of changes)
-        if (keys.get(rowId)?.has(key)) {
-          discardRedo();
-          if (active?.direction === "redo") cancel(active, "stale");
-          else publish();
-          return;
-        }
+      const pending = prepareExternalChange();
+      if (!pending) return;
+      for (const { rowId, key } of changes) {
+        if (pending.track(rowId, key)) break;
+      }
+      pending.commit();
     },
     getSnapshot: () => snapshot,
     begin(gesture) {
-      if (active || disposed || publishing) return undefined;
+      if (active || disposed || publishing || writing) return undefined;
       const req = start(gesture, gesture);
       function reserve(action: () => void) {
         if (active !== req || req.submitted) return false;
@@ -541,4 +573,5 @@ export function createHistory<
     undo: () => replay("undo"),
     redo: () => replay("redo"),
   };
+  return { controller, prepareExternalChange };
 }

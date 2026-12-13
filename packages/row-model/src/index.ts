@@ -52,3 +52,8 @@ export type {
 } from "./summary-types";
 export * from "./history/types";
 export { createRowsHistory } from "./history/controller";
+export {
+  createModelHistory,
+  type PretableModelHistoryController,
+  type PretableModelHistoryOptions,
+} from "./history/model";

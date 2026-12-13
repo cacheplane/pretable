@@ -1,3 +1,5 @@
+import { Refusal } from "./history/budget";
+import type { PretableHistoryBatch } from "./history/types";
 import { updateSummaryIndex, type SummaryIndex } from "./summary-index";
 import {
   filterVerdict,
@@ -57,6 +59,9 @@ interface TransactionDraftInput<
 > {
   readonly root: RevisionRoot<TRow, TRowId, TColumns>;
   readonly transaction: PretableTransaction<TRow, TRowId>;
+  readonly trackChange?: (rowId: TRowId, key: string) => void;
+  /** Trusted, fully materialized history replacements, never read from public transactions. */
+  readonly replacements?: PretableHistoryBatch<TRow, TRowId>["rows"];
   readonly getRowId: (row: TRow) => TRowId;
   readonly queryPlan: CompiledQuery<TColumns>;
   readonly nextSourceOrder: number;
@@ -259,6 +264,7 @@ function mergeChanges<TRow extends object, TRowId extends PretableRowId>(
   previous: TRow,
   patches: readonly CapturedPatch[],
   rowId: TRowId,
+  trackChange?: (rowId: TRowId, key: string) => void,
 ): { readonly row: TRow; readonly changed: boolean } {
   try {
     const prototype = Object.getPrototypeOf(previous);
@@ -296,15 +302,19 @@ function mergeChanges<TRow extends object, TRowId extends PretableRowId>(
         });
       }
     }
-    const changed = Array.from(originals, ([key, descriptor]) => {
+    let changed = false;
+    for (const [key, descriptor] of originals) {
       const final = Object.getOwnPropertyDescriptor(row, key)!;
-      return (
+      if (
         descriptor === undefined ||
         !("value" in descriptor) ||
         descriptor.enumerable !== true ||
         !Object.is(descriptor.value, final.value)
-      );
-    }).some(Boolean);
+      ) {
+        changed = true;
+        if (typeof key === "string") trackChange?.(rowId, key);
+      }
+    }
     return { row: changed ? Object.freeze(row) : previous, changed };
   } catch (cause) {
     if (cause instanceof PretableUnsupportedRowUpdateError) throw cause;
@@ -930,6 +940,25 @@ export function applyFlatTransactionDraft<
     let ignored = 0;
     let nextSourceOrder = input.nextSourceOrder;
 
+    // The history writer already merged each row (including inverse key
+    // deletions). Verify every source before running any derivation callbacks.
+    if (input.replacements) {
+      for (const { rowId, previousRow, version, row } of input.replacements) {
+        const previous = input.root.rows.get(rowId);
+        if (!previous) throw new Refusal("missing");
+        if (previous.row !== previousRow || previous.row !== version)
+          throw new Refusal("stale");
+        if (previous.integrity.kind === "fingerprinted")
+          throw new Refusal("unsupported");
+        pending.push({
+          rowId,
+          row: Object.freeze(row),
+          sourceOrder: previous.sourceOrder,
+          kind: "update",
+          previousSlot: previous.slot,
+        });
+      }
+    }
     for (const [rowId, changes] of updateById) {
       const previous = input.root.rows.get(rowId);
       if (previous === undefined) {
@@ -942,7 +971,12 @@ export function applyFlatTransactionDraft<
       if (previous.integrity.kind === "fingerprinted") {
         throw new PretableUnsupportedRowUpdateError(rowId);
       }
-      const merged = mergeChanges(previous.row, changes, rowId);
+      const merged = mergeChanges(
+        previous.row,
+        changes,
+        rowId,
+        input.trackChange,
+      );
       if (!merged.changed) {
         unchanged += 1;
         continue;

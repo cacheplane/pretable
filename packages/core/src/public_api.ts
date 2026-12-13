@@ -13,6 +13,22 @@ export { numberFormats } from "./number-formats";
 export type { PretableCurrencyFormatOptions } from "./number-formats";
 export { isValidDateValue } from "@pretable-internal/calendar-date";
 export {
+  createModelHistory,
+  createRowsHistory,
+  type PretableHistoryBatch,
+  type PretableHistoryController,
+  type PretableHistoryDirection,
+  type PretableHistoryField,
+  type PretableHistoryLabel,
+  type PretableHistoryLease,
+  type PretableHistoryProposal,
+  type PretableHistoryRefusal,
+  type PretableHistoryResult,
+  type PretableHistorySnapshot,
+  type PretableHistoryState,
+  type PretableModelHistoryController,
+  type PretableModelHistoryOptions,
+  type PretableRowsHistoryOptions,
   isPretableFilterGroup,
   mergeColumnAggregateOverrides,
 } from "@pretable-internal/row-model";

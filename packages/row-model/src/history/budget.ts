@@ -29,7 +29,7 @@ export function scalarBytes(value: unknown): number {
       // Refuse huge magnitudes before allocating a string proportional to them.
       if (BigInt.asIntN(8 * WORK_BYTES + 1, value) !== value)
         throw new Refusal("limit");
-      const magnitude = value < 0n ? -value : value;
+      const magnitude = value < BigInt(0) ? -value : value;
       return 16 + Math.ceil(magnitude.toString(16).length / 2);
     }
     default:

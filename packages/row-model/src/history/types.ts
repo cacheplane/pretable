@@ -1,6 +1,6 @@
 import type { PretableRowId } from "../column-types";
 
-/** @public */
+/** The original gesture or the requested replay direction. @public */
 export type PretableHistoryDirection = "edit" | "paste" | "undo" | "redo";
 
 /** An absent key is distinct from an own property containing undefined. @public */
@@ -33,7 +33,9 @@ export interface PretableHistoryProposal<
   Id extends PretableRowId,
 > extends PretableHistoryLabel {
   readonly owner: string | number;
+  /** Stable across the original gesture and its replays. */
   readonly commandId: number;
+  /** Unique per submission within this controller. */
   readonly requestId: number;
   readonly direction: PretableHistoryDirection;
   readonly fields: readonly PretableHistoryField<Id>[];
@@ -48,13 +50,14 @@ export interface PretableHistoryBatch<
   readonly proposal: PretableHistoryProposal<Id>;
   readonly rows: readonly {
     readonly rowId: Id;
+    /** The captured token for the authoritative compare-and-swap. */
     readonly version: unknown;
     readonly previousRow: Row;
     readonly row: Row;
   }[];
 }
 
-/** @public */
+/** Authoritative local store callbacks for one dataset generation. @public */
 export interface PretableRowsHistoryOptions<
   Row extends object,
   Id extends PretableRowId,
@@ -65,6 +68,7 @@ export interface PretableRowsHistoryOptions<
   readonly getRow: (id: Id) => Row | undefined;
   /** Defaults to immutable row identity. A custom token must change on every source row change. */
   readonly getVersion?: (row: Row, id: Id) => unknown;
+  /** Return the same stable ID before and after applying any supported patch. */
   readonly getRowId: (row: Row) => Id;
   /** Owner-level authorization, including hidden rows and inverse deletions. */
   readonly policy:
@@ -96,7 +100,7 @@ export interface PretableRowsHistoryOptions<
   readonly compareAndSwap: (batch: PretableHistoryBatch<Row, Id>) => boolean;
 }
 
-/** @public */
+/** Reason a request completed without applying its proposed write. @public */
 export type PretableHistoryRefusal =
   | "busy"
   | "empty"
@@ -110,7 +114,7 @@ export type PretableHistoryRefusal =
   | "limit"
   | "error";
 
-/** @public */
+/** Outcome of a single request, with cell counts when available. @public */
 export type PretableHistoryResult =
   | (PretableHistoryLabel & {
       readonly status: "committed" | "noop";
@@ -157,7 +161,9 @@ export interface PretableHistoryLease<
   reserve(bytes: number, ...values: unknown[]): boolean;
   /** Cancel only this lease. Safe after unmount or supersession. */
   cancel(reason?: PretableHistoryRefusal): void;
+  /** Capture the authoritative row. An optional expected row must have the same version. */
   capture(rowId: Id, row?: Row): boolean;
+  /** Submit all accepted cells once, in target order. Include skipped counts separately. */
   submit(
     cells: readonly {
       readonly rowId: Id;
@@ -175,9 +181,12 @@ export interface PretableHistoryController<
   Kind extends "rows" | "model" = "rows" | "model",
 > {
   readonly kind: Kind;
+  /** True when the owner supplies an authorization callback. */
   readonly hasPolicy: boolean;
   subscribe(listener: () => void): () => void;
+  /** Return true if a pending request was cancelled before the synchronous write. */
   cancelPending(): boolean;
+  /** Cancel pending work and release both stacks without changing the dataset. */
   clear(): void;
   /** Invalidate the entire identity lifetime before removal, reuse or replacement. */
   barrier(): void;
@@ -185,9 +194,14 @@ export interface PretableHistoryController<
   externalChange(
     changes: Iterable<{ readonly rowId: Id; readonly key: string }>,
   ): void;
+  /** Permanently revoke requests, detach subscriptions and release both stacks. */
   dispose(): void;
+  /** Read the current immutable status without any stored row or field values. */
   getSnapshot(): PretableHistorySnapshot;
+  /** Claim a forward gesture. Returns undefined when busy or disposed. */
   begin(gesture: "edit" | "paste"): PretableHistoryLease<Row, Id> | undefined;
+  /** Apply the inverse of the latest command if all expected fields still match. */
   undo(): Promise<PretableHistoryResult>;
+  /** Reapply the latest undone command without repeating normalization. */
   redo(): Promise<PretableHistoryResult>;
 }
