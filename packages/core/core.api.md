@@ -1115,7 +1115,13 @@ export interface PretableModelHistoryController<Row extends object, Id extends P
 }
 
 // @public
-export type PretableModelHistoryOptions<Id extends PretableRowId> = Pick<PretableRowsHistoryOptions<object, Id>, "owner" | "policy" | "normalize">;
+export type PretableModelHistoryOptions<Id extends PretableRowId> = Pick<PretableRowsHistoryOptions<object, Id>, "owner" | "policy" | "normalize"> & {
+    readonly getRow?: never;
+    readonly getRowId?: never;
+    readonly getVersion?: never;
+    readonly compareAndSwap?: never;
+    readonly write?: never;
+};
 
 // @public
 export interface PretableMoveFocusOptions {

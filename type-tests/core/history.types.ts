@@ -85,3 +85,9 @@ createRowsHistory({
   // @ts-expect-error confirmation must be synchronous
   compareAndSwap: async () => true,
 });
+
+// @ts-expect-error an application writer cannot be passed through a variable
+createModelHistory(model, writer);
+const mixed = { ...options, write: () => undefined };
+// @ts-expect-error the synchronous app confirmation hook also conflicts
+createModelHistory(model, mixed);

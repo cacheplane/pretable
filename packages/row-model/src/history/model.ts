@@ -12,7 +12,13 @@ import type {
 export type PretableModelHistoryOptions<Id extends PretableRowId> = Pick<
   PretableRowsHistoryOptions<object, Id>,
   "owner" | "policy" | "normalize"
->;
+> & {
+  readonly getRow?: never;
+  readonly getRowId?: never;
+  readonly getVersion?: never;
+  readonly compareAndSwap?: never;
+  readonly write?: never;
+};
 
 /** One model's live, shared controller. @public */
 export interface PretableModelHistoryController<
@@ -25,6 +31,7 @@ export interface PretableModelHistoryController<
 
 /**
  * Bind history to a local model. Share the returned controller between surfaces.
+ * The model owns the store and rejects application lookup and writer callbacks.
  * Binding the same owner twice throws. A different owner replaces the current
  * binding, disposing the old controller and revoking its pending requests.
  * @public
@@ -74,6 +81,18 @@ export function bindModelHistory<Row extends object, Id extends PretableRowId>(
   source: ModelHost<Row, Id>,
   previous?: ModelHistoryBinding<Row, Id>,
 ): ModelHistoryBinding<Row, Id> {
+  for (const key of [
+    "getRow",
+    "getRowId",
+    "getVersion",
+    "compareAndSwap",
+    "write",
+  ]) {
+    if (key in options)
+      throw new TypeError(
+        `Model history cannot use application option ${key}.`,
+      );
+  }
   const { owner, policy, normalize } = options;
   if (previous && Object.is(owner, previous.owner))
     throw new TypeError("This model already has history for this owner.");

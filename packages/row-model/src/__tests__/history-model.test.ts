@@ -476,3 +476,20 @@ test("refuses reentrant replay from model observers until the writer returns", a
   expect(model.getState().snapshot.revision).toBe(1);
   expect(history.getSnapshot().canUndo).toBe(true);
 });
+
+test.each(["getRow", "getRowId", "getVersion", "compareAndSwap", "write"])(
+  "rejects application option %s before replacing a model owner",
+  async (key) => {
+    const model = createLocalRowModel({ rows, columns });
+    const history = createModelHistory(model, options);
+    const edit = history.begin("edit")!;
+    edit.capture(1);
+    const mixed = { ...options, owner: "replacement", [key]: () => false };
+    expect(() => createModelHistory(model, mixed)).toThrow(/application/i);
+    expect(history.isForModel(model)).toBe(true);
+    expect(model.getState().snapshot.revision).toBe(0);
+    expect((await edit.submit([cell(1, { score: 4 })])).status).toBe(
+      "committed",
+    );
+  },
+);
