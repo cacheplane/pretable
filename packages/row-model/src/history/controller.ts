@@ -382,13 +382,11 @@ export function createHistory<
       confirm(req);
       return;
     }
-    const writing = options.write(req.proposal!, () => confirm(req));
-    if (writing) resume(req, writing, withoutConfirmation);
-    else withoutConfirmation(req);
-  }
-
-  function withoutConfirmation(req: Request) {
+    const returned: unknown = options.write(req.proposal!, () => confirm(req));
+    // Close the confirmation window before touching any untyped thenable.
+    // A synchronous commit already finished this request and wins permanently.
     finish(req, refused("refused"));
+    if (returned !== undefined) void Promise.resolve(returned).catch(() => {});
   }
 
   function replay(direction: "undo" | "redo") {

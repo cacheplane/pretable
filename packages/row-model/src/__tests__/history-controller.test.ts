@@ -371,11 +371,11 @@ it("requires one live synchronous confirmation, and cannot undo success by throw
 it("rechecks versions on delayed confirmation and never retries a failed swap", async () => {
   let calls = 0;
   let version = 1;
-  let ok = true;
+  let ok: boolean | undefined;
   const { history, edit } = store({
     getVersion: () => version,
-    write: async (_batch, commit) => {
-      await Promise.resolve();
+    policy: { generation: () => 1, authorize: async () => true },
+    write(_batch, commit) {
       ok = commit();
       commit();
     },
@@ -387,23 +387,25 @@ it("rechecks versions on delayed confirmation and never retries a failed swap", 
   const pending = edit(8);
   version++;
   expect(await pending).toMatchObject({ reason: "stale" });
-  expect(ok).toBe(false);
+  expect(ok).toBeUndefined();
   expect(calls).toBe(0);
   expect(await edit(8)).toMatchObject({ reason: "refused" });
   expect(calls).toBe(1);
+  expect(ok).toBe(false);
   expect(history.getSnapshot().undoCount).toBe(0);
 });
 
 it("revokes pending redo when an external write intersects a lower entry only", async () => {
-  let commit!: () => boolean;
+  let approve!: () => void;
   const { history, writes, edit } = store({
-    write(batch, confirm) {
-      if (batch.direction !== "redo") {
-        confirm();
-        return;
-      }
-      commit = confirm;
-      return new Promise(() => {});
+    policy: {
+      generation: () => 1,
+      authorize(batch) {
+        if (batch.direction !== "redo") return true;
+        return new Promise((resolve) => {
+          approve = () => resolve(true);
+        });
+      },
     },
   });
   await edit(4);
@@ -414,7 +416,7 @@ it("revokes pending redo when an external write intersects a lower entry only", 
   expect(history.getSnapshot().redoCount).toBe(2);
   const pending = history.redo();
   history.externalChange([{ rowId: "1", key: "price" }]);
-  expect(commit()).toBe(false);
+  approve();
   expect(await pending).toMatchObject({ reason: "stale" });
   expect(history.getSnapshot()).toMatchObject({
     redoCount: 0,
@@ -425,22 +427,16 @@ it("revokes pending redo when an external write intersects a lower entry only", 
 });
 
 it("releases cancelled requests even when callbacks never settle and invalidates leases across barriers", async () => {
-  let commit!: () => boolean;
   let delayed = true;
   const { history, writes, edit } = store({
-    write(_batch, confirm) {
-      if (!delayed) {
-        confirm();
-        return;
-      }
-      commit = confirm;
-      return new Promise(() => {});
+    policy: {
+      generation: () => 1,
+      authorize: () => (delayed ? new Promise(() => {}) : true),
     },
   });
   const pending = edit(9);
   expect(history.cancelPending()).toBe(true);
   expect(await pending).toMatchObject({ reason: "cancelled" });
-  expect(commit()).toBe(false);
   delayed = false;
   await edit(8);
   const lease = history.begin("edit")!;
@@ -456,7 +452,6 @@ it("releases cancelled requests even when callbacks never settle and invalidates
   delayed = true;
   const last = edit(10);
   history.dispose();
-  expect(commit()).toBe(false);
   expect(await last).toMatchObject({ reason: "disposed" });
   expect(history.begin("edit")).toBeUndefined();
   expect(await history.undo()).toMatchObject({ reason: "disposed" });
@@ -669,7 +664,7 @@ it("charges scalar version tokens before retaining captured rows", () => {
 
 // Run with --execArgv=--expose-gc to exercise collection in the Vitest worker.
 it.skipIf(!global.gc).each(["normalize", "authorize", "write"] as const)(
-  "releases cancelled fields while %s remains unresolved",
+  "releases cancelled or refused fields while %s remains unresolved",
   async (stage) => {
     const unresolved = new Promise<never>(() => {});
     let fields!: WeakRef<object>;
@@ -683,8 +678,10 @@ it.skipIf(!global.gc).each(["normalize", "authorize", "write"] as const)(
         : { [stage]: suspend },
     );
     const result = edit(3);
-    expect(history.cancelPending()).toBe(true);
-    expect(await result).toMatchObject({ reason: "cancelled" });
+    expect(history.cancelPending()).toBe(stage !== "write");
+    expect(await result).toMatchObject({
+      reason: stage === "write" ? "refused" : "cancelled",
+    });
     for (let i = 0; i < 5; i++) {
       await new Promise<void>((resolve) => setImmediate(resolve));
       global.gc!();
@@ -788,13 +785,36 @@ it("bounds temporary source keys and reuses the largest reservation across rows"
   expect(rows.get("1")).toHaveProperty("key33999", 33999);
 });
 
-it("revokes confirmation in the first reaction to an asynchronous writer rejection", async () => {
+it.each(["resolve", "reject"])(
+  "refuses a queued confirmation when an untyped async writer will %s",
+  async (outcome) => {
+    let late: boolean | undefined;
+    const { history, edit, writes } = store({
+      // @ts-expect-error Untyped callers can still supply an asynchronous callback.
+      async write(_proposal, confirm) {
+        queueMicrotask(() => {
+          late = confirm();
+        });
+        if (outcome === "reject") throw Error("failed");
+      },
+    });
+    const result = edit(3);
+    const pendingAtReturn = history.getSnapshot().pending;
+    expect(await result).toMatchObject({ reason: "refused" });
+    expect(pendingAtReturn).toBeUndefined();
+    expect(late).toBe(false);
+    expect(writes).toHaveLength(0);
+  },
+);
+
+it("keeps a synchronous commit despite a rejected untyped writer promise", async () => {
   const { edit, writes } = store({
-    write(_proposal, confirm) {
-      queueMicrotask(() => queueMicrotask(confirm));
-      return Promise.reject(Error("not written"));
+    // @ts-expect-error Untyped callers can still supply an asynchronous callback.
+    async write(_proposal, confirm) {
+      confirm();
+      throw Error("late");
     },
   });
-  expect(await edit(3)).toMatchObject({ reason: "error" });
-  expect(writes).toHaveLength(0);
+  expect(await edit(3)).toMatchObject({ status: "committed" });
+  expect(writes).toHaveLength(1);
 });

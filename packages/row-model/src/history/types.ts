@@ -82,11 +82,16 @@ export interface PretableRowsHistoryOptions<
     | readonly PretableHistoryField<Id>[]
     | false
     | Promise<readonly PretableHistoryField<Id>[] | false>;
-  /** Optional staging hook. Invoke confirm once before returning. Publish only after it returns true. */
+  /**
+   * Optional synchronous hook. Call confirm exactly once during this callback.
+   * Returning without confirmation refuses the request. A successful confirmation
+   * is final even if the callback subsequently throws. Notify listeners only
+   * after confirm returns true. Use normalize or policy.authorize for async work.
+   */
   readonly write?: (
     proposal: PretableHistoryProposal<Id>,
     confirm: () => boolean,
-  ) => void | Promise<void>;
+  ) => undefined;
   /** Synchronously verify every previous row and swap all or none. Notify subscribers only after confirmation. */
   readonly compareAndSwap: (batch: PretableHistoryBatch<Row, Id>) => boolean;
 }
