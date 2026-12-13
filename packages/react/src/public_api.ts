@@ -64,11 +64,16 @@ export { usePretableColumns } from "./use-pretable-columns";
 export { useDisposeOnUnmount } from "./use-dispose-on-unmount";
 
 // Component prop / message / config types
-export type { PretableBaseProps, PretableProps } from "./pretable";
+export type {
+  PretableBaseProps,
+  PretableModelProps,
+  PretableProps,
+} from "./pretable";
 export type { PretableDisposable } from "./use-dispose-on-unmount";
 export type { PretableLocale } from "./locale";
 export type {
   PretableRowActivateInput,
+  PretableRowsWriter,
   PretableSurfaceBodyCellInput,
   PretableSurfaceBodyCellInputForColumn,
   PretableSurfaceColumn,
@@ -253,6 +258,14 @@ export type {
   PretableFilterNodeFor,
   PretableFilterOperandFor,
   PretableHeaderRowRef,
+  PretableHistoryController,
+  PretableHistoryDirection,
+  PretableHistoryLabel,
+  PretableHistoryLease,
+  PretableHistoryRefusal,
+  PretableHistoryResult,
+  PretableHistorySnapshot,
+  PretableModelHistoryController,
   PretableGridUiColumn,
   PretableGridUiColumnLayout,
   PretableGridUiCore,

@@ -32,17 +32,7 @@ export function deriveRowChange<
   readonly changes: Partial<TRow>;
   readonly value: TValue;
 } {
-  const changes =
-    input.column.setValue !== undefined
-      ? input.column.setValue({ row: input.row, value: input.value })
-      : input.column.accessorKey !== undefined
-        ? ({ [input.column.accessorKey]: input.value } as Partial<TRow>)
-        : null;
-  if (changes === null) {
-    throw new TypeError(
-      `Editable computed column "${input.column.id}" requires setValue({ row, value }).`,
-    );
-  }
+  const changes = derivePatch(input);
   return {
     rowId: input.rowId,
     columnId: input.column.id,
@@ -51,4 +41,24 @@ export function deriveRowChange<
     changes,
     value: input.value,
   };
+}
+
+/** The setter runs once, before any legacy preview or history staging. */
+export function derivePatch<Row extends object, Value>(input: {
+  row: Row;
+  column: WritableColumn<Row, string, Value>;
+  value: Value;
+}): Partial<Row> {
+  const changes =
+    input.column.setValue !== undefined
+      ? input.column.setValue({ row: input.row, value: input.value })
+      : input.column.accessorKey !== undefined
+        ? ({ [input.column.accessorKey]: input.value } as Partial<Row>)
+        : null;
+  if (changes === null) {
+    throw new TypeError(
+      `Editable computed column "${input.column.id}" requires setValue({ row, value }).`,
+    );
+  }
+  return changes;
 }

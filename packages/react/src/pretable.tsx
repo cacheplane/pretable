@@ -7,6 +7,8 @@ import {
 
 import {
   type PretableSurfaceRowChange,
+  type PretableSurfaceModelProps,
+  type PretableRowsWriter,
   type PretableSurfaceRowsProps,
   type PretableSurfaceSharedProps,
   type PretableSurfaceQueryColumns,
@@ -29,6 +31,7 @@ export type PretableProps<
   TColumns extends readonly { readonly id: string }[] =
     readonly PretableColumn<TRow>[],
 > = PretableBaseProps<TRow, TRowId, TColumns> &
+  PretableRowsWriter<TRow, TRowId> &
   PretableRowIdRequirement<TRow, TRowId>;
 
 /**
@@ -166,20 +169,20 @@ const BENCHMARK_VIEWPORT_STYLE = {
   overscrollBehavior: "contain",
 } as const;
 
-/**
- * Drop-in pretable component. Wraps {@link PretableSurface} with internal state — pass `columns` and `rows` and you're done. Reach for `PretableSurface` when you need to control state from the outside.
- *
- * A single signature, not overloads: unlike `PretableSurface`, whose two
- * overloads exist because `PretableSurfaceProps` is a union of a rows-owned
- * and a model-owned mode, `Pretable` only ever forwards to the rows-owned
- * mode (it always supplies `rows` and never exposes `model` or `query`), so
- * one generic function is enough. `PretableProps` is an intersection rather
- * than a plain interface only so `getRowId` can be optional for rows with a
- * conventional `id` and required for every other row shape — see
- * {@link PretableRowIdRequirement}.
- *
- * @public
- */
+/** Drop-in explicit local model with a shared history controller. @public */
+export type PretableModelProps<
+  Row extends PretableRow,
+  Id extends PretableRowId,
+  Columns extends readonly { readonly id: string }[],
+> = Omit<
+  Extract<
+    PretableSurfaceModelProps<Row, Id, Columns>,
+    { readonly history: object }
+  >,
+  "viewportHeight" | "viewportStyle"
+>;
+
+/** Drop-in grid with local model history. @public */
 export function Pretable<
   TRow extends PretableRow = PretableRow,
   TRowId extends PretableRowId = TRow extends {
@@ -189,22 +192,41 @@ export function Pretable<
     : PretableRowId,
   const TColumns extends readonly { readonly id: string }[] =
     readonly PretableColumn<TRow>[],
->(props: PretableProps<TRow, TRowId, TColumns>): ReactElement {
-  /*
-   * Forwarded as one object rather than prop by prop. `PretableProps` is
-   * `PretableBaseProps & PretableRowIdRequirement<TRow, TRowId>`, and inside
-   * this generic function that second half is a conditional type TypeScript
-   * cannot resolve — `TRow` is still a parameter. Re-listing `getRowId` as a
-   * standalone prop erases it to `((row: TRow) => TRowId) | undefined`, which
-   * is not provably assignable to the unresolved conditional, so the forward
-   * has to carry the requirement through intact. Passing the object keeps that
-   * constituent by identity. Every prop `Pretable` accepts is a prop the
-   * surface accepts, so nothing leaks that the explicit list withheld.
-   */
-  const surfaceProps: PretableSurfaceRowsProps<TRow, TRowId, TColumns> = {
-    ...props,
+>(props: PretableModelProps<TRow, TRowId, TColumns>): ReactElement;
+/** Drop-in grid with application-owned rows. @public */
+export function Pretable<
+  TRow extends PretableRow = PretableRow,
+  TRowId extends PretableRowId = TRow extends {
+    readonly id: infer TId extends PretableRowId;
+  }
+    ? TId
+    : PretableRowId,
+  const TColumns extends readonly { readonly id: string }[] =
+    readonly PretableColumn<TRow>[],
+>(props: PretableProps<TRow, TRowId, TColumns>): ReactElement;
+export function Pretable<
+  TRow extends PretableRow = PretableRow,
+  TRowId extends PretableRowId = TRow extends {
+    readonly id: infer TId extends PretableRowId;
+  }
+    ? TId
+    : PretableRowId,
+  const TColumns extends readonly { readonly id: string }[] =
+    readonly PretableColumn<TRow>[],
+>(
+  props:
+    | PretableProps<TRow, TRowId, TColumns>
+    | PretableModelProps<TRow, TRowId, TColumns>,
+): ReactElement {
+  const viewport = {
     viewportStyle: BENCHMARK_VIEWPORT_STYLE,
     viewportHeight: VIEWPORT_HEIGHT,
+  };
+  if ("model" in props && props.model !== undefined)
+    return <PretableSurface {...props} {...viewport} />;
+  const surfaceProps: PretableSurfaceRowsProps<TRow, TRowId, TColumns> = {
+    ...props,
+    ...viewport,
   };
   return <PretableSurface {...surfaceProps} />;
 }

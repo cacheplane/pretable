@@ -1,0 +1,486 @@
+import "@testing-library/jest-dom/vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { StrictMode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  createColumnHelper,
+  createLocalRowModel,
+  createModelHistory,
+  createRowsHistory,
+} from "@pretable/core";
+import { PretableSurface } from "../pretable-surface";
+import { Pretable } from "../pretable";
+
+afterEach(cleanup);
+type Row = { id: number; name: string; active: boolean };
+const initial: Row = { id: 17, name: "private", active: false };
+const column = createColumnHelper<Row>();
+const columns = [
+  column.accessor("name", { type: "text", editable: true }),
+  column.accessor("active", { type: "boolean", editable: true }),
+] as const;
+const config = { owner: "local", policy: "allow-all" } as const;
+const props = {
+  ariaLabel: "People",
+  viewportHeight: 200,
+  toolPanel: false,
+} as const;
+function app() {
+  let current = initial;
+  const history = createRowsHistory<Row, number>({
+    ...config,
+    getRowId: (row) => row.id,
+    getRow: () => current,
+    compareAndSwap: ({ rows }) => {
+      if (rows[0]?.previousRow !== current) return false;
+      current = rows[0].row;
+      return true;
+    },
+  });
+  return { history, row: () => current };
+}
+async function edit() {
+  fireEvent.doubleClick(screen.getAllByRole("gridcell")[0]!);
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input, { target: { value: "secret" } });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Enter" });
+  });
+}
+test.each(["surface", "preset"])(
+  "confirms %s rows edit without waiting for another render",
+  async (mode) => {
+    const { history, row } = app();
+    const shared = { ...props, history, columns, rows: [initial] };
+    render(
+      <StrictMode>
+        {mode === "surface" ? (
+          <PretableSurface {...shared} />
+        ) : (
+          <Pretable {...shared} />
+        )}
+      </StrictMode>,
+    );
+    await edit();
+    expect(row().name).toBe("secret");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await act(async () => {
+      await history.undo();
+    });
+    expect(row()).toEqual(initial);
+  },
+);
+test.each(["surface", "preset"])(
+  "saves one %s model edit and only runs its veto forward",
+  async (mode) => {
+    const model = createLocalRowModel({ rows: [initial], columns });
+    const history = createModelHistory(model, {
+      owner: 1,
+      policy: { generation: () => 1, authorize: () => true },
+    });
+    const beforeRowChange = vi.fn();
+    const shared = { ...props, model, history, beforeRowChange };
+    render(
+      mode === "surface" ? (
+        <PretableSurface {...shared} />
+      ) : (
+        <Pretable {...shared} />
+      ),
+    );
+    await edit();
+    expect(history.getSnapshot().undoCount).toBe(1);
+    expect(beforeRowChange).toHaveBeenCalledWith([
+      expect.objectContaining({ row: { ...initial, name: "secret" } }),
+    ]);
+    await act(async () => {
+      await history.undo();
+      await history.redo();
+    });
+    expect(beforeRowChange).toHaveBeenCalledOnce();
+    expect(model.getState().snapshot.dataRowAt(0)?.row.name).toBe("secret");
+  },
+);
+test("rejects mixed writers, wrong owners and remote results before editing", () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  const other = createLocalRowModel({ rows: [initial], columns });
+  const local = { model, history: createModelHistory(model, config) };
+  const rows = { rows: [initial], columns, history: app().history };
+  for (const invalid of [
+    { ...local, model: other },
+    { ...local, history: rows.history },
+    { ...rows, history: local.history },
+    { ...rows, onRowChange: vi.fn() },
+    { ...rows, onPaste: vi.fn() },
+    { ...rows, beforeRowChange: vi.fn() },
+    { ...local, onRowChange: vi.fn() },
+    { ...local, beforeRowChange: vi.fn() },
+    { ...rows, resultMeta: { window: { start: 0, hasMore: true } } },
+    { ...local, processing: { sort: "external" } },
+  ]) {
+    const bad = invalid as unknown as typeof rows;
+    expect(() => render(<PretableSurface {...props} {...bad} />)).toThrow(
+      /history/i,
+    );
+  }
+});
+test("releases pending validation on cancel from the public grid", async () => {
+  const { history, row } = app();
+  let resolve!: (value: true) => void;
+  let cancel!: () => void;
+  const validating = [
+    column.accessor("name", {
+      type: "text",
+      editable: true,
+      validate: () =>
+        new Promise<true>((done) => {
+          resolve = done;
+        }),
+    }),
+  ] as const;
+  render(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={validating}
+      history={history}
+      onGridReady={(grid) => {
+        cancel = () => grid.cancelEdit();
+      }}
+    />,
+  );
+  await edit();
+  expect(history.getSnapshot().pending).toBe("edit");
+  act(() => cancel());
+  expect(history.getSnapshot().pending).toBeUndefined();
+  await act(async () => resolve(true));
+  expect(row()).toBe(initial);
+});
+test("releases a pending boolean gate on escape and refuses stale completion", async () => {
+  const { history, row } = app();
+  let allow!: (value: boolean) => void;
+  const gated = [
+    column.accessor("active", {
+      type: "boolean",
+      editable: () =>
+        new Promise<boolean>((done) => {
+          allow = done;
+        }),
+    }),
+  ] as const;
+  render(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={gated}
+      history={history}
+    />,
+  );
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(history.getSnapshot().pending).toBe("edit");
+  fireEvent.keyDown(screen.getByRole("grid"), { key: "Escape" });
+  await act(async () => allow(true));
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(row()).toBe(initial);
+});
+test("keeps localized controls outside the viewport and focused after undo", async () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  const history = createModelHistory(model, config);
+  render(
+    <PretableSurface
+      {...props}
+      history={history}
+      model={model}
+      summaries={{ all: { authority: "engine" } }}
+      messages={{
+        historyAction: ({ direction }) =>
+          direction === "undo" ? "Annuler" : "Rétablir",
+      }}
+    />,
+  );
+  const undo = screen.getByRole("button", { name: "Annuler" });
+  const grid = screen.getByRole("grid");
+  expect(grid).not.toContainElement(undo);
+  expect(grid).not.toContainElement(screen.getByRole("table"));
+  expect(grid).toHaveAttribute("aria-rowcount", "2");
+  expect(undo).toHaveAttribute("aria-disabled", "true");
+  await edit();
+  undo.focus();
+  await act(async () => {
+    fireEvent.click(undo);
+  });
+  expect(undo).toHaveFocus();
+  expect(undo).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "Rétablir" })).toHaveAttribute(
+    "aria-disabled",
+    "false",
+  );
+  fireEvent.click(undo);
+  expect(history.getSnapshot().lastResult?.direction).toBe("undo");
+});
+test("owns available shortcuts only in this grid and preserves focus and selection", async () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  const history = createModelHistory(model, config);
+  const changed = vi.fn();
+  render(
+    <PretableSurface
+      {...props}
+      model={model}
+      history={history}
+      onSelectionChange={changed}
+    />,
+  );
+  const cell = screen.getAllByRole("gridcell")[0]!;
+  fireEvent.click(cell);
+  expect(fireEvent.keyDown(cell, { ctrlKey: true, key: "z" })).toBe(true);
+  await edit();
+  cell.focus();
+  changed.mockClear();
+  expect(
+    fireEvent.keyDown(cell, { key: "z", ctrlKey: true, isComposing: true }),
+  ).toBe(true);
+  for (const child of [
+    "input",
+    "textarea",
+    "select",
+    "menu",
+    "dialog",
+    "grid",
+    "treegrid",
+    "textbox",
+    "contenteditable",
+  ]) {
+    const inner = document.createElement(
+      ["input", "textarea", "select"].includes(child) ? child : "div",
+    );
+    if (child === "contenteditable")
+      inner.setAttribute("contenteditable", "true");
+    else inner.setAttribute("role", child);
+    cell.appendChild(inner);
+    expect(fireEvent.keyDown(inner, { ctrlKey: true, key: "z" })).toBe(true);
+    inner.remove();
+  }
+  const handled = new KeyboardEvent("keydown", {
+    key: "z",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  handled.preventDefault();
+  fireEvent(cell, handled);
+  expect(history.getSnapshot().canUndo).toBe(true);
+  for (const [mod, key, shiftKey, after] of [
+    ["metaKey", "z", false, "private"],
+    ["ctrlKey", "Z", true, "secret"],
+    ["ctrlKey", "z", false, "private"],
+    ["ctrlKey", "y", false, "secret"],
+  ] as const) {
+    await act(async () => {
+      expect(fireEvent.keyDown(cell, { [mod]: true, key, shiftKey })).toBe(
+        false,
+      );
+    });
+    expect(model.getState().snapshot.dataRowAt(0)?.row.name).toBe(after);
+    expect(cell).toHaveFocus();
+  }
+  expect(changed).not.toHaveBeenCalled();
+  fireEvent.doubleClick(cell);
+  expect(
+    fireEvent.keyDown(screen.getByRole("textbox"), { ctrlKey: true, key: "z" }),
+  ).toBe(true);
+  expect(history.getSnapshot().undoCount).toBe(1);
+});
+test("shares availability but announces a conflict once, without values, and allows clearing", async () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  const history = createModelHistory(model, config);
+  const shared = { ...props, history, model };
+  render(
+    <StrictMode>
+      <PretableSurface {...shared} />
+      <PretableSurface {...shared} />
+    </StrictMode>,
+  );
+  await edit();
+  const actions = screen.getAllByRole("button", { name: "Undo edit" });
+  expect(actions).toHaveLength(2);
+  act(() => {
+    model.applyTransaction({
+      update: [{ id: 17, changes: { name: "other" } }],
+    });
+  });
+  await act(async () => {
+    fireEvent.click(actions[1]!);
+  });
+  expect(history.getSnapshot().lastRefusal).toBe("conflict");
+  const live = screen
+    .getAllByRole("status")
+    .map((el) => el.textContent)
+    .filter(Boolean);
+  expect(live).toEqual([
+    "Edit saved",
+    "Cannot undo edit. One of the edited values changed.",
+  ]);
+  fireEvent.click(screen.getAllByRole("button", { name: "Clear history" })[0]!);
+  expect(history.getSnapshot().undoCount).toBe(0);
+});
+test("drops an open draft when its owner is replaced", () => {
+  const first = app();
+  const second = app();
+  const common = { ...props, columns, rows: [initial] };
+  const view = render(<PretableSurface {...common} history={first.history} />);
+  fireEvent.doubleClick(screen.getAllByRole("gridcell")[0]!);
+  expect(first.history.getSnapshot().pending).toBe("edit");
+  view.rerender(<PretableSurface {...common} history={second.history} />);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(first.history.getSnapshot().pending).toBeUndefined();
+  expect(second.history.getSnapshot().pending).toBeUndefined();
+});
+test("closes a pending editor immediately when the owner cancels", async () => {
+  const { history } = app();
+  const validating = [
+    column.accessor("name", {
+      type: "text",
+      editable: true,
+      validate: () => new Promise<true>(() => {}),
+    }),
+  ] as const;
+  render(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={validating}
+      history={history}
+    />,
+  );
+  await edit();
+  await act(async () => {
+    history.cancelPending();
+  });
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+test("toggles a boolean as a single confirmed edit", async () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  const history = createModelHistory(model, config);
+  render(<PretableSurface {...props} model={model} history={history} />);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("checkbox"));
+  });
+  expect(model.getState().snapshot.dataRowAt(0)?.row.active).toBe(true);
+  expect(history.getSnapshot().undoCount).toBe(1);
+  await act(async () => {
+    await history.undo();
+  });
+  expect(model.getState().snapshot.dataRowAt(0)?.row).toEqual(initial);
+});
+test("retains the originating setter across a rerender during validation", async () => {
+  let resolve!: (result: true) => void;
+  const original = vi.fn(() => ({ name: "first" }));
+  const replacement = vi.fn(() => ({ name: "second" }));
+  const schema = (setValue: typeof original) =>
+    [
+      column.accessor("name", {
+        type: "text",
+        editable: true,
+        setValue,
+        validate: () =>
+          new Promise<true>((done) => {
+            resolve = done;
+          }),
+      }),
+    ] as const;
+  const { history, row } = app();
+  const view = render(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={schema(original)}
+      history={history}
+    />,
+  );
+  await edit();
+  view.rerender(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={schema(replacement)}
+      history={history}
+    />,
+  );
+  await act(async () => resolve(true));
+  expect(replacement).not.toHaveBeenCalled();
+  expect(row().name).toBe("first");
+});
+test("doesn't move on a rejected patch or read an accessor supplied by a setter", async () => {
+  const get = vi.fn(() => "secret");
+  const schema = [
+    column.accessor("name", {
+      type: "text",
+      editable: true,
+      setValue: () =>
+        Object.defineProperty({}, "name", { enumerable: true, get }),
+    }),
+  ] as const;
+  const { history, row } = app();
+  render(
+    <PretableSurface
+      {...props}
+      columns={schema}
+      rows={[initial]}
+      history={history}
+    />,
+  );
+  await edit();
+  expect(get).not.toHaveBeenCalled();
+  expect(row()).toEqual(initial);
+  expect(history.getSnapshot().lastRefusal).toBe("unsupported");
+  expect(screen.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+});
+test("announces a public toolbar replay exactly once across multiple surfaces", async () => {
+  const model = createLocalRowModel({ rows: [initial], columns });
+  const history = createModelHistory(model, config);
+  const shared = { ...props, history, model };
+  render(
+    <>
+      <PretableSurface {...shared} />
+      <PretableSurface {...shared} />
+    </>,
+  );
+  await edit();
+  await act(async () => {
+    await history.undo();
+  });
+  expect(
+    screen
+      .getAllByRole("status")
+      .filter((element) => element.textContent === "Undid edit"),
+  ).toHaveLength(1);
+});
+test("reserves parsed edit values before entering asynchronous validation", async () => {
+  const validate = vi.fn(async () => true as const);
+  const schema = [
+    column.accessor("name", {
+      type: "text",
+      editable: true,
+      parseEditValue: () => "X".repeat(524288),
+      validate,
+    }),
+  ] as const;
+  const { history, row } = app();
+  render(
+    <PretableSurface
+      {...props}
+      columns={schema}
+      rows={[initial]}
+      history={history}
+    />,
+  );
+  await edit();
+  expect(validate).not.toHaveBeenCalled();
+  expect(row()).toBe(initial);
+  expect(history.getSnapshot().lastRefusal).toBe("limit");
+});
