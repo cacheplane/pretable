@@ -63,7 +63,9 @@ export function coalesce<Row extends object, Id extends PretableRowId>(
     let positions = byRow.get(rowId);
     if (!positions) byRow.set(rowId, (positions = new Map()));
     checkRecord(changes);
-    for (const key of Reflect.ownKeys(changes)) {
+    const keys = Reflect.ownKeys(changes);
+    budget.keys(keys.length);
+    for (const key of keys) {
       if (typeof key !== "string") throw new Refusal("unsupported");
       const index = positions.get(key) ?? fields.length;
       const original = fields[index];
@@ -86,48 +88,76 @@ export function coalesce<Row extends object, Id extends PretableRowId>(
   return Object.freeze(fields);
 }
 
+function denyMutation(): never {
+  throw new Refusal("unsupported");
+}
+
+// A getter supplied by the owner must neither modify a staged record nor
+// retain a mutable reference to it. Preserve the real record's descriptors.
+function checkIdentity<Row extends object, Id extends PretableRowId>(
+  row: Row,
+  rowId: Id,
+  getRowId: (row: Row) => Id,
+) {
+  const view = Proxy.revocable(row, {
+    set: denyMutation,
+    deleteProperty: denyMutation,
+    defineProperty: denyMutation,
+    preventExtensions: denyMutation,
+    setPrototypeOf: denyMutation,
+  });
+  try {
+    if (!Object.is(getRowId(view.proxy), rowId))
+      throw new Refusal("unsupported");
+  } finally {
+    view.revoke();
+  }
+}
+
+function defineField(row: object, key: string, state: PretableHistoryState) {
+  if (state.present)
+    Object.defineProperty(row, key, {
+      value: state.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+}
+
 export function prepareRows<Row extends object, Id extends PretableRowId>(
+  budget: Budget,
   rows: Map<Id, Row>,
   versions: Map<Id, unknown>,
   fields: readonly PretableHistoryField<Id>[],
   getRowId: (row: Row) => Id,
 ) {
-  const drafts = new Map<Id, PropertyDescriptorMap>();
+  const updates = new Map<Id, Map<string, PretableHistoryState>>();
   for (const { rowId, key, after } of fields) {
-    let descriptors = drafts.get(rowId);
-    if (!descriptors) {
-      const source = rows.get(rowId)!;
-      checkRecord(source);
-      descriptors = Object.getOwnPropertyDescriptors(source);
-      // getRowId can read any source property. Reject accessors before invoking it.
-      for (const name of Reflect.ownKeys(descriptors)) {
-        if (!("value" in descriptors[name])) throw new Refusal("unsupported");
-      }
-      if (!Object.is(getRowId(source), rowId)) throw new Refusal("unsupported");
-      drafts.set(rowId, descriptors);
-    }
-    // Change the descriptor map, so even frozen records can be replaced safely.
-    if (after.present)
-      Object.defineProperty(descriptors, key, {
-        value: {
-          value: after.value,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        },
-        configurable: true,
-        enumerable: true,
-      });
-    else Reflect.deleteProperty(descriptors, key);
+    let patch = updates.get(rowId);
+    if (!patch) updates.set(rowId, (patch = new Map()));
+    patch.set(key, after);
   }
   return Object.freeze(
-    Array.from(drafts, ([rowId, descriptors]) => {
+    Array.from(updates, ([rowId, patch]) => {
       const previousRow = rows.get(rowId)!;
-      const row = Object.create(
-        Object.getPrototypeOf(previousRow),
-        descriptors,
-      ) as Row;
-      if (!Object.is(getRowId(row), rowId)) throw new Refusal("unsupported");
+      checkRecord(previousRow);
+      const keys = Reflect.ownKeys(previousRow);
+      // Reserve for the inverse as well, including any added properties.
+      budget.keys(keys.length + patch.size);
+      const row = Object.create(Object.getPrototypeOf(previousRow)) as Row;
+      for (const key of keys) {
+        const descriptor = Object.getOwnPropertyDescriptor(previousRow, key);
+        if (!descriptor || !("value" in descriptor))
+          throw new Refusal("unsupported");
+        if (typeof key === "string" && patch.has(key))
+          defineField(row, key, patch.get(key)!);
+        else Object.defineProperty(row, key, descriptor);
+      }
+      for (const [key, after] of patch) {
+        if (!Object.hasOwn(previousRow, key)) defineField(row, key, after);
+      }
+      checkIdentity(previousRow, rowId, getRowId);
+      checkIdentity(row, rowId, getRowId);
       return Object.freeze({
         rowId,
         row,

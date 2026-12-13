@@ -666,3 +666,135 @@ it("charges scalar version tokens before retaining captured rows", () => {
   expect(history.begin("edit")!.capture(1)).toBe(false);
   expect(history.getSnapshot().lastRefusal).toBe("limit");
 });
+
+// Run with --execArgv=--expose-gc to exercise collection in the Vitest worker.
+it.skipIf(!global.gc).each(["normalize", "authorize", "write"] as const)(
+  "releases cancelled fields while %s remains unresolved",
+  async (stage) => {
+    const unresolved = new Promise<never>(() => {});
+    let fields!: WeakRef<object>;
+    function suspend(proposal: PretableHistoryProposal<Id>) {
+      fields = new WeakRef(proposal.fields);
+      return unresolved;
+    }
+    const { history, edit } = store(
+      stage === "authorize"
+        ? { policy: { generation: () => 1, authorize: suspend } }
+        : { [stage]: suspend },
+    );
+    const result = edit(3);
+    expect(history.cancelPending()).toBe(true);
+    expect(await result).toMatchObject({ reason: "cancelled" });
+    for (let i = 0; i < 5; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      global.gc!();
+    }
+    expect(fields.deref()).toBeUndefined();
+    // Keep the outside wait rooted through the last collection.
+    expect(unresolved).toBeInstanceOf(Promise);
+  },
+);
+
+it("never exposes mutable source or draft records to the ID reader", async () => {
+  for (const mutate of [
+    (row: Row) => {
+      row.price = 90;
+    },
+    (row: Row) => {
+      row.note = "added";
+    },
+    (row: Row) => {
+      Reflect.deleteProperty(row, "price");
+    },
+    (row: Row) => {
+      Object.defineProperty(row, "price", { value: 90 });
+    },
+    (row: Row) => {
+      Object.setPrototypeOf(row, null);
+    },
+    (row: Row) => {
+      Object.freeze(row);
+    },
+  ]) {
+    const { rows, writes, edit } = store({
+      getRowId(row) {
+        if (row.price === 3) mutate(row);
+        return row.id;
+      },
+    });
+    expect(await edit(3)).toMatchObject({ status: "refused" });
+    expect(writes).toHaveLength(0);
+    expect(rows.get(1)).toEqual({ id: 1, price: 2 });
+  }
+});
+
+it("revokes draft views after ID lookup and preserves mutable replacements", async () => {
+  let view!: Row;
+  const { rows, edit } = store({
+    getRowId(row) {
+      view = row;
+      return row.id;
+    },
+  });
+  expect((await edit(3)).status).toBe("committed");
+  expect(() => {
+    view.price = 9;
+  }).toThrow();
+  expect(rows.get(1)?.price).toBe(3);
+  expect(Object.isFrozen(rows.get(1)!)).toBe(false);
+});
+
+it("republishes nested cancellation to earlier subscribers and ignores no-op clears", () => {
+  const { history } = store();
+  const seen: unknown[] = [];
+  history.subscribe(() => {
+    const { pending, lastRefusal } = history.getSnapshot();
+    seen.push(pending ?? lastRefusal ?? "idle");
+  });
+  history.subscribe(() => {
+    if (history.getSnapshot().pending) history.cancelPending();
+  });
+  history.begin("edit");
+  expect(seen).toEqual(["edit", "cancelled"]);
+  history.subscribe(() => history.clear());
+  history.clear();
+  history.clear();
+  expect(seen).toEqual(["edit", "cancelled", "idle"]);
+});
+
+it("bounds temporary source keys and reuses the largest reservation across rows", async () => {
+  const { rows, writes, history, edit } = store();
+  function wide(id: Id, count: number): Row {
+    const row = { id, price: 2 };
+    for (let index = 0; index < count; index++)
+      Reflect.set(row, "key" + index, index);
+    return row;
+  }
+  rows.set(1, wide(1, 100000));
+  expect(await edit(3)).toMatchObject({ reason: "limit" });
+  expect(writes).toHaveLength(0);
+  rows.set(1, wide(1, 34000));
+  rows.set("1", wide("1", 34000));
+  const lease = history.begin("paste")!;
+  lease.capture(1);
+  lease.capture("1");
+  expect(await lease.submit([cell(1, 4), cell("1", 5)])).toMatchObject({
+    status: "committed",
+  });
+  expect(history.getSnapshot().lastResult?.pendingBytes).toBeGreaterThan(
+    524288,
+  );
+  expect((await history.undo()).status).toBe("committed");
+  expect(rows.get("1")).toHaveProperty("key33999", 33999);
+});
+
+it("revokes confirmation in the first reaction to an asynchronous writer rejection", async () => {
+  const { edit, writes } = store({
+    write(_proposal, confirm) {
+      queueMicrotask(() => queueMicrotask(confirm));
+      return Promise.reject(Error("not written"));
+    },
+  });
+  expect(await edit(3)).toMatchObject({ reason: "error" });
+  expect(writes).toHaveLength(0);
+});

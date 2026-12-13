@@ -89,6 +89,15 @@ function count(n: number) {
 /** One monotonic reservation. No speculative credit for expired temporaries. */
 export class Budget {
   private addressed?: number;
+  private maxKeys = 0;
+
+  // One reusable own-key list. Its strings belong to the source record.
+  keys(count: number) {
+    if (count > this.maxKeys) {
+      this.charge(16 * (count - this.maxKeys));
+      this.maxKeys = count;
+    }
+  }
   remaining = WORK_BYTES;
   constructor(gesture: string) {
     this.charge(header(gesture));

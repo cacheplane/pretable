@@ -16,6 +16,7 @@ import {
   TOTAL_BYTES,
 } from "./budget";
 import type {
+  PretableHistoryField,
   PretableHistoryLabel,
   PretableHistoryController,
   PretableRowsHistoryOptions,
@@ -108,15 +109,22 @@ export function createHistory<
     if (publishing) return;
     publishing = true;
     try {
-      for (const listener of [...listeners]) {
-        try {
-          listener();
-        } catch {
-          /* Observers cannot veto or roll back a commit. */
+      // A listener may cancel or clear. Replay the resulting snapshot for
+      // earlier listeners before accepting another gesture.
+      let notifying: PretableHistorySnapshot;
+      do {
+        notifying = snapshot;
+        for (const listener of [...listeners]) {
+          try {
+            listener();
+          } catch {
+            /* Observers cannot veto or roll back a commit. */
+          }
         }
-      }
+      } while (notifying !== snapshot);
     } finally {
       publishing = false;
+      if (disposed) listeners.clear();
     }
   }
 
@@ -239,6 +247,7 @@ export function createHistory<
       check(req);
       const proposal = req.proposal!;
       const rows = prepareRows(
+        req.budget,
         req.rows,
         req.versions,
         proposal.fields,
@@ -280,61 +289,106 @@ export function createHistory<
     }
   }
 
-  async function prepare(req: Request) {
-    try {
-      check(req);
-      const { direction } = req;
-      const { commandId, label } = req.command!;
-      const meta = { ...label, owner, commandId, requestId: req.id, direction };
-      let fields = req.command!.fields;
-      if (direction === "edit" || direction === "paste") {
-        if (options.normalize && fields.length) {
-          const actual = await options.normalize(
-            Object.freeze({ ...meta, fields }),
-          );
-          check(req);
-          fields = normalized(req.budget, fields, actual);
-        }
-        fields = Object.freeze(fields.filter((f) => !equal(f.before, f.after)));
-        req.command = Object.freeze({
-          commandId,
-          label,
-          fields,
-          bytes: commandBytes(label.gesture, fields),
-        });
-      } else if (direction === "undo") {
-        fields = Object.freeze(
-          fields.map((f) =>
-            Object.freeze({ ...f, before: f.after, after: f.before }),
-          ),
-        );
+  // A never-settling application promise can outlive the dataset. Keep payloads
+  // on the request, where finish can release them, not in suspended async frames.
+  function resume<T>(
+    req: Request,
+    pending: T | Promise<T>,
+    step: (req: Request, value: T) => void,
+  ) {
+    const fail = (error: unknown) => finish(req, refused(reason(error)));
+    void Promise.resolve(pending).then((value) => {
+      try {
+        if (active === req) step(req, value);
+      } catch (error) {
+        fail(error);
       }
-      if (!fields.length)
-        return finish(
-          req,
-          Object.freeze({
-            ...label,
-            status: "noop",
-            direction,
-            changedFields: 0,
-          }),
-        );
-      const proposal = Object.freeze({ ...meta, fields });
+    }, fail);
+  }
 
-      if (policy !== "allow-all") {
-        if ((await policy.authorize(proposal)) !== true)
-          throw new Refusal("refused");
-        check(req);
-      }
-      req.proposal = proposal;
-      if (options.write) {
-        const writing = options.write(proposal, () => confirm(req));
-        if (writing) await writing;
-        finish(req, refused("refused"));
-      } else confirm(req);
-    } catch (error) {
-      finish(req, refused(reason(error)));
+  function prepare(req: Request) {
+    check(req);
+    const { direction } = req;
+    const { commandId, label, fields } = req.command!;
+    req.proposal = Object.freeze({
+      ...label,
+      owner,
+      commandId,
+      requestId: req.id,
+      direction,
+      fields,
+    });
+    if (
+      options.normalize &&
+      fields.length &&
+      (direction === "edit" || direction === "paste")
+    ) {
+      resume(req, options.normalize(req.proposal), afterNormalization);
+    } else authorize(req, fields);
+  }
+
+  function afterNormalization(
+    req: Request,
+    actual: readonly PretableHistoryField<Id>[] | false,
+  ) {
+    check(req);
+    authorize(req, normalized(req.budget, req.command!.fields, actual));
+  }
+
+  function authorize(
+    req: Request,
+    fields: readonly PretableHistoryField<Id>[],
+  ) {
+    const { direction } = req;
+    const { commandId, label } = req.command!;
+    if (direction === "edit" || direction === "paste") {
+      fields = Object.freeze(fields.filter((f) => !equal(f.before, f.after)));
+      req.command = Object.freeze({
+        commandId,
+        label,
+        fields,
+        bytes: commandBytes(label.gesture, fields),
+      });
+    } else if (direction === "undo") {
+      fields = Object.freeze(
+        fields.map((f) =>
+          Object.freeze({ ...f, before: f.after, after: f.before }),
+        ),
+      );
     }
+    if (!fields.length)
+      return finish(
+        req,
+        Object.freeze({
+          ...label,
+          status: "noop",
+          direction,
+          changedFields: 0,
+        }),
+      );
+    req.proposal = Object.freeze({ ...req.proposal!, fields });
+    if (policy === "allow-all") write(req);
+    else resume(req, policy.authorize(req.proposal), afterAuthorization);
+  }
+
+  function afterAuthorization(req: Request, approved: boolean) {
+    if (approved !== true) throw new Refusal("refused");
+    check(req);
+    write(req);
+  }
+
+  function write(req: Request) {
+    if (!options.write) {
+      confirm(req);
+      return;
+    }
+    const writing = options.write(req.proposal!, () => confirm(req));
+    if (writing) resume(req, writing, withoutConfirmation);
+    else withoutConfirmation(req);
+  }
+
+  function withoutConfirmation(req: Request) {
+    finish(req, refused("refused"));
   }
 
   function replay(direction: "undo" | "redo") {
@@ -350,7 +404,7 @@ export function createHistory<
       if (direction === "undo") req.budget.charge(64 * command.fields.length);
       for (const { rowId } of command.fields)
         if (!req.rows.has(rowId)) capture(req, rowId);
-      void prepare(req);
+      prepare(req);
     } catch (error) {
       finish(req, refused(reason(error)));
     }
@@ -371,7 +425,11 @@ export function createHistory<
     redo.length = 0;
   }
   function clear() {
-    if (active?.swapping) return;
+    if (
+      active?.swapping ||
+      (!active && !undo.length && !redo.length && !snapshot.lastResult)
+    )
+      return;
     undo.length = 0;
     discardRedo();
     retainedBytes = 0;
@@ -393,7 +451,7 @@ export function createHistory<
       if (disposed || active?.swapping) return;
       disposed = true;
       clear();
-      listeners.clear();
+      if (!publishing) listeners.clear();
     },
     externalChange(changes) {
       if (!redo.length || active?.swapping) return;
@@ -474,7 +532,7 @@ export function createHistory<
               fields,
               bytes: 0,
             });
-            void prepare(req);
+            prepare(req);
           } catch (error) {
             finish(req, refused(reason(error)));
           }
