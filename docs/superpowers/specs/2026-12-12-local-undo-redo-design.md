@@ -2,7 +2,9 @@
 
 Date: 2026-12-12
 
-Status: Draft for product review
+Status: Approved for implementation on 2026-12-12
+
+[Implementation plan](../plans/2026-12-12-local-undo-redo.md) · [Design PR #635](https://github.com/cacheplane/pretable/pull/635)
 
 Scope: Local cell edits and paste batches in Pretable and PretableSurface
 
@@ -298,7 +300,7 @@ layout change is a view change. An accepted edit or inverse must update the
 affected aggregates through normal model derivation, including when a record
 moves between pivot groups.
 
-## Decisions requested for planning
+## Approved decisions for planning
 
 1. Support both explicit local models and application-owned rows with a single
    opt-in writer. Model-only would be smaller but would exclude the drop-in grid.
