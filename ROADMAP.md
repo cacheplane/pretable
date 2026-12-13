@@ -96,6 +96,8 @@ the rows. The local model can observe its own commit. An application may reject
 or normalize an edit before it supplies updated rows. History needs the actual
 committed values in either case.
 
+See the [local history design for review](docs/superpowers/specs/2026-12-12-local-undo-redo-design.md).
+
 ### P4 — live remote updates
 
 Design ordered change notifications, replay, gap detection and resynchronization
@@ -107,6 +109,8 @@ keeps its captured version.
 Decide how readers opt into following updates and what happens when a replay gap
 cannot be repaired. Live reads can be designed separately from revisioned writes.
 Integration depends on the grouped remote model.
+
+See the [live update options and recovery scenarios](docs/research/2026-12-12-live-updates-and-pivots.md#p4--when-a-newer-result-exists).
 
 ### P5 — pivot tables and drill-through
 
@@ -120,6 +124,8 @@ axis values, and a reconciliation test between each aggregate and its source
 records. Local analysis can proceed independently of the live feed. Remote
 analysis needs an authoritative result for the full population because loaded
 ranges alone may omit matching records.
+
+See the [pivot example and drill-through options](docs/research/2026-12-12-live-updates-and-pivots.md#p5--what-contributed-to-a-pivot-cell).
 
 ## Deferred — saved views
 
