@@ -1,3 +1,9 @@
+import type { PretableHistoryBatch } from "./history/types";
+import {
+  bindModelHistory,
+  type ModelHistoryBinding,
+  type PretableModelHistoryOptions,
+} from "./history/model";
 import { createSummaryBuild, retainSummaryScopes } from "./summary-index";
 import type { PretableSummaryScope } from "./summary-types";
 import {
@@ -726,6 +732,7 @@ export function createLocalRowModel<
     status: READY,
   });
   let disposed = false;
+  let history: ModelHistoryBinding<TRow, TRowId> | undefined;
   let activeMutation: PretableRowModelOperation | undefined;
   let nextSourceOrder = initialStore.records.length;
   let nextTransitionId = 1;
@@ -832,6 +839,25 @@ export function createLocalRowModel<
       }
     }
   };
+  const changesHistorySchema = (next: PretableDerivationsFor<TColumns>) => {
+    if (!history || next === derivations) return false;
+    // Derivations are captured data at this point. Only column identity and
+    // value semantics matter for replay, never sort or aggregate behavior.
+    type Schema = readonly { id: string; type: string; accessor: unknown }[];
+    const before = derivations as Schema;
+    const after = next as Schema;
+    return (
+      before.length !== after.length ||
+      before.some((column, index) => {
+        const other = after[index]!;
+        return (
+          column.id !== other.id ||
+          column.type !== other.type ||
+          column.accessor !== other.accessor
+        );
+      })
+    );
+  };
   const publishCommittedRoot = (
     committedRoot: RevisionRoot<TRow, TRowId, TColumns>,
     previousRevision: number,
@@ -844,6 +870,7 @@ export function createLocalRowModel<
     barrierReason: "bulk-replace" | "reorder" | "refilter" = "bulk-replace",
   ): void => {
     cancelSummaryAcquisition();
+    const barrier = changesHistorySchema(committedRoot.queryPlan.derivations);
     queryPlan = committedRoot.queryPlan;
     query = committedRoot.queryPlan.query;
     derivations = committedRoot.queryPlan.derivations;
@@ -855,6 +882,7 @@ export function createLocalRowModel<
     // cache keys, so the new root must reach the manager here.
     distinctValues.publishTransitionRoot(committedRoot);
     changeJournal.appendBarrier(previousRevision, revision, barrierReason);
+    if (barrier) history?.controller.barrier();
   };
   const transitionError = (
     error: unknown,
@@ -1233,7 +1261,102 @@ export function createLocalRowModel<
     }
   };
 
+  const transact = (
+    transaction: PretableTransaction<TRow, TRowId>,
+    replacements?: PretableHistoryBatch<TRow, TRowId>["rows"],
+    validate?: () => void,
+  ) => {
+    const previousRoot = root;
+    const external = replacements
+      ? undefined
+      : history?.prepareExternalChange();
+    const drafted = applyFlatTransactionDraft({
+      trackChange: external?.track,
+      root: previousRoot,
+      transaction,
+      replacements,
+      getRowId,
+      queryPlan,
+      nextSourceOrder,
+      slots,
+      instrumentation,
+    });
+    const result = mutationResult<TRowId>(
+      previousRoot.revision,
+      drafted.effective ? previousRoot.revision + 1 : previousRoot.revision,
+      drafted,
+      drafted.issues,
+    );
+    if (!drafted.effective) {
+      return { result, notify: false, diagnostics: drafted.diagnostics };
+    }
+    const committedRoot: RevisionRoot<TRow, TRowId, TColumns> = Object.freeze({
+      revision: result.revision,
+      parentRevision: previousRoot.revision,
+      rows: drafted.rows,
+      summaries: drafted.summaries,
+      sourceOrder: drafted.sourceOrder,
+      recordsBySlot: drafted.recordsBySlot,
+      // Commit-time capacity (see the setRows commit above).
+      slotCapacity: slots.capacity,
+      visibleSlots: drafted.visibleSlots,
+      visible: drafted.visible,
+      queryPlan,
+      expansion: previousRoot.expansion,
+      cause: Object.freeze({ kind: "set-rows" as const }),
+    });
+    const distinctCommit = distinctValues.prepareCommit(
+      committedRoot,
+      drafted.affectedRowIds,
+      "apply-transaction",
+    );
+    // Distinct-value accessors are the final user derivations. Recheck
+    // the policy here before the callback-free publication sequence.
+    validate?.();
+    nextSourceOrder = drafted.nextSourceOrder;
+    appendTransitionDelta(committedRoot, drafted.affectedRowIds);
+    commit(committedRoot);
+    distinctValues.publishCommit(
+      distinctCommit,
+      committedRoot,
+      drafted.affectedRowIds,
+    );
+    changeJournal.appendChanges(
+      previousRoot.revision,
+      committedRoot.revision,
+      drafted.operations,
+    );
+    if (drafted.removed) history?.controller.barrier();
+    else external?.commit();
+    return { result, notify: true, diagnostics: drafted.diagnostics };
+  };
+
   const model = {
+    ɵcreateHistory(options: PretableModelHistoryOptions<TRowId>) {
+      if (this !== model)
+        throw new TypeError("History requires the original local row model.");
+      return guarded("apply-transaction", () => {
+        history = bindModelHistory<TRow, TRowId>(
+          options,
+          {
+            model,
+            getRow: (id) => root.rows.get(id)?.row,
+            getRowId,
+            replace: (rows, validate) =>
+              transact(Object.create(null), rows, validate).notify,
+            write(confirm) {
+              // Keep model mutation guarded until history publishes both stacks.
+              if (guarded("apply-transaction", confirm)) notify();
+            },
+            detach: () => {
+              history = undefined;
+            },
+          },
+          history,
+        );
+        return history.controller;
+      });
+    },
     getState: () => state,
     getColumns: () => columns,
     acquireSummaryScopes(scopes: readonly PretableSummaryScope[]): () => void {
@@ -1403,6 +1526,7 @@ export function createLocalRowModel<
             }
           }
           if (!drafted.effective) {
+            history?.controller.barrier();
             return {
               result: mutationResult<TRowId>(
                 previousRoot.revision,
@@ -1454,6 +1578,7 @@ export function createLocalRowModel<
             drafted.affectedRowIds,
           );
           changeJournal.appendBarrier(previousRevision, committedRoot.revision);
+          history?.controller.barrier();
           return {
             result,
             notify: true,
@@ -1468,62 +1593,9 @@ export function createLocalRowModel<
       }
     },
     applyTransaction(transaction: PretableTransaction<TRow, TRowId>) {
-      const prepared = guarded("apply-transaction", () => {
-        const previousRoot = root;
-        const drafted = applyFlatTransactionDraft({
-          root: previousRoot,
-          transaction,
-          getRowId,
-          queryPlan,
-          nextSourceOrder,
-          slots,
-          instrumentation,
-        });
-        const result = mutationResult<TRowId>(
-          previousRoot.revision,
-          drafted.effective ? previousRoot.revision + 1 : previousRoot.revision,
-          drafted,
-          drafted.issues,
-        );
-        if (!drafted.effective) {
-          return { result, notify: false, diagnostics: drafted.diagnostics };
-        }
-        const committedRoot: RevisionRoot<TRow, TRowId, TColumns> =
-          Object.freeze({
-            revision: result.revision,
-            parentRevision: previousRoot.revision,
-            rows: drafted.rows,
-            summaries: drafted.summaries,
-            sourceOrder: drafted.sourceOrder,
-            recordsBySlot: drafted.recordsBySlot,
-            // Commit-time capacity (see the setRows commit above).
-            slotCapacity: slots.capacity,
-            visibleSlots: drafted.visibleSlots,
-            visible: drafted.visible,
-            queryPlan,
-            expansion: previousRoot.expansion,
-            cause: Object.freeze({ kind: "set-rows" as const }),
-          });
-        const distinctCommit = distinctValues.prepareCommit(
-          committedRoot,
-          drafted.affectedRowIds,
-          "apply-transaction",
-        );
-        nextSourceOrder = drafted.nextSourceOrder;
-        appendTransitionDelta(committedRoot, drafted.affectedRowIds);
-        commit(committedRoot);
-        distinctValues.publishCommit(
-          distinctCommit,
-          committedRoot,
-          drafted.affectedRowIds,
-        );
-        changeJournal.appendChanges(
-          previousRoot.revision,
-          committedRoot.revision,
-          drafted.operations,
-        );
-        return { result, notify: true, diagnostics: drafted.diagnostics };
-      });
+      const prepared = guarded("apply-transaction", () =>
+        transact(transaction),
+      );
       if (prepared.notify) notify();
       emitDiagnostics(prepared.diagnostics, diagnosticSink);
       return prepared.result;
@@ -1688,8 +1760,10 @@ export function createLocalRowModel<
             sortAuthority,
           });
           if (nextPlan === queryPlan) {
+            const barrier = changesHistorySchema(capturedPlan.derivations);
             derivations = capturedPlan.derivations;
             distinctValues.publishTransitionRoot(root);
+            if (barrier) history?.controller.barrier();
             const superseded =
               cancelActiveTransition("superseded") !== undefined;
             if (superseded) state = Object.freeze({ snapshot, status: READY });
@@ -1850,6 +1924,7 @@ export function createLocalRowModel<
         changeJournal.clear();
         disposed = true;
         state = Object.freeze({ snapshot, status: DISPOSED });
+        history?.controller.dispose();
         if (instrumentation !== undefined)
           instrumentation.currentRevisionRoot = root;
         const captured = Array.from(listeners);

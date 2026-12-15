@@ -264,6 +264,7 @@ export function LabeledGridSurface<
       getHeaderCellProps={getHeaderCellProps}
       getRowClassName={() => rowClassName}
       getRowId={getRowId}
+      history={undefined}
       locale={locale}
       state={state}
       {...controlledQueryProps}

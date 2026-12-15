@@ -1,0 +1,168 @@
+import { getTransactionChangeDiagnosticsForTesting } from "../transaction-draft";
+import { expect, test } from "vitest";
+import { createInstrumentedLocalRowModel } from "../diagnostics";
+import { createColumnHelper, createModelHistory } from "../index";
+
+type Row = { id: number; team: string; region: string; score: number };
+const helper = createColumnHelper<Row>();
+const columns = [
+  helper.accessor("team", { type: "text" }),
+  helper.accessor("region", { type: "text" }),
+  helper.accessor("score", { type: "number", aggregate: "sum" }),
+] as const;
+
+test("a 256-cell grouped paste and its replays copy group paths once per group and preserve row order", async () => {
+  const rows = Array.from({ length: 512 }, (_, id) => ({
+    id,
+    team: String(id % 32),
+    region: "west",
+    score: 1,
+  }));
+  const { model, diagnostics } = createInstrumentedLocalRowModel({
+    rows,
+    columns,
+    query: { rowGroups: [{ columnId: "team" }], sort: [], filters: [] },
+    initialExpansion: { kind: "expanded" },
+  });
+  const history = createModelHistory(model, { owner: 1, policy: "allow-all" });
+  const original = model.getState().snapshot;
+  const cells = rows
+    .slice(0, 256)
+    .map(({ id }) => ({ rowId: id, columnId: "score", changes: { score: 2 } }));
+  const paste = history.begin("paste")!;
+  expect(paste.preflight(256, 1)).toBe(true);
+  for (const { rowId } of cells) expect(paste.capture(rowId)).toBe(true);
+  for (const [run, score] of [
+    [() => paste.submit(cells), 2],
+    [history.undo, 1],
+    [history.redo, 2],
+  ] as const) {
+    const revision = model.getState().snapshot.revision;
+    diagnostics.resetWork();
+    expect((await run()).status).toBe("committed");
+    const snapshot = model.getState().snapshot;
+    expect(snapshot.revision).toBe(revision + 1);
+    expect(snapshot.rowAt(0)).toMatchObject({
+      kind: "group",
+      aggregates: { score: 8 + 8 * score },
+    });
+    expect(snapshot.dataRowAt(0)?.row.score).toBe(score);
+    expect(original.dataRowAt(0)?.row.score).toBe(1);
+    expect(
+      snapshot
+        .range(0, snapshot.visibleRowCount)
+        .map((r) => (r.kind === "data" ? r.rowId : r.groupId)),
+    ).toEqual(
+      original
+        .range(0, original.visibleRowCount)
+        .map((r) => (r.kind === "data" ? r.rowId : r.groupId)),
+    );
+    const changes = model.changesSince(revision);
+    if (changes.kind !== "changes")
+      throw new Error("expected incremental changes");
+    const operations = changes.changes[0]!.operations;
+    expect(operations).toHaveLength(256 + 32);
+    let lastIndex = -1;
+    for (const op of operations) {
+      if (op.kind !== "update") throw new Error("unexpected structural change");
+      expect(op.index).toBeGreaterThan(lastIndex);
+      expect(snapshot.indexOf(op.ref)).toBe(op.index);
+      expect(op.fields).toEqual([
+        op.ref.kind === "group" ? "aggregates" : "row",
+      ]);
+      lastIndex = op.index;
+    }
+    expect(getTransactionChangeDiagnosticsForTesting(operations)).toEqual({
+      touchedRefs: 288,
+      visibleRowReads: 0,
+    });
+    const work = diagnostics.read().work;
+    expect(work.rowsEvaluated).toBe(256);
+    // One logical replacement plus at most the AVL height per touched group.
+    expect(work.groupNodesCopied).toBeLessThanOrEqual(32 * 9);
+    expect(work.orderNodesCopied).toBe(0);
+  }
+  model.applyTransaction({ remove: [0] });
+  expect(model.getState().snapshot.rowAt(0)).toMatchObject({
+    aggregates: { score: 22 },
+  });
+  model.dispose();
+});
+
+test.each([false, true])(
+  "a stable parent total retains updated descendants including filtered-out rows (all=%s)",
+  (aggregateFilteredRows) => {
+    const rows = ["a", "b", "c", "d"].map((team, id) => ({
+      id,
+      team,
+      region: "west",
+      score: 10,
+    }));
+    const { model, diagnostics } = createInstrumentedLocalRowModel({
+      transitionClock: () => 0,
+      rows,
+      columns,
+      aggregateFilteredRows,
+      initialExpansion: { kind: "expanded" },
+      query: {
+        rowGroups: [{ columnId: "region" }, { columnId: "team" }],
+        sort: [],
+        filters: [{ columnId: "team", operator: "notEquals", value: "d" }],
+      },
+    });
+    model.acquireSummaryScopes!(["all", "filtered"]);
+    const first = model.getState().snapshot;
+    const group = first.rowAt(1)!;
+    if (group.kind !== "group") throw new Error("expected group");
+    model.setGroupExpanded(group.groupId, false);
+    const previous = model.getState().snapshot;
+    diagnostics.resetWork();
+    model.applyTransaction({
+      update: [
+        { id: 0, changes: { score: 12 } },
+        { id: 1, changes: { score: 8 } },
+      ],
+    });
+    const next = model.getState().snapshot;
+    expect(next.rowAt(0)).toBe(previous.rowAt(0));
+    expect(next.rowAt(1)).toMatchObject({
+      expanded: false,
+      aggregates: { score: 12 },
+    });
+    expect(next.rowAt(2)).toMatchObject({ aggregates: { score: 8 } });
+    expect(next.dataRowAt(0)?.row.score).toBe(8);
+    // The parent sum cancels and the first child is collapsed. Only the
+    // second child has a visible row update, at its final rank.
+    const changes = model.changesSince(previous.revision);
+    if (changes.kind !== "changes")
+      throw new Error("expected incremental changes");
+    expect(
+      changes.changes[0]!.operations.map((op) =>
+        op.kind === "update" ? [op.index, op.fields] : op.kind,
+      ),
+    ).toEqual([
+      [1, ["aggregates"]],
+      [2, ["aggregates"]],
+      [3, ["row"]],
+    ]);
+    expect(diagnostics.read().work.orderNodesCopied).toBe(0);
+    model.applyTransaction({ update: [{ id: 3, changes: { score: 15 } }] });
+    expect(model.getState().snapshot.rowAt(0)).toMatchObject({
+      aggregates: { score: aggregateFilteredRows ? 45 : 30 },
+    });
+    const hidden = model.getState().snapshot;
+    expect(hidden.getSummary!("all")?.values.score).toBe(45);
+    expect(hidden.getSummary!("filtered")?.values.score).toBe(30);
+    const filteredChanges = model.changesSince(next.revision);
+    if (filteredChanges.kind !== "changes")
+      throw new Error("expected incremental changes");
+    expect(filteredChanges.changes[0]!.operations).toHaveLength(
+      aggregateFilteredRows ? 1 : 0,
+    );
+    model.applyTransaction({ update: [{ id: 3, changes: { team: "b" } }] });
+    expect(model.getState().snapshot.rowAt(2)).toMatchObject({
+      aggregates: { score: 23 },
+    });
+    model.dispose();
+  },
+);

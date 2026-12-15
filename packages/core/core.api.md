@@ -126,6 +126,12 @@ export type CreateLocalRowModelWithDefaultIdOptions<TColumns> = (TColumns extend
 }> : never;
 
 // @public
+export function createModelHistory<Row extends object, Id extends PretableRowId, Columns>(model: PretableRowModel<Row, Id, Columns>, options: PretableModelHistoryOptions<Id>): PretableModelHistoryController<Row, Id>;
+
+// @public
+export function createRowsHistory<Row extends object, Id extends PretableRowId>(options: PretableRowsHistoryOptions<Row, Id>): PretableHistoryController<Row, Id, "rows">;
+
+// @public
 export function describeRowSelection<TRowId extends PretableRowId>(rows: PretableIndexedRowSelection<TRowId>): PretableRowSelectionState<TRowId>;
 
 // @public (undocumented)
@@ -833,6 +839,152 @@ export interface PretableHeaderRowRef {
 }
 
 // @public
+export interface PretableHistoryBatch<Row extends object, Id extends PretableRowId> {
+    // (undocumented)
+    readonly policyGeneration: string | number | undefined;
+    // (undocumented)
+    readonly proposal: PretableHistoryProposal<Id>;
+    // (undocumented)
+    readonly rows: readonly {
+        readonly rowId: Id;
+        readonly version: unknown;
+        readonly previousRow: Row;
+        readonly row: Row;
+    }[];
+}
+
+// @public
+export interface PretableHistoryController<Row extends object, Id extends PretableRowId, Kind extends "rows" | "model" = "rows" | "model"> {
+    barrier(): void;
+    begin(gesture: "edit" | "paste"): PretableHistoryLease<Row, Id> | undefined;
+    cancelPending(): boolean;
+    clear(): void;
+    dispose(): void;
+    externalChange(changes: Iterable<{
+        readonly rowId: Id;
+        readonly key: string;
+    }>): void;
+    getSnapshot(): PretableHistorySnapshot;
+    readonly hasPolicy: boolean;
+    // (undocumented)
+    readonly kind: Kind;
+    redo(): Promise<PretableHistoryResult>;
+    // (undocumented)
+    subscribe(listener: () => void): () => void;
+    undo(): Promise<PretableHistoryResult>;
+}
+
+// @public
+export type PretableHistoryDirection = "edit" | "paste" | "undo" | "redo";
+
+// @public
+export interface PretableHistoryField<Id extends PretableRowId> {
+    // (undocumented)
+    readonly after: PretableHistoryState;
+    // (undocumented)
+    readonly before: PretableHistoryState;
+    // (undocumented)
+    readonly columnIds: readonly string[];
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly rowId: Id;
+}
+
+// @public
+export interface PretableHistoryLabel {
+    // (undocumented)
+    readonly accepted: number;
+    // (undocumented)
+    readonly clipped: number;
+    // (undocumented)
+    readonly gesture: "edit" | "paste";
+    // (undocumented)
+    readonly rejected: number;
+}
+
+// @public
+export interface PretableHistoryLease<Row extends object, Id extends PretableRowId> {
+    cancel(reason?: PretableHistoryRefusal): void;
+    capture(rowId: Id, row?: Row): boolean;
+    preflight(rows: number, columns: number): boolean;
+    // (undocumented)
+    readonly remainingBytes: number;
+    reserve(bytes: number, ...values: unknown[]): boolean;
+    setPasteCounts(accepted: number, rejected: number, clipped: number): boolean;
+    submit(cells: readonly {
+        readonly rowId: Id;
+        readonly columnId: string;
+        readonly changes: Partial<Row>;
+    }[], counts?: {
+        readonly rejected: number;
+        readonly clipped: number;
+    }): Promise<PretableHistoryResult>;
+}
+
+// @public
+export interface PretableHistoryProposal<Id extends PretableRowId> extends PretableHistoryLabel {
+    readonly commandId: number;
+    // (undocumented)
+    readonly direction: PretableHistoryDirection;
+    // (undocumented)
+    readonly fields: readonly PretableHistoryField<Id>[];
+    // (undocumented)
+    readonly owner: string | number;
+    readonly requestId: number;
+}
+
+// @public
+export type PretableHistoryRefusal = "busy" | "empty" | "conflict" | "refused" | "cancelled" | "disposed" | "unsupported" | "missing" | "stale" | "limit" | "error";
+
+// @public
+export type PretableHistoryResult = (PretableHistoryLabel & {
+    readonly status: "committed" | "noop";
+    readonly direction: PretableHistoryDirection;
+    readonly changedFields: number;
+}) | (Partial<PretableHistoryLabel> & {
+    readonly status: "refused";
+    readonly reason: PretableHistoryRefusal;
+});
+
+// @public
+export interface PretableHistorySnapshot {
+    // (undocumented)
+    readonly canRedo: boolean;
+    // (undocumented)
+    readonly canUndo: boolean;
+    readonly evictions: number;
+    // (undocumented)
+    readonly lastRefusal?: PretableHistoryRefusal;
+    // (undocumented)
+    readonly lastResult?: PretableHistoryResult & {
+        readonly pendingBytes: number;
+        readonly requestId: number;
+        readonly gesture: "edit" | "paste";
+        readonly direction: PretableHistoryDirection;
+    };
+    // (undocumented)
+    readonly nextRedo?: PretableHistoryLabel;
+    // (undocumented)
+    readonly nextUndo?: PretableHistoryLabel;
+    // (undocumented)
+    readonly pending?: PretableHistoryDirection;
+    // (undocumented)
+    readonly redoCount: number;
+    readonly retainedBytes: number;
+    // (undocumented)
+    readonly undoCount: number;
+}
+
+// @public
+export type PretableHistoryState = {
+    readonly present: false;
+} | {
+    readonly present: true;
+    readonly value: string | number | bigint | boolean | undefined | null;
+};
+
+// @public
 export interface PretableIndexedCellAddress<TRowId extends PretableRowId, TColumnId extends string> {
     // (undocumented)
     readonly columnId: TColumnId;
@@ -956,6 +1108,20 @@ export type PretableMatchingTotal = {
 } | {
     kind: "unknown";
     atLeast?: number;
+};
+
+// @public
+export interface PretableModelHistoryController<Row extends object, Id extends PretableRowId> extends PretableHistoryController<Row, Id, "model"> {
+    isForModel(model: object): boolean;
+}
+
+// @public
+export type PretableModelHistoryOptions<Id extends PretableRowId> = Pick<PretableRowsHistoryOptions<object, Id>, "owner" | "policy" | "normalize"> & {
+    readonly getRow?: never;
+    readonly getRowId?: never;
+    readonly getVersion?: never;
+    readonly compareAndSwap?: never;
+    readonly write?: never;
 };
 
 // @public
@@ -1234,6 +1400,21 @@ export type PretableRowSelectionState<TRowId extends PretableRowId> = {
     readonly kind: "all";
     readonly excludedRowIds?: readonly TRowId[];
 };
+
+// @public
+export interface PretableRowsHistoryOptions<Row extends object, Id extends PretableRowId> {
+    readonly compareAndSwap: (batch: PretableHistoryBatch<Row, Id>) => boolean;
+    readonly getRow: (id: Id) => Row | undefined;
+    readonly getRowId: (row: Row) => Id;
+    readonly getVersion?: (row: Row, id: Id) => unknown;
+    readonly normalize?: (proposal: PretableHistoryProposal<Id>) => readonly PretableHistoryField<Id>[] | false | Promise<readonly PretableHistoryField<Id>[] | false>;
+    readonly owner: string | number;
+    readonly policy: "allow-all" | {
+        readonly generation: () => string | number;
+        readonly authorize: (proposal: PretableHistoryProposal<Id>) => boolean | Promise<boolean>;
+    };
+    readonly write?: (proposal: PretableHistoryProposal<Id>, confirm: () => boolean) => undefined;
+}
 
 // @public (undocumented)
 export interface PretableRowUpdate<TRow extends object, TRowId extends PretableRowId> {

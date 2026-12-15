@@ -259,6 +259,70 @@ export interface PasteTargetMap<TRowId extends PretableRowId = PretableRowId> {
   clipped: { rows: number; columns: number };
 }
 
+/** Resolve clipped data ranks before expanding a selection or allocating targets. */
+export function pasteArea<
+  TRow extends PretableRow,
+  TRowId extends PretableRowId = TRow extends {
+    readonly id: infer TId extends PretableRowId;
+  }
+    ? TId
+    : PretableRowId,
+  TColumns = readonly PretableColumn<TRow>[],
+>(args: MapPasteArgs<TRow, TRowId, TColumns>) {
+  const blockRows = args.matrix.length;
+  if (blockRows === 0) return;
+  let blockCols = 0;
+  for (const row of args.matrix) blockCols = Math.max(blockCols, row.length);
+  if (blockCols === 0) return;
+
+  // Real data columns only. Excel hands us N values for the N columns a user
+  // can see; a synthetic column occupying a slot would tile them across N+1
+  // targets and shift every value one column right. `copy.ts` filters the same
+  // predicate — see `isSyntheticColumnId` for why they must agree exactly.
+  const dataColumns = args.columns.filter((c) => !isSyntheticColumnId(c.id));
+  if (dataColumns.length === 0) return;
+
+  const snapshot = args.rowModelSnapshot;
+  let targetRowId: TRowId | undefined;
+  if (args.anchor.ref.kind === "data") {
+    if (snapshot.indexOf(args.anchor.ref) < 0) return;
+    targetRowId = args.anchor.ref.rowId;
+  } else {
+    targetRowId = snapshot.nextDataRow(args.anchor.ref)?.rowId;
+    if (targetRowId === undefined) return;
+  }
+  // An anchor on either synthetic column means "start of the row" — translate
+  // to the first data column. Both are drawn before every data column and
+  // neither is a target, so a block anchored on one starts at column 0.
+  const anchorCol = isSyntheticColumnId(args.anchor.columnId)
+    ? 0
+    : dataColumns.findIndex((c) => c.id === args.anchor.columnId);
+  if (anchorCol < 0) return;
+
+  const extent = (selection: number, block: number): number =>
+    selection > block && selection % block === 0 ? selection : block;
+  const targetRows = extent(args.selectionSize.rows, blockRows);
+  const targetCols = extent(args.selectionSize.columns, blockCols);
+
+  const first = snapshot.dataIndexOf({ kind: "data", rowId: targetRowId });
+  if (first < 0) return;
+  const height = Math.min(targetRows, snapshot.visibleDataRowCount - first);
+  const width = Math.min(targetCols, dataColumns.length - anchorCol);
+  return {
+    first,
+    height,
+    width,
+    targetRows,
+    targetCols,
+    targetRowId,
+    blockRows,
+    blockCols,
+    anchorCol,
+    dataColumns,
+    clipped: { rows: targetRows - height, columns: targetCols - width },
+  };
+}
+
 /**
  * Map a parsed clipboard block onto grid cells with Excel's anchor/tile/clip geometry.
  *
@@ -313,67 +377,32 @@ export function mapPasteToTargets<
     clipped: { rows: 0, columns: 0 },
   };
 
-  const blockRows = args.matrix.length;
-  if (blockRows === 0) return empty;
-  let blockCols = 0;
-  for (const row of args.matrix) blockCols = Math.max(blockCols, row.length);
-  if (blockCols === 0) return empty;
-
-  // Real data columns only. Excel hands us N values for the N columns a user
-  // can see; a synthetic column occupying a slot would tile them across N+1
-  // targets and shift every value one column right. `copy.ts` filters the same
-  // predicate — see `isSyntheticColumnId` for why they must agree exactly.
-  const dataColumns = args.columns.filter((c) => !isSyntheticColumnId(c.id));
-  if (dataColumns.length === 0) return empty;
-
-  const snapshot = args.rowModelSnapshot;
-  let targetRowId: TRowId | undefined;
-  if (args.anchor.ref.kind === "data") {
-    if (snapshot.indexOf(args.anchor.ref) < 0) return empty;
-    targetRowId = args.anchor.ref.rowId;
-  } else {
-    targetRowId = snapshot.nextDataRow(args.anchor.ref)?.rowId;
-    if (targetRowId === undefined) return empty;
-  }
-  // An anchor on either synthetic column means "start of the row" — translate
-  // to the first data column. Both are drawn before every data column and
-  // neither is a target, so a block anchored on one starts at column 0.
-  const anchorCol = isSyntheticColumnId(args.anchor.columnId)
-    ? 0
-    : dataColumns.findIndex((c) => c.id === args.anchor.columnId);
-  if (anchorCol < 0) return empty;
-
-  const extent = (selection: number, block: number): number =>
-    selection > block && selection % block === 0 ? selection : block;
-  const targetRows = extent(args.selectionSize.rows, blockRows);
-  const targetCols = extent(args.selectionSize.columns, blockCols);
-
+  const area = pasteArea(args);
+  if (!area) return empty;
+  const {
+    height,
+    width,
+    blockRows,
+    blockCols,
+    anchorCol,
+    dataColumns,
+    clipped,
+  } = area;
   const cells: PasteTarget<TRowId>[] = [];
-  let clippedRows = 0;
-  let clippedColumns = 0;
-
-  for (let c = 0; c < targetCols; c += 1) {
-    if (anchorCol + c >= dataColumns.length) clippedColumns += 1;
-  }
-
-  for (let r = 0; r < targetRows; r += 1) {
-    if (targetRowId === undefined) {
-      clippedRows += 1;
-      continue;
-    }
+  let targetRowId: TRowId | undefined = area.targetRowId;
+  for (let r = 0; r < height && targetRowId !== undefined; r++) {
     const rowId: TRowId = targetRowId;
     const sourceRow = args.matrix[r % blockRows]!;
-    for (let c = 0; c < targetCols; c += 1) {
-      const colIdx = anchorCol + c;
-      if (colIdx >= dataColumns.length) continue; // already counted above
+    for (let c = 0; c < width; c++) {
       const raw = sourceRow[c % blockCols];
-      if (raw === undefined) continue; // ragged source row: leave the cell alone
-      cells.push({ rowId, columnId: dataColumns[colIdx]!.id, raw });
+      if (raw !== undefined)
+        cells.push({ rowId, columnId: dataColumns[anchorCol + c]!.id, raw });
     }
-    if (r + 1 < targetRows) {
-      targetRowId = snapshot.nextDataRow({ kind: "data", rowId })?.rowId;
-    }
+    if (r + 1 < height)
+      targetRowId = args.rowModelSnapshot.nextDataRow({
+        kind: "data",
+        rowId,
+      })?.rowId;
   }
-
-  return { cells, clipped: { rows: clippedRows, columns: clippedColumns } };
+  return { cells, clipped };
 }
