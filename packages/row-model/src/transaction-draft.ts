@@ -20,13 +20,17 @@ import {
   PretableUnsupportedRowUpdateError,
 } from "./errors";
 import type { RevisionRoot, RowRecord } from "./internal-types";
+import { isScalarBuiltinAggregator } from "./persistent/aggregate-tree";
 import { instrumentOrderStatisticTree } from "./persistent/order-statistic-tree";
 import { instrumentPersistentMap } from "./persistent/persistent-map";
 import {
   attachGroupIndex,
   getGroupIndex,
+  isExpanded,
+  type GroupIndexRoot,
   makeGroupId,
   updateGroupIndex,
+  updateStableGroupAggregates,
   visibleIndexOf,
   visibleRange,
 } from "./group-index";
@@ -410,31 +414,15 @@ function sameFlatOrder<
   );
 }
 
-function sameGroupIndexContribution<
+// Called only after matching the order, filter verdict and group path.
+function sameAggregateContribution<
   TRow extends object,
   TRowId extends PretableRowId,
   TColumns,
 >(
-  previousPlan: CompiledQuery<TColumns>,
-  nextPlan: CompiledQuery<TColumns>,
   previous: RowRecord<TRow, TRowId, TColumns>,
   next: RowRecord<TRow, TRowId, TColumns>,
-  previousPasses: boolean,
-  nextPasses: boolean,
 ): boolean {
-  if (
-    !sameFlatOrder(
-      previousPlan,
-      nextPlan,
-      previous,
-      next,
-      previousPasses,
-      nextPasses,
-    ) ||
-    !sameKeyValues(previous.metadata.groupPath, next.metadata.groupPath)
-  ) {
-    return false;
-  }
   const previousLeaves = previous.metadata.aggregateLeaves as readonly {
     readonly columnId: string;
     readonly aggregate: unknown;
@@ -557,6 +545,71 @@ function rankAfterStructuralOperations<TRowId extends PretableRowId>(
     }
   }
   return present ? current : -1;
+}
+
+/**
+ * Stable batches have only value updates. Resolve the first data rank once
+ * per leaf group and compare aggregate references directly, without reading
+ * either visible range or simulating structural moves.
+ */
+function stableGroupUpdates<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  previous: GroupIndexRoot<TRow, TRowId, TColumns>,
+  next: GroupIndexRoot<TRow, TRowId, TColumns>,
+  policy: RevisionRoot<TRow, TRowId, TColumns>["expansion"]["default"],
+  before: readonly RowRecord<TRow, TRowId, TColumns>[],
+  after: readonly RowRecord<TRow, TRowId, TColumns>[],
+) {
+  type Update = Extract<PretableChangeOperation<TRowId>, { kind: "update" }>;
+  const updates: Update[] = [];
+  const offsets = new Map<PretableGroupId, number>();
+  const rowFields = Object.freeze(["row" as const]);
+  const aggregateFields = Object.freeze(["aggregates" as const]);
+
+  for (let i = 0; i < after.length; i++) {
+    const { rowId, row } = after[i]!;
+    const leafId = previous.rowParents.get(rowId)!;
+    const leaf = previous.groups.get(leafId)!;
+    let id: PretableGroupId | undefined = leafId;
+    while (id !== undefined && !offsets.has(id)) {
+      const group: typeof leaf = previous.groups.get(id)!;
+      const ref = Object.freeze({ kind: "group" as const, groupId: id });
+      const index = visibleIndexOf(previous, policy, ref);
+      if (index >= 0 && group.aggregates !== next.groups.get(id)!.aggregates)
+        updates.push(
+          Object.freeze({
+            kind: "update",
+            ref,
+            index,
+            fields: aggregateFields,
+          }),
+        );
+      offsets.set(
+        id,
+        index >= 0 && isExpanded(previous, id, policy) ? index + 1 : -1,
+      );
+      id = group.parentGroupId;
+    }
+    const offset = offsets.get(leafId)!;
+    if (offset < 0 || Object.is(before[i]!.row, row)) continue;
+    const rank = leaf.leaves.rankOf(rowId);
+    if (rank !== undefined)
+      updates.push(
+        Object.freeze({
+          kind: "update",
+          ref: dataRef(rowId),
+          index: offset + rank,
+          fields: rowFields,
+        }),
+      );
+  }
+  return attachChangeOperationDiagnosticsForTesting(
+    Object.freeze(updates.sort((a, b) => a.index - b.index)),
+    { touchedRefs: after.length + offsets.size, visibleRowReads: 0 },
+  );
 }
 
 function groupedTransactionOperations<
@@ -1127,6 +1180,13 @@ export function applyFlatTransactionDraft<
     const operations: PretableChangeOperation<TRowId>[] = [];
     const ref = (rowId: TRowId) =>
       Object.freeze({ kind: "data" as const, rowId });
+    const removedRecords = effectiveRemoves.map((rowId) =>
+      input.root.rows.get(rowId)!,
+    );
+    const groupedRemovals = [...removedRecords];
+    const groupedInsertions: typeof groupedRemovals = [];
+    const journalBefore = [...removedRecords];
+    let scalarOnly = removedRecords.length === 0;
     for (const rowId of effectiveRemoves) {
       if (previousGroups === undefined) {
         const previousIndex = visibleDraft?.rankOf(rowId);
@@ -1232,7 +1292,8 @@ export function applyFlatTransactionDraft<
         }
         continue;
       }
-      if (
+      if (previous) journalBefore.push(previous);
+      const stable =
         previous !== undefined &&
         sameFlatOrder(
           input.root.queryPlan,
@@ -1241,59 +1302,46 @@ export function applyFlatTransactionDraft<
           record,
           previouslyPassed,
           passes,
-        )
-      )
-        continue;
+        ) &&
+        sameKeyValues(previous.metadata.groupPath, record.metadata.groupPath);
+      if (stable && sameAggregateContribution(previous, record)) continue;
+
+      // Mixed batches, ordered/custom aggregates and blank groups retain
+      // remove-then-insert semantics. Blank groups can change representative
+      // on replacement because null and undefined share their encoded key.
+      scalarOnly &&=
+        stable &&
+        record.metadata.groupPath.every((key) => key.value != null) &&
+        record.metadata.aggregateLeaves.every((leaf) =>
+          isScalarBuiltinAggregator(leaf.aggregate),
+        );
+      if (previous) groupedRemovals.push(previous);
+      groupedInsertions.push(record);
     }
     const frozenRows = rowDraft.freeze();
     const frozenFlatRows = visibleDraft?.freeze();
-    const removedRecords = effectiveRemoves.map((rowId) =>
-      input.root.rows.get(rowId)!,
-    );
-    const groupedRemovals = [
-      ...removedRecords,
-      ...prepared.flatMap((record) => {
-        const previous = input.root.rows.get(record.rowId);
-        return previous === undefined ||
-          sameGroupIndexContribution(
-            input.root.queryPlan,
-            input.queryPlan,
-            previous,
-            record,
-            passedPreviously(record.rowId),
-            passesNext(record),
+    let grouped = previousGroups;
+    if (
+      previousGroups &&
+      (groupedRemovals.length || groupedInsertions.length)
+    ) {
+      grouped = scalarOnly
+        ? updateStableGroupAggregates(
+            previousGroups,
+            groupedRemovals,
+            groupedInsertions,
+            passesNext,
+            input.instrumentation,
           )
-          ? []
-          : [previous];
-      }),
-    ];
-    const groupedInsertions = prepared.filter((record) => {
-      const previous = input.root.rows.get(record.rowId);
-      return (
-        previous === undefined ||
-        !sameGroupIndexContribution(
-          input.root.queryPlan,
-          input.queryPlan,
-          previous,
-          record,
-          passedPreviously(record.rowId),
-          passesNext(record),
-        )
-      );
-    });
-    const grouped =
-      previousGroups === undefined
-        ? undefined
-        : groupedRemovals.length === 0 && groupedInsertions.length === 0
-          ? previousGroups
-          : updateGroupIndex(
-              previousGroups,
-              groupedRemovals,
-              groupedInsertions,
-              input.root.expansion.overrides,
-              "apply-transaction",
-              input.instrumentation,
-            );
+        : updateGroupIndex(
+            previousGroups,
+            groupedRemovals,
+            groupedInsertions,
+            input.root.expansion.overrides,
+            "apply-transaction",
+            input.instrumentation,
+          );
+    }
     const visible =
       grouped !== undefined
         ? attachGroupIndex(frozenFlatRows ?? input.root.visible.rows, grouped)
@@ -1303,18 +1351,20 @@ export function applyFlatTransactionDraft<
     const groupedOperations =
       grouped === undefined
         ? undefined
-        : groupedTransactionOperations({
-            previous: input.root,
-            nextVisible: visible,
-            removals: [
-              ...removedRecords,
-              ...prepared.flatMap((record) => {
-                const old = input.root.rows.get(record.rowId);
-                return old === undefined ? [] : [old];
-              }),
-            ],
-            insertions: prepared,
-          });
+        : scalarOnly && previousGroups
+          ? stableGroupUpdates(
+              previousGroups,
+              grouped,
+              input.root.expansion.default,
+              journalBefore,
+              prepared,
+            )
+          : groupedTransactionOperations({
+              previous: input.root,
+              nextVisible: visible,
+              removals: journalBefore,
+              insertions: prepared,
+            });
     // Flat roots maintain the membership bitset incrementally: clone the
     // committed root's set, clear every removal, then set/clear each prepared
     // record by its NEW verdict — the clone-and-flip the visible tree just

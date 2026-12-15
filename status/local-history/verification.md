@@ -1,5 +1,100 @@
 # Local history verification
 
+## Grouped paste profile and optimization · December 15
+
+The original December 12 results below describe the initial implementation.
+This follow-up compares `430051c9` with the optimized local model. Both use
+the same 256 score updates across 32 groups. Each isolated process runs
+20 warmups and 60 timed batches per path. Commit p95 covers submission
+through confirmation, excluding capture, validation, React and clipboard I/O.
+The ordinary transaction runs first in each process. Machine load varied
+substantially, so compare work counts as well as elapsed time.
+
+### Where the time went
+
+I sampled the 10k grouped case with Node's CPU profiler at 500 µs intervals.
+Percentages count samples inside `applyFlatTransactionDraft` for both ordinary
+and history writes. They include callees, count recursive calls once per
+sample and exclude initial model construction.
+
+- Initially, 80% of draft samples were in `updateGroupIndex`, including 34%
+  in `combineCounts`. Every score update removed and reinserted the row,
+  rebuilding order and expansion counts that could not change.
+- After batching the aggregate work, 48% of remaining draft samples were in
+  change-journal generation. It recalculated ranks on both sides, read the
+  same headers twice and simulated moves even when order was unchanged.
+- In the final profile, aggregate updates took 24% and journal generation
+  took 17% of draft samples. The three profiles contained 4,160, 696 and
+  429 samples inside the transaction draft, respectively.
+
+The model now checks group path, source order, sort keys and filter membership
+once per update. For unchanged positions with scalar aggregates (sum, average,
+count), it applies the exact deltas to each affected ancestor and publishes
+the resulting group nodes bottom-up once per group. It shares the order trees
+and visibility counts with the previous revision. The journal reuses each
+group's position and emits only visible row and aggregate updates, sorted by
+final index. Structural changes, changes to ordered or custom aggregates,
+and blank-key aggregate replacements keep the general update path. All
+accepted cells still commit in one revision.
+
+### Reproduction
+
+Build the internal row-model package in both checkouts with Node 24.20.0 and
+pnpm 10.12.1. Use the same updated probe in both so the baseline also reports
+work counters and thread CPU time. Run each case in its own process, first on
+the baseline then on the optimized build. For the CPU profile, add
+`--cpu-prof --cpu-prof-interval=500` before the script name on the 10k case.
+Profiled runs are excluded from the timing table.
+
+```sh
+pnpm --filter @pretable-internal/row-model... build
+node --import tsx --expose-gc --max-old-space-size=6144 scripts/probe-local-history.mjs '{"size":10000,"grouped":true,"count":256}'
+node --import tsx --expose-gc --max-old-space-size=6144 scripts/probe-local-history.mjs '{"size":1000000,"grouped":true,"count":256}'
+```
+
+### Timings and work counts
+
+Each cell in the table shows **original → optimized** p95 milliseconds.
+The first two runs measured wall time only. The third also sampled
+`process.threadCpuUsage` around submission and confirmation. That metric
+excludes time off the main thread and does not replace the wall-time budget.
+
+| Source rows |   First wall |   Repeat wall | Instrumented wall | Instrumented thread CPU |
+| ----------: | -----------: | ------------: | ----------------: | ----------------------: |
+|      10,000 | 18.82 → 2.16 |  45.82 → 7.58 |      43.09 → 5.22 |            29.03 → 5.16 |
+|   1,000,000 | 23.76 → 3.10 | 48.23 → 68.78 |     48.89 → 20.37 |            36.51 → 8.61 |
+
+The million-row repeat was slower after the change under high host load.
+The first baseline and optimized measurements were taken at different stages
+of development. These runs do not establish a consistent 8 ms wall-time
+guarantee. No performance thresholds were changed.
+
+| Source rows | Group nodes copied | Order nodes copied | Indexed source reads |
+| ----------: | -----------------: | -----------------: | -------------------: |
+|      10,000 |       11,024 → 172 |          4,352 → 0 |        2,304 → 1,536 |
+|   1,000,000 |       11,024 → 170 |          7,936 → 0 |        2,304 → 1,536 |
+
+Every history batch still evaluated 256 rows. Peak pending reservations
+remained 116,450 bytes, and retained history after 80 gestures remained
+5,172,640 bytes. Group-node and order-node figures are model diagnostic
+counts per measured operation. Source reads were counted separately after
+timing. These figures apply to the tested scalar workload.
+
+### Regression checks
+
+- 826 row-model tests with exposed GC, 17 core tests, and 102 focused React
+  tests covering history, paste, summaries and manual window coordinates.
+- Row-model typecheck and lint, public type tests and package builds.
+- A separate seeded comparison with the original build matched 960 snapshots
+  and journal results across sum, average, min and max with count, sorting,
+  filters, nested grouping, expansion changes and structural updates.
+- [Grouped paste tests](../../packages/row-model/src/__tests__/grouped-paste.test.ts)
+  check work bounds and exact journal indices through paste, undo and redo.
+  They also cover parent totals that cancel, hidden rows, both summary scopes
+  and later row removal or regrouping.
+
+## Initial verification
+
 December 12, 2026 · macOS arm64 · 32 GiB · Node 24.20.0 · pnpm 10.12.1 · Chromium 158.0.8127.18
 
 ## Functional checks

@@ -12,8 +12,9 @@
 
 The [approved design](../specs/2026-12-12-local-undo-redo-design.md) controls behavior.
 The [verification report](../../../status/local-history/verification.md) includes
-both browser gate runs and the large-paste timings. Three of the four 256-cell
-paste workloads exceeded 8 ms at p95.
+both browser gate runs and the large-paste timings. Three of the four original
+256-cell workloads exceeded 8 ms at p95. The December 15 grouped-paste
+optimization reduced the measured work, with wall time still sensitive to load.
 Start at `5dfac818` in the clean `blove/local-history-implementation` worktree.
 Keep saved views, managed remote data and its deferred timing series out of scope.
 Run heavy builds sequentially. Every task uses @superpowers:test-driven-development

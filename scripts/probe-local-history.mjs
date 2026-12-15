@@ -87,7 +87,8 @@ async function measure({ size, count, grouped = false, retention }) {
   const gesture = count === 1 ? "edit" : "paste";
   const capture = [],
     validation = [],
-    commit = [];
+    commit = [],
+    commitCpu = [];
   let peak = 0;
   let sequence = 0;
 
@@ -105,9 +106,11 @@ async function measure({ size, count, grouped = false, retention }) {
     });
     const captured = performance.now();
     assert.ok(cells.every(({ changes }) => Number.isFinite(changes.score)));
+    const cpuStart = process.threadCpuUsage();
     const validated = performance.now();
     const result = await lease.submit(cells);
     const done = performance.now();
+    const cpu = process.threadCpuUsage(cpuStart);
     assert.equal(result.status, "committed");
     assert.equal(result.changedFields, count);
     const snapshot = history.getSnapshot();
@@ -119,6 +122,9 @@ async function measure({ size, count, grouped = false, retention }) {
       capture.push(captured - start);
       validation.push(validated - captured);
       commit.push(done - validated);
+      // Use as a diagnostic alongside wall time. This omits descheduling
+      // and background workers and does not replace the processing gate.
+      commitCpu.push((cpu.user + cpu.system) / 1000);
     }
   }
 
@@ -153,18 +159,21 @@ async function measure({ size, count, grouped = false, retention }) {
     );
   } else {
     for (let i = 0; i < 20; i++) await change();
-    capture.length = validation.length = commit.length = 0;
+    capture.length = validation.length = commit.length = commitCpu.length = 0;
     diagnostics.resetWork();
     const before = model.getState().snapshot.revision;
     for (let i = 0; i < 60; i++) await change();
     assert.equal(model.getState().snapshot.revision - before, commit.length);
-    const { rowsEvaluated } = diagnostics.read().work;
+    const measured = commit.length;
+    const { rowsEvaluated, groupNodesCopied, orderNodesCopied } =
+      diagnostics.read().work;
     assert.equal(rowsEvaluated, commit.length * count);
     const { retainedBytes, evictions } = history.getSnapshot();
     const times = {
       capture: p95(capture),
       validation: p95(validation),
       commit: p95(commit),
+      commitThreadCpu: p95(commitCpu),
       ordinary: p95(ordinaryCommit),
     };
 
@@ -201,7 +210,9 @@ async function measure({ size, count, grouped = false, retention }) {
         count,
         modelHeap,
         p95Ms: times,
-        rowsEvaluated: rowsEvaluated / 60,
+        rowsEvaluated: rowsEvaluated / measured,
+        groupNodesCopied: groupNodesCopied / measured,
+        orderNodesCopied: orderNodesCopied / measured,
         ordinary,
         visits,
         retainedBytes,
