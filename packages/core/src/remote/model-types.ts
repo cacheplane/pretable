@@ -1,5 +1,6 @@
 import type {
   PretableRemoteError,
+  PretableRemoteNotificationStatus,
   PretableRemoteNode,
   PretableRemoteQuery,
   PretableRemoteReadHandle,
@@ -33,6 +34,8 @@ export type PretableRemoteCapacity =
   | "intent-capacity";
 /** @public */
 export interface PretableRemoteModelOptions {
+  /** Subscribe after root admission. Changes never trigger an automatic refresh. */
+  readonly notifications?: boolean;
   readonly blockSize?: number;
   readonly limits?: Partial<PretableRemoteModelLimits>;
   /** Must be pure and finish within the 8 ms processing budget; this synchronous hook cannot be preempted. Reentrant/throwing hooks cause refusal. Transports must separately bound decoded bodies. */
@@ -53,6 +56,10 @@ export interface PretableRemoteLoadedEntry<TRow extends object> {
 export interface PretableRemoteModelSnapshot<TRow extends object> {
   readonly status: PretableRemoteStatus;
   readonly generation: number;
+  /** Generation of the visible root. Remains stable through a stale handover. */
+  readonly acceptedGeneration?: number;
+  /** Distinguishes root replacement from unrelated range capacity errors. */
+  readonly refreshState?: "pending" | "available" | "unavailable";
   readonly rootCount: number;
   readonly displayCount: number;
   readonly residentCount: number;
@@ -61,6 +68,8 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
   readonly capacity?: PretableRemoteCapacity;
   readonly error?: PretableRemoteError;
   readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
+  /** Stable group IDs, nearest parent first, for one-shot refresh anchoring. */
+  getAncestorIds?(index: number): readonly string[];
   loadedEntries(): Iterable<PretableRemoteLoadedEntry<TRow>>;
   getSummary(scope: "filtered" | "all"): PretableRemoteSummaryAnswer;
 }
@@ -86,6 +95,8 @@ export interface PretableRemoteModel<
   TRow extends object,
   TColumns,
 > extends PretableRemoteReadHandle<TRow> {
+  /** Observe via subscribe. Feed changes preserve the data snapshot. */
+  getNotificationStatus(): PretableRemoteNotificationStatus;
   getSnapshot(): PretableRemoteModelSnapshot<TRow>;
   readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
   setQuery(query: PretableRemoteQuery<TColumns>): Promise<void>;

@@ -1,3 +1,4 @@
+import { validPositionIdentifier } from "./notification-watch";
 import { ResponseCapacityError } from "./wire-cost";
 import {
   createPreparationBudget,
@@ -18,6 +19,9 @@ import {
 import type {
   PretableRemoteError,
   PretableRemoteProvider,
+  PretableRemoteNotifications,
+  PretableRemotePosition,
+  PretableRemoteWatchedSession,
   PretableRemoteQuery,
   PretableRemoteRange,
   PretableRemoteRangeRequest,
@@ -91,7 +95,8 @@ type RemoteInvoke = <T>(
   operation: RemoteInvocation,
   run: (signal?: PretableRemoteSignal) => Promise<PretableRemoteResult<T>>,
 ) => Promise<PretableRemoteResult<T>>;
-interface Options<TRow extends object> {
+interface Options<TRow extends object, TColumns> {
+  readonly notifications?: PretableRemoteNotifications<TColumns>;
   readonly responseBytes?: number;
   readonly onCapacity?: (reason: "invalid-cost" | "metadata-capacity") => void;
   readonly reserveAdmission?: (input: {
@@ -107,6 +112,7 @@ interface Options<TRow extends object> {
   readonly prepareSession?: (
     session: PretableRemoteSession,
     generation: number,
+    changes?: PretableRemotePosition,
   ) => boolean;
   /** Preflight may run sizing code. Commit must be synchronous and callback-free. */
   readonly prepareAdmission?: (
@@ -124,6 +130,7 @@ export interface RemoteSessionView<TRow extends object> {
   readonly summaries: readonly PretableRemoteSummary[];
 }
 export interface RemoteSessionSnapshot<TRow extends object> {
+  readonly rootRefused?: boolean;
   readonly state: "idle" | "loading" | "ready" | "stale" | "error" | "disposed";
   readonly generation: number;
   readonly view?: RemoteSessionView<TRow>;
@@ -135,7 +142,7 @@ export interface RemoteSessionSnapshot<TRow extends object> {
  * No sync observation dispatches I/O. No automatic retries or expiry restarts. */
 export function createRemoteSessionController<TRow extends object, TColumns>(
   provider: PretableRemoteProvider<TRow, TColumns>,
-  options: Options<NoInfer<TRow>> = {},
+  options: Options<NoInfer<TRow>, TColumns> = {},
 ) {
   type Validator = ReturnType<typeof createResponseValidator<TRow, TColumns>>;
   interface Context {
@@ -143,6 +150,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     query: PretableRemoteQuery<TColumns>;
     queryKey: string;
     session?: PretableRemoteSession;
+    changes?: PretableRemotePosition;
     validator?: Validator;
     owners: Map<string, AbortController>;
     requests: Map<string, PretableRemoteRangeRequest>;
@@ -184,6 +192,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     disposed = false;
   let current: Context | undefined;
   let lastQuery: PretableRemoteQuery<TColumns> | undefined;
+  let visibleGeneration: number | undefined;
   let visibleValidator: Validator | undefined;
   let visibleTopology: readonly {
     readonly route: PretableRemoteRoute;
@@ -259,6 +268,78 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       /* Best effort, including synchronous adapter throws. */
     }
   }
+  // Decode the resource identity independently. Even a malformed position
+  // must not strand an otherwise valid provider session.
+  function openBase(
+    input: PretableRemoteSession,
+    key: string,
+  ): PretableRemoteResult<PretableRemoteSession> {
+    if (!options.notifications) return validateSession(input, key);
+    try {
+      const base = {};
+      for (const name of [
+        "sessionId",
+        "queryKey",
+        "resultToken",
+        "rootCount",
+        "expiresAt",
+      ]) {
+        const descriptor = Object.getOwnPropertyDescriptor(input, name);
+        if (descriptor) Object.defineProperty(base, name, descriptor);
+      }
+      return validateSession(base as PretableRemoteSession, key);
+    } catch {
+      return { ok: false, error: { code: "invalid-response" } };
+    }
+  }
+  function position(
+    input: PretableRemoteSession,
+  ): PretableRemotePosition | undefined {
+    try {
+      if (
+        Object.getPrototypeOf(input) !== Object.prototype ||
+        Reflect.ownKeys(input).some(
+          (key) =>
+            typeof key !== "string" ||
+            ![
+              "sessionId",
+              "queryKey",
+              "resultToken",
+              "rootCount",
+              "expiresAt",
+              "changes",
+            ].includes(key),
+        )
+      )
+        return;
+      const d = Object.getOwnPropertyDescriptor(input, "changes");
+      if (!d?.enumerable || !("value" in d)) return;
+      const value = d.value;
+      if (
+        !value ||
+        typeof value !== "object" ||
+        Object.getPrototypeOf(value) !== Object.prototype ||
+        Reflect.ownKeys(value).length !== 2
+      )
+        return;
+      const stream = Object.getOwnPropertyDescriptor(value, "streamId");
+      const position = Object.getOwnPropertyDescriptor(value, "cursor");
+      if (
+        stream?.enumerable &&
+        "value" in stream &&
+        validPositionIdentifier(stream.value) &&
+        position?.enumerable &&
+        "value" in position &&
+        validPositionIdentifier(position.value)
+      )
+        return Object.freeze({
+          streamId: stream.value,
+          cursor: position.value,
+        });
+    } catch {
+      /* Untrusted wire input. */
+    }
+  }
   /** Detach ownership before running any adapter/abort callbacks. The returned
    * cleanup touches only captured resources, never mutable current state. */
   function stop(c: Context): () => void {
@@ -280,6 +361,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
   function purge() {
     visibleValidator?.dispose();
     visibleValidator = undefined;
+    visibleGeneration = undefined;
     visibleTopology = [];
   }
   function owns(c: Context, key: string, owner: AbortController) {
@@ -345,7 +427,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         result.ok &&
         (signal.aborted || !owns(c, key, owner))
       ) {
-        const abandoned = validateSession(
+        const abandoned = openBase(
           result.value as PretableRemoteSession,
           c.queryKey,
         );
@@ -375,7 +457,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
               ...(kind === "open"
                 ? {
                     onDiscardedResult: (value: unknown) => {
-                      const abandoned = validateSession(
+                      const abandoned = openBase(
                         value as PretableRemoteSession,
                         c.queryKey,
                       );
@@ -426,17 +508,20 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       c.session.queryKey === visible.queryKey &&
       c.session.resultToken === visible.resultToken
     ) {
-      purge();
-      const next = stage({
-        state: current && !current.frozen ? "loading" : "error",
-        generation,
-        ...(current?.frozen && snapshot.error ? { error: snapshot.error } : {}),
-      });
-      reset("session-unauthorized", undefined, c.generation);
-      notify(next);
+      revokeVisible(c.generation);
       return true;
     }
     return false;
+  }
+  function revokeVisible(ownerGeneration: number) {
+    purge();
+    const next = stage({
+      state: current && !current.frozen ? "loading" : "error",
+      generation,
+      ...(current?.frozen && snapshot.error ? { error: snapshot.error } : {}),
+    });
+    reset("session-unauthorized", undefined, ownerGeneration);
+    notify(next);
   }
   function viewWith(
     ranges: readonly PretableRemoteRange<TRow>[],
@@ -557,7 +642,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     let resetRange: RemoteLifecycleReset["range"] | undefined;
     let next: RemoteSessionSnapshot<TRow>;
     if (
-      error.code === "consistency" ||
+      (error.code === "consistency" && (c.published || !snapshot.view)) ||
       (error.code === "unauthorized" && error.scope === "session")
     ) {
       cleanup = stop(c);
@@ -590,13 +675,18 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
           : {}),
       });
     }
-    // The entire state transition is committed before invoking external code.
-    // Cleanup may reenter, but it owns only detached old resources.
-    cleanup();
-    if (!active(c) || snapshot !== next) return;
-    if (resetReason) reset(resetReason, resetRange, c.generation);
-    if (!active(c)) return;
-    notify(next);
+    // Publish through the facade before adapter cleanup can reenter and
+    // observe records that have just been revoked.
+    try {
+      if (resetReason) reset(resetReason, resetRange, c.generation);
+      if (active(c) && snapshot === next) notify(next);
+    } finally {
+      cleanup();
+    }
+  }
+  function notifyRefusal(root: boolean) {
+    if (root) publish({ ...snapshot, rootRefused: true });
+    else notify(snapshot);
   }
   async function readContext(
     c: Context,
@@ -688,7 +778,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
           c.owners.delete(key);
           c.requests.delete(key);
           options.onCapacity?.(answer.capacity);
-          notify(snapshot);
+          notifyRefusal(root);
           return;
         }
         if (!answer.ok) {
@@ -729,7 +819,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
           }
           c.owners.delete(key);
           c.requests.delete(key);
-          notify(snapshot);
+          notifyRefusal(root);
           return;
         }
         for (const r of plan?.evictions ?? [])
@@ -740,6 +830,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         if (root) {
           if (visibleValidator !== c.validator) visibleValidator?.dispose();
           visibleValidator = c.validator;
+          visibleGeneration = c.generation;
           c.published = true;
           publish({
             state: "ready",
@@ -775,7 +866,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       consumed(owner);
     }
   }
-  async function start(
+  function stageReplacement(
     queryInput: PretableRemoteQuery<TColumns>,
     reason: "query" | "refresh",
   ) {
@@ -786,68 +877,80 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     const previous = current;
     current = undefined;
     const cleanup = previous ? stop(previous) : () => {};
-    cleanup();
-    if (!stillStarting()) return;
-    reset(reason, undefined, startGeneration);
-    if (!stillStarting()) return;
-    const prepared = prepareRemoteQuery(queryInput, provider.capabilities);
-    if (!stillStarting()) return;
-    if (!prepared.ok) {
-      // An invalid scope transition must not leave protected stale rows visible.
-      let sameScope = false;
-      try {
-        const auth = Object.getOwnPropertyDescriptor(queryInput, "authScope");
-        const source = Object.getOwnPropertyDescriptor(queryInput, "source");
-        sameScope =
-          !!oldQuery &&
-          !!auth &&
-          "value" in auth &&
-          !!source &&
-          "value" in source &&
-          auth.value === oldQuery.authScope &&
-          source.value === oldQuery.source;
-      } catch {
-        /* Invalid/proxied input has no trusted scope identity. */
-      }
+    try {
+      reset(reason, undefined, startGeneration);
       if (!stillStarting()) return;
-      if (!sameScope) {
-        purge();
-        lastQuery = undefined;
+      const prepared = prepareRemoteQuery(queryInput, provider.capabilities);
+      if (!stillStarting()) return;
+      if (!prepared.ok) {
+        // An invalid scope transition must not leave protected stale rows visible.
+        let sameScope = false;
+        try {
+          const auth = Object.getOwnPropertyDescriptor(queryInput, "authScope");
+          const source = Object.getOwnPropertyDescriptor(queryInput, "source");
+          sameScope =
+            !!oldQuery &&
+            !!auth &&
+            "value" in auth &&
+            !!source &&
+            "value" in source &&
+            auth.value === oldQuery.authScope &&
+            source.value === oldQuery.source;
+        } catch {
+          /* Invalid/proxied input has no trusted scope identity. */
+        }
+        if (!stillStarting()) return;
+        if (!sameScope) {
+          purge();
+          lastQuery = undefined;
+        }
+        publish({
+          state: visibleValidator && snapshot.view ? "stale" : "error",
+          generation,
+          ...(visibleValidator && snapshot.view ? { view: snapshot.view } : {}),
+          error: prepared.error,
+        });
+        return;
       }
+      const query = snapshotWire(queryInput);
+      if (!stillStarting()) return;
+      lastQuery = query;
+      if (
+        oldQuery &&
+        (oldQuery.authScope !== query.authScope ||
+          oldQuery.source !== query.source)
+      )
+        purge();
+      const c: Context = {
+        generation: startGeneration,
+        query,
+        queryKey: prepared.queryKey,
+        owners: new Map(),
+        requests: new Map(),
+        frozen: false,
+        published: false,
+        released: false,
+      };
+      current = c;
       publish({
-        state: visibleValidator && snapshot.view ? "stale" : "error",
+        state: visibleValidator && snapshot.view ? "stale" : "loading",
         generation,
         ...(visibleValidator && snapshot.view ? { view: snapshot.view } : {}),
-        error: prepared.error,
       });
-      return;
+      return { c, query, prepared };
+    } finally {
+      // The new or stale view must already be observable during release.
+      cleanup();
     }
-    const query = snapshotWire(queryInput);
-    if (!stillStarting()) return;
-    lastQuery = query;
-    if (
-      oldQuery &&
-      (oldQuery.authScope !== query.authScope ||
-        oldQuery.source !== query.source)
-    )
-      purge();
-    const c: Context = {
-      generation: startGeneration,
-      query,
-      queryKey: prepared.queryKey,
-      owners: new Map(),
-      requests: new Map(),
-      frozen: false,
-      published: false,
-      released: false,
-    };
-    current = c;
-    publish({
-      state: visibleValidator && snapshot.view ? "stale" : "loading",
-      generation,
-      ...(visibleValidator && snapshot.view ? { view: snapshot.view } : {}),
-    });
-    if (!active(c)) return;
+  }
+  async function start(
+    queryInput: PretableRemoteQuery<TColumns>,
+    reason: "query" | "refresh",
+  ) {
+    const candidate = stageReplacement(queryInput, reason);
+    if (!candidate || !active(candidate.c)) return;
+    const { c, query, prepared } = candidate;
+    const startGeneration = c.generation;
     if (options.prepareQuery) {
       let admitted = false;
       try {
@@ -859,7 +962,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       if (!admitted) {
         current = undefined;
         lastQuery = undefined;
-        notify(snapshot);
+        notifyRefusal(true);
         return;
       }
       notify(snapshot);
@@ -868,39 +971,52 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     const owner = ownerFor(c, "open");
     try {
       const response = await invoke(c, "open", owner, "open", (signal) =>
-        provider.open(query, prepared.queryKey, signal),
+        (options.notifications ?? provider).open(
+          query,
+          prepared.queryKey,
+          signal,
+        ),
       );
       if (acceptRevocation(c, owner, response)) return;
       if (!owns(c, "open", owner)) {
         if (response.ok) {
-          const abandoned = validateSession(response.value, prepared.queryKey);
+          const abandoned = openBase(response.value, prepared.queryKey);
           if (abandoned.ok) release(abandoned.value);
         }
         return;
       }
       c.owners.delete("open");
       const answer = response.ok
-        ? validateSession(response.value, prepared.queryKey)
+        ? openBase(response.value, prepared.queryKey)
         : response;
       if (!answer.ok) {
         handleError(c, answer.error);
         return;
       }
+      const accepted = answer.value;
+      if (options.notifications && response.ok) {
+        c.changes = position(response.value);
+        if (!c.changes) {
+          release(accepted);
+          handleError(c, { code: "invalid-response" });
+          return;
+        }
+      }
       if (options.prepareSession) {
         let admitted = false;
         try {
-          admitted = options.prepareSession(answer.value, c.generation);
+          admitted = options.prepareSession(accepted, c.generation, c.changes);
         } catch {
           /* Failed admission owns no session. */
         }
         if (!active(c) || !admitted) {
           release(answer.value);
-          if (active(c)) notify(snapshot);
+          if (active(c)) notifyRefusal(true);
           return;
         }
       }
-      c.session = answer.value;
-      c.validator = createResponseValidator(query, answer.value);
+      c.session = accepted;
+      c.validator = createResponseValidator(query, accepted);
       if (options.prepareSession) notify(snapshot);
       if (expired(c)) return;
       consumed(owner);
@@ -910,6 +1026,30 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     }
   }
   return {
+    watchedSession(): PretableRemoteWatchedSession | undefined {
+      if (
+        !current?.published ||
+        current.frozen ||
+        !current.changes ||
+        !current.session
+      )
+        return;
+      return Object.freeze({ ...current.session, changes: current.changes });
+    },
+    watchError(ownerGeneration: number, error: PretableRemoteError) {
+      if (disposed) return;
+      if (
+        current?.generation === ownerGeneration &&
+        current.published &&
+        (!current.frozen || error.code === "unauthorized")
+      )
+        handleError(current, error);
+      else if (
+        error.code === "unauthorized" &&
+        visibleGeneration === ownerGeneration
+      )
+        revokeVisible(ownerGeneration);
+    },
     setQuery: (query: PretableRemoteQuery<TColumns>) => start(query, "query"),
     refresh: () =>
       lastQuery ? start(lastQuery, "refresh") : Promise.resolve(),

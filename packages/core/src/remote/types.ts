@@ -192,6 +192,8 @@ export interface PretableRemoteSummary {
  * preparation tasks before publishing its own frozen copy. @public */
 export interface PretableRemoteProvider<TRow extends object, TColumns> {
   readonly capabilities: PretableRemoteCapabilities;
+  /** Optional ordered change feed. Requires explicit model opt-in. */
+  readonly notifications?: PretableRemoteNotifications<TColumns>;
   open(
     query: PretableRemoteQuery<TColumns>,
     queryKey: string,
@@ -246,3 +248,48 @@ export interface PretableRemoteReadHandle<TRow extends object> {
 export type PretableRemotePreparedQuery =
   | { readonly ok: true; readonly queryKey: string }
   | { readonly ok: false; readonly error: PretableRemoteError };
+
+/** Opaque stream position. Both fields are sensitive and at most 256 UTF-8 bytes. @public */
+export interface PretableRemotePosition {
+  readonly streamId: string;
+  readonly cursor: string;
+}
+/** The result and initial position must describe one consistency point. @public */
+export interface PretableRemoteWatchedSession extends PretableRemoteSession {
+  readonly changes: PretableRemotePosition;
+}
+/** Ordered invalidation only. A checkpoint confirms complete replay through its cursor. @public */
+export type PretableRemoteNotice =
+  | {
+      readonly kind: "changed";
+      readonly previous: string;
+      readonly cursor: string;
+    }
+  | { readonly kind: "caught-up"; readonly cursor: string }
+  | { readonly kind: "gap" };
+/** Resume strictly after the last contiguous cursor. @public */
+export interface PretableRemoteWatchRequest {
+  readonly session: PretableRemoteWatchedSession;
+  readonly after: PretableRemotePosition;
+  readonly signal: PretableRemoteSignal;
+}
+/** Return typed terminal errors including denial. Bound decoded messages and settle after abort. @public */
+export interface PretableRemoteNotifications<TColumns> {
+  open(
+    query: PretableRemoteQuery<TColumns>,
+    queryKey: string,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemoteResult<PretableRemoteWatchedSession>>;
+  watch(
+    request: PretableRemoteWatchRequest,
+  ): AsyncIterable<PretableRemoteResult<PretableRemoteNotice>>;
+}
+/** Feed health is independent of result validity. @public */
+export type PretableRemoteNotificationStatus =
+  | "off"
+  | "checking"
+  | "watching"
+  | "updates-available"
+  | "reconnecting"
+  | "updates-reconnecting"
+  | "refresh-required";

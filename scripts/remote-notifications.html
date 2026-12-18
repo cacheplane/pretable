@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="../packages/ui/grid.css" />
+  <title>Grouped live updates · browser fixture</title>
+  <style>
+    body {
+      font: 16px system-ui;
+      max-width: 42rem;
+      margin: 3rem auto;
+      color: #182e43;
+    }
+    button {
+      font: inherit;
+      padding: 0.4rem 0.75rem;
+    }
+    #toolbar {
+      height: 3rem;
+    }
+    #toolbar button {
+      margin-left: 1rem;
+    }
+    #port {
+      position: relative;
+      height: 220px;
+      overflow: auto;
+      overflow-anchor: none;
+      border: 1px solid;
+    }
+    #rows {
+      position: relative;
+    }
+    #rows button {
+      position: absolute;
+      box-sizing: border-box;
+      width: 100%;
+      text-align: left;
+      border: 1px solid white;
+      background: #edf4fb;
+      padding: 0 12px;
+    }
+  </style>
+  <h1>Grouped live updates</h1>
+  <p>
+    Expand Europe, focus order a, then press U to queue an update. Refresh to
+    change versions.
+  </p>
+  <div id="toolbar"></div>
+  <div id="port"><div id="rows"></div></div>
+  <p id="result"></p>
+  <button id="reveal">Reveal Europe</button>
+  <button id="load">Load children</button>
+  <button id="burst">Send update</button>
+  <button id="gap">Expire replay</button>
+  <script type="module">
+    import { createElement } from "react";
+    import { createRoot } from "react-dom/client";
+    import { PretableRemoteUpdates } from "../packages/react/src/remote-updates";
+    import { createRemoteModel } from "../packages/core/src/remote/create-remote-model";
+    import { remoteGroupId } from "../packages/core/src/remote/query";
+    import {
+      RemoteLayoutAdapter,
+      remoteLayoutNodeKey,
+    } from "../packages/renderer-dom/src/remote-read-layout";
+    const port = document.querySelector("#port");
+    const rows = document.querySelector("#rows");
+    const result = document.querySelector("#result");
+    const route = (key) => [{ columnId: "region", key }];
+    const europe = remoteGroupId(route(10));
+    const query = {
+      source: "fixture",
+      authScope: "reader",
+      schemaVersion: "1",
+      registryVersion: "1",
+      locale: "en",
+      comparison: "binary",
+      filters: [],
+      rowGroups: [{ columnId: "region" }],
+      sort: [],
+      groupSort: [
+        {
+          by: "key",
+          level: 0,
+          direction: "asc",
+          nulls: "first",
+          comparison: "binary",
+        },
+      ],
+      projection: ["region"],
+      aggregates: [],
+    };
+    let revision = 0,
+      opens = 0,
+      readCount = 0,
+      wake;
+    const provider = {
+      capabilities: {
+        rangeAccess: "ordinal",
+        exactCounts: true,
+        consistency: "immutable",
+        fields: { region: { type: "number", operators: [] } },
+        comparisons: ["binary"],
+        aggregates: [],
+        search: false,
+        summaries: { all: "unavailable", filtered: "unavailable" },
+        maxGroupDepth: 1,
+        maxRangeSize: 100,
+      },
+      notifications: {
+        async open(_, queryKey) {
+          const cut = String(revision);
+          return {
+            ok: true,
+            value: {
+              queryKey,
+              sessionId: String(++opens),
+              resultToken: cut,
+              rootCount: 32,
+              changes: { streamId: "fixture", cursor: cut },
+            },
+          };
+        },
+        async *watch({ after, signal }) {
+          let cursor = Number(after.cursor);
+          while (!signal.aborted) {
+            while (cursor < revision)
+              yield {
+                ok: true,
+                value: {
+                  kind: "changed",
+                  previous: String(cursor),
+                  cursor: String(++cursor),
+                },
+              };
+            yield {
+              ok: true,
+              value: { kind: "caught-up", cursor: String(cursor) },
+            };
+            if (cursor < revision) continue;
+            if (signal.aborted) return;
+            let timer;
+            const reason = await new Promise((resolve) => {
+              wake = resolve;
+              signal.addEventListener("abort", resolve, { once: true });
+              timer = setTimeout(resolve, 15000);
+            });
+            clearTimeout(timer);
+            signal.removeEventListener("abort", wake);
+            if (reason === "gap") {
+              yield { ok: true, value: { kind: "gap" } };
+              return;
+            }
+          }
+        },
+      },
+      async read(request) {
+        readCount++;
+        const moved = request.resultToken !== "0";
+        const records = (key) =>
+          key === 10
+            ? moved
+              ? ["b"]
+              : ["a", "b"]
+            : key === 11
+              ? moved
+                ? ["a", "c"]
+                : ["c"]
+              : ["Order " + key];
+        const entries = request.route.length
+          ? records(request.route[0].key).map((id) => ({
+              kind: "leaf",
+              id,
+              row: { id },
+            }))
+          : Array.from({ length: 32 }, (_, key) => ({
+              kind: "group",
+              route: route(key),
+              id: remoteGroupId(route(key)),
+              label:
+                key === 10 ? "Europe" : key === 11 ? "Asia" : "Group " + key,
+              childCount: records(key).length,
+              aggregates: {},
+            }));
+        return {
+          ok: true,
+          value: { ...request, siblingCount: entries.length, entries },
+        };
+      },
+      async release() {},
+    };
+    const model = createRemoteModel(provider, { notifications: true });
+    const layout = new RemoteLayoutAdapter({
+      estimate: 32,
+      measurementCap: 32,
+    });
+    layout.setViewport({ scrollTop: 0, viewportHeight: 220, overscan: 1 });
+    function render() {
+      const state = layout.getState();
+      rows.style.height = state.totalHeight + "px";
+      rows.replaceChildren(
+        ...state.rows.map(({ value, top, height }) => {
+          const node = value.slot.node;
+          const row = document.createElement("button");
+          row.style.top = top + "px";
+          row.style.height = height + "px";
+          row.textContent =
+            node?.kind === "leaf"
+              ? node.id
+              : node
+                ? node.label + " (" + node.childCount + ")"
+                : "Pending";
+          row.onclick = async () => {
+            if (node?.id === europe) {
+              model.setExpanded(europe, true);
+              await load();
+            }
+          };
+          return row;
+        }),
+      );
+      port.scrollTop = state.scrollTop;
+      const status = model.getStatus();
+      result.textContent =
+        "Version " +
+        (status.session?.resultToken ?? "pending") +
+        " · " +
+        readCount +
+        " reads";
+    }
+    let prior;
+    model.subscribe(() => {
+      const snapshot = model.getSnapshot();
+      if (snapshot === prior) return;
+      prior = snapshot;
+      const tx = layout.prepare(snapshot);
+      while (!tx.advance(100)) {
+        /* Small fixed-size fixture. */
+      }
+      if (!tx.commit()) throw Error("Layout refused");
+      const heights = Array.from(snapshot.loadedEntries(), ({ node }) => ({
+        id: remoteLayoutNodeKey(node),
+        height: node.id === europe ? 48 : 32,
+      }));
+      if (heights.length) layout.measureBatch(heights);
+      render();
+    });
+    port.onscroll = () => {
+      if (port.scrollTop === layout.getState().scrollTop) return;
+      layout.setViewport({
+        scrollTop: port.scrollTop,
+        viewportHeight: 220,
+        overscan: 1,
+      });
+      render();
+    };
+    const load = () => model.demandViewport({ start: 9, end: 16 });
+    document.querySelector("#reveal").onclick = () => {
+      layout.reveal(10);
+      render();
+    };
+    document.querySelector("#load").onclick = load;
+    function burst() {
+      revision += 1000;
+      wake?.();
+    }
+    document.querySelector("#burst").onclick = burst;
+    document.querySelector("#gap").onclick = () => wake?.("gap");
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "u") burst();
+    });
+    createRoot(document.querySelector("#toolbar")).render(
+      createElement(PretableRemoteUpdates, { model }),
+    );
+    await model.setQuery(query);
+    layout.setViewport({ scrollTop: 260, viewportHeight: 220, overscan: 1 });
+    render();
+  </script>
+</html>

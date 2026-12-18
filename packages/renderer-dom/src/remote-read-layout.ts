@@ -22,6 +22,7 @@ function projectionIdentity(
   const status = snapshot.status;
   return status.state === "ready" || status.state === "stale"
     ? JSON.stringify([
+        snapshot.acceptedGeneration,
         status.session.queryKey,
         status.session.sessionId,
         status.session.resultToken,
@@ -30,11 +31,13 @@ function projectionIdentity(
 }
 /** Type and node kind are part of identity; status addresses never become record IDs. */
 export function remoteLayoutNodeKey(node: PretableRemoteNode<object>): string {
-  return JSON.stringify([
-    node.kind,
-    typeof node.id,
-    Object.is(node.id, -0) ? "-0" : node.id,
-  ]);
+  return identityKey(node.kind, node.id);
+}
+function identityKey(
+  kind: "group" | "leaf",
+  id: PretableRemoteNode<object>["id"],
+) {
+  return JSON.stringify([kind, typeof id, Object.is(id, -0) ? "-0" : id]);
 }
 export interface RemoteLayoutValue<TRow extends object> {
   readonly slot: PretableRemoteSlot<TRow>;
@@ -50,7 +53,7 @@ export interface RemoteLayoutState<
   TRow extends object,
 > extends ReadLayoutResult<RemoteLayoutValue<TRow>> {
   readonly snapshot?: PretableRemoteModelSnapshot<TRow>;
-  /** Missing identity falls back to clamped absolute offset, never a stale-rank neighbor. */
+  /** A missing identity within a result keeps absolute offset. Refresh also tries ancestors and prior rank. */
   readonly anchor: "identity" | "unavailable" | "none";
 }
 /** Separate cache-owned reservation for current/candidate derived rank maps. A
@@ -158,6 +161,41 @@ export class RemoteLayoutAdapter<TRow extends object> {
         )
       : undefined;
   }
+  // Resolve once at commit, using the latest scroll input. Never fetch a
+  // missing ancestor or jump again when a delayed child becomes resident.
+  private replacementTop(
+    snapshot: PretableRemoteModelSnapshot<TRow>,
+    ranks: ReadonlyMap<string, number>,
+    metrics: RowMetricsReader,
+  ) {
+    const before = this.snapshot?.status;
+    if (
+      snapshot.status.state !== "ready" ||
+      !before ||
+      (before.state !== "ready" && before.state !== "stale")
+    )
+      return this.viewport.scrollTop;
+    if (
+      !snapshot.displayCount ||
+      before.session.queryKey !== snapshot.status.session.queryKey
+    )
+      return 0;
+    const prior = this.metrics.getIndexForOffset(this.state.scrollTop);
+    const anchor = this.capture();
+    let rank = anchor ? ranks.get(anchor.id) : undefined;
+    if (rank === undefined) {
+      for (const id of this.snapshot?.getAncestorIds?.(prior) ?? []) {
+        rank = ranks.get(identityKey("group", id));
+        if (rank !== undefined) break;
+      }
+    }
+    rank ??= Math.min(prior, snapshot.displayCount - 1);
+    const within = this.state.scrollTop - this.metrics.getOffsetForIndex(prior);
+    return (
+      metrics.getOffsetForIndex(rank) +
+      Math.max(0, Math.min(within, metrics.getHeight(rank) - 1))
+    );
+  }
   private publish(anchor?: RemoteAnchor): void {
     const restored = anchor ? this.metrics.restoreAnchor(anchor) : undefined;
     this.state = this.plan(
@@ -259,19 +297,19 @@ export class RemoteLayoutAdapter<TRow extends object> {
                   return false;
                 }
                 try {
-                  const anchor =
+                  const sameResult =
                     projectionIdentity(this.snapshot) ===
-                    projectionIdentity(snapshot)
-                      ? this.capture()
-                      : undefined;
+                    projectionIdentity(snapshot);
+                  const anchor = sameResult ? this.capture() : undefined;
                   const metrics = pending!.read();
                   if (!metrics) {
                     cancel();
                     return false;
                   }
                   const rank = anchor ? ranks.get(anchor.id) : undefined;
-                  const top =
-                    rank === undefined
+                  const top = !sameResult
+                    ? this.replacementTop(snapshot, ranks, metrics)
+                    : rank === undefined
                       ? this.viewport.scrollTop
                       : metrics.getOffsetForIndex(rank) + anchor!.offset;
                   const state = this.plan(

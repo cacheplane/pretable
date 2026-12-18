@@ -35,6 +35,7 @@ export function createModelView<TRow extends object, TColumns>(
   pending: ReadonlySet<string>,
   summaryPending: ReadonlySet<string>,
   blockSize: number,
+  hasQuery = false,
 ): PretableRemoteModelSnapshot<TRow> {
   const view = state.view;
   const groups = retention.groups;
@@ -106,6 +107,16 @@ export function createModelView<TRow extends object, TColumns>(
   return Object.freeze({
     status,
     generation: state.generation,
+    refreshState:
+      !hasQuery ||
+      (state.error?.code === "unauthorized" && state.error.scope === "session")
+        ? ("unavailable" as const)
+        : (state.state === "stale" || state.state === "loading") &&
+            !state.error &&
+            !state.rootRefused
+          ? ("pending" as const)
+          : ("available" as const),
+    ...(view ? { acceptedGeneration: retention.visible } : {}),
     rootCount: view?.session.rootCount ?? 0,
     displayCount: index?.rowCount ?? 0,
     residentCount: leaves + groupCount,
@@ -140,6 +151,15 @@ export function createModelView<TRow extends object, TColumns>(
               ordinal: address.ordinal,
             },
       );
+    },
+    getAncestorIds(rank: number) {
+      const ids: string[] = [];
+      let parent = index?.at(rank)?.parent;
+      while (parent != null) {
+        ids.push(parent);
+        parent = groups.get(parent)?.parent;
+      }
+      return Object.freeze(ids);
     },
     loadedEntries: () => loaded.values(),
     getSummary: (scope: "filtered" | "all") => summaries[scope],
