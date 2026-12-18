@@ -228,6 +228,12 @@ range addresses. The new checks pass with 365 core tests and unchanged window
 compatibility coverage. The timing evidence above predates these changes.
 Steps 4 and 5 of Task 9b remain open pending the repeated quiet-host check.
 
+Task 13 proceeds independently of the deferred timing check. The headless
+controller, provider and CSV service use the accepted session directly. See
+[the export evidence and service limits](../../../status/remote-datasets/export-jobs.md).
+The integrated React controls and hosted example remain in Task 14. Task 9b
+still gates Task 10.
+
 ## Tasks
 
 ### Task 1: Compatibility baseline and executable window matrix
@@ -366,11 +372,11 @@ Steps 4 and 5 of Task 9b remain open pending the repeated quiet-host check.
 
 **Files:** Create `packages/core/src/remote/export-controller.ts`, `__tests__/export-controller.test.ts`; extend `remote/types.ts`; create `apps/website/lib/remote-demo/export-jobs.ts`, `__tests__/export-jobs.test.ts`.
 
-- [ ] **Step 1:** Write idempotent-start, queued/running/ready/failed/cancelled/expired, cancellation-race and bounded polling tests with a fake clock.
-- [ ] **Step 2:** Test all matching leaves across collapsed/unloaded branches in server group/sort order, same-version output during mutations, zero-row header-only CSV, formatting/exclusion/formula protection, artifact expiry and auth revocation. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
-- [ ] **Step 3:** Capture query/version/column configuration at start. Pin or atomically materialize that version server-side, stream records into a bounded application-owned artifact sink, and expose download metadata without client byte buffering. Do not silently fall back to latest data. Later Refresh keeps existing job identity; source/auth replacement clears protected controls. Use explicit service storage abstraction and deterministic fixture storage; document required durable production implementation and cleanup TTL.
-- [ ] **Step 4:** Run `pnpm --filter @pretable/core exec vitest run src/remote/__tests__/export-controller.test.ts`. Expected: Controller suite passes; also run website export-jobs test. Export count/order equals a full eager oracle while browser residency stays fixed. Unsupported custom serialization fails before job creation.
-- [ ] **Step 5:** Review the diff, stage only this task's files and commit as `feat: implement version-bound remote export jobs`.
+- [x] **Step 1:** Write idempotent-start, queued/running/ready/failed/cancelled/expired, cancellation-race and bounded polling tests with a fake clock.
+- [x] **Step 2:** Test all matching leaves across collapsed/unloaded branches in server group/sort order, same-version output during mutations, zero-row header-only CSV, formatting/exclusion/formula protection, artifact expiry and auth revocation. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
+- [x] **Step 3:** Capture query/version/column configuration at start. Pin or atomically materialize that version server-side, stream records into a bounded application-owned artifact sink, and expose download metadata without client byte buffering. Do not silently fall back to latest data. Later Refresh keeps existing job identity; source/auth replacement clears protected controls. Use explicit service storage abstraction and deterministic fixture storage; document required durable production implementation and cleanup TTL.
+- [x] **Step 4:** Run `pnpm --filter @pretable/core exec vitest run src/remote/__tests__/export-controller.test.ts`. Expected: Controller suite passes; also run website export-jobs test. Export count/order equals a full eager oracle while browser residency stays fixed. Unsupported custom serialization fails before job creation.
+- [x] **Step 5:** Review the diff, stage only this task's files and commit as `feat: implement version-bound remote export jobs`.
 
 ### Task 14: Reference routes, export UI and working grouped example
 

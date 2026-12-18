@@ -301,6 +301,62 @@ export function createOrdersProvider(
         sessions.delete(session.sessionId);
     },
   };
+  function captureExport(
+    session: PretableRemoteSession,
+    signal: PretableRemoteSignal,
+    options?: { registryVersion: string; columns: readonly string[] },
+  ): PretableRemoteResult<OrdersExportCapture> {
+    return operation(signal, (view) => {
+      const found = snapshotFor(session, view);
+      if (!found.ok) return found;
+      const query = found.value.query;
+      if (
+        options &&
+        (options.registryVersion !== query.registryVersion ||
+          options.columns.some(
+            (id) => !query.projection.some((column) => column === id),
+          ))
+      )
+        return fail("unsupported-query");
+      if (!capacity(found.value.filtered.length)) return fail("transient");
+      const handle: OrdersExportCapture = {
+        captureId: `${namespace}:export:${++sequence}`,
+        queryKey: found.value.session.queryKey,
+        resultToken: found.value.session.resultToken,
+        expiresAt: now() + ttlMs,
+      };
+      const rows = orderTree(found.value.filtered, found.value.query).leaves;
+      exports.set(handle.captureId, { handle, rows });
+      return success(handle);
+    });
+  }
+  function readExport(
+    handle: OrdersExportCapture,
+    signal: PretableRemoteSignal,
+    page?: { offset: number; limit: number },
+  ): PretableRemoteResult<readonly OrderRow[]> {
+    return operation(signal, () => {
+      const copy = exports.get(handle.captureId);
+      if (!copy) return fail("expired");
+      if (
+        handle.queryKey !== copy.handle.queryKey ||
+        handle.resultToken !== copy.handle.resultToken
+      )
+        return fail("invalid-query");
+      if (page) {
+        if (
+          !Number.isSafeInteger(page.offset) ||
+          page.offset < 0 ||
+          !Number.isSafeInteger(page.limit) ||
+          page.limit < 1 ||
+          page.limit > 100
+        )
+          return fail("invalid-query");
+        return success(copy.rows.slice(page.offset, page.offset + page.limit));
+      }
+      return success(copy.rows);
+    });
+  }
   return {
     ...provider,
     /** Atomic server-side leaf copy is the feasibility proof, not a client traversal.
@@ -308,36 +364,26 @@ export function createOrdersProvider(
     async captureExport(
       session: PretableRemoteSession,
       signal: PretableRemoteSignal,
-    ): Promise<PretableRemoteResult<OrdersExportCapture>> {
-      return operation(signal, (view) => {
-        const found = snapshotFor(session, view);
-        if (!found.ok) return found;
-        if (!capacity(found.value.filtered.length)) return fail("transient");
-        const handle: OrdersExportCapture = {
-          captureId: `${namespace}:export:${++sequence}`,
-          queryKey: found.value.session.queryKey,
-          resultToken: found.value.session.resultToken,
-          expiresAt: now() + ttlMs,
-        };
-        const rows = orderTree(found.value.filtered, found.value.query).leaves;
-        exports.set(handle.captureId, { handle, rows });
-        return success(handle);
-      });
+    ) {
+      return captureExport(session, signal);
     },
     async readExport(
       handle: OrdersExportCapture,
       signal: PretableRemoteSignal,
-    ): Promise<PretableRemoteResult<readonly OrderRow[]>> {
-      return operation(signal, () => {
-        const copy = exports.get(handle.captureId);
-        if (!copy) return fail("expired");
-        if (
-          handle.queryKey !== copy.handle.queryKey ||
-          handle.resultToken !== copy.handle.resultToken
-        )
-          return fail("invalid-query");
-        return success(copy.rows);
-      });
+    ) {
+      return readExport(handle, signal);
+    },
+    // Only the backend job service gets the synchronous, authorized operations.
+    exportBackend: {
+      capture: captureExport,
+      readPage: (
+        handle: OrdersExportCapture,
+        signal: PretableRemoteSignal,
+        offset: number,
+        limit: number,
+      ) => readExport(handle, signal, { offset, limit }),
+      authorize: (signal: PretableRemoteSignal) =>
+        operation(signal, () => ({ ok: true, value: undefined })),
     },
     async releaseExport(handle: OrdersExportCapture) {
       prune();

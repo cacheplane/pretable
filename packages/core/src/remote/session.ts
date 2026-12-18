@@ -184,6 +184,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     disposed = false;
   let current: Context | undefined;
   let lastQuery: PretableRemoteQuery<TColumns> | undefined;
+  let visibleGeneration: number | undefined;
   let visibleValidator: Validator | undefined;
   let visibleTopology: readonly {
     readonly route: PretableRemoteRoute;
@@ -280,6 +281,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
   function purge() {
     visibleValidator?.dispose();
     visibleValidator = undefined;
+    visibleGeneration = undefined;
     visibleTopology = [];
   }
   function owns(c: Context, key: string, owner: AbortController) {
@@ -426,17 +428,20 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       c.session.queryKey === visible.queryKey &&
       c.session.resultToken === visible.resultToken
     ) {
-      purge();
-      const next = stage({
-        state: current && !current.frozen ? "loading" : "error",
-        generation,
-        ...(current?.frozen && snapshot.error ? { error: snapshot.error } : {}),
-      });
-      reset("session-unauthorized", undefined, c.generation);
-      notify(next);
+      revokeVisible(c.generation);
       return true;
     }
     return false;
+  }
+  function revokeVisible(ownerGeneration: number) {
+    purge();
+    const next = stage({
+      state: current && !current.frozen ? "loading" : "error",
+      generation,
+      ...(current?.frozen && snapshot.error ? { error: snapshot.error } : {}),
+    });
+    reset("session-unauthorized", undefined, ownerGeneration);
+    notify(next);
   }
   function viewWith(
     ranges: readonly PretableRemoteRange<TRow>[],
@@ -590,13 +595,14 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
           : {}),
       });
     }
-    // The entire state transition is committed before invoking external code.
-    // Cleanup may reenter, but it owns only detached old resources.
-    cleanup();
-    if (!active(c) || snapshot !== next) return;
-    if (resetReason) reset(resetReason, resetRange, c.generation);
-    if (!active(c)) return;
-    notify(next);
+    // Publish through the facade before adapter cleanup can reenter and
+    // observe records that have just been revoked.
+    try {
+      if (resetReason) reset(resetReason, resetRange, c.generation);
+      if (active(c) && snapshot === next) notify(next);
+    } finally {
+      cleanup();
+    }
   }
   async function readContext(
     c: Context,
@@ -740,6 +746,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         if (root) {
           if (visibleValidator !== c.validator) visibleValidator?.dispose();
           visibleValidator = c.validator;
+          visibleGeneration = c.generation;
           c.published = true;
           publish({
             state: "ready",
@@ -775,7 +782,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       consumed(owner);
     }
   }
-  async function start(
+  function stageReplacement(
     queryInput: PretableRemoteQuery<TColumns>,
     reason: "query" | "refresh",
   ) {
@@ -786,68 +793,80 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     const previous = current;
     current = undefined;
     const cleanup = previous ? stop(previous) : () => {};
-    cleanup();
-    if (!stillStarting()) return;
-    reset(reason, undefined, startGeneration);
-    if (!stillStarting()) return;
-    const prepared = prepareRemoteQuery(queryInput, provider.capabilities);
-    if (!stillStarting()) return;
-    if (!prepared.ok) {
-      // An invalid scope transition must not leave protected stale rows visible.
-      let sameScope = false;
-      try {
-        const auth = Object.getOwnPropertyDescriptor(queryInput, "authScope");
-        const source = Object.getOwnPropertyDescriptor(queryInput, "source");
-        sameScope =
-          !!oldQuery &&
-          !!auth &&
-          "value" in auth &&
-          !!source &&
-          "value" in source &&
-          auth.value === oldQuery.authScope &&
-          source.value === oldQuery.source;
-      } catch {
-        /* Invalid/proxied input has no trusted scope identity. */
-      }
+    try {
+      reset(reason, undefined, startGeneration);
       if (!stillStarting()) return;
-      if (!sameScope) {
-        purge();
-        lastQuery = undefined;
+      const prepared = prepareRemoteQuery(queryInput, provider.capabilities);
+      if (!stillStarting()) return;
+      if (!prepared.ok) {
+        // An invalid scope transition must not leave protected stale rows visible.
+        let sameScope = false;
+        try {
+          const auth = Object.getOwnPropertyDescriptor(queryInput, "authScope");
+          const source = Object.getOwnPropertyDescriptor(queryInput, "source");
+          sameScope =
+            !!oldQuery &&
+            !!auth &&
+            "value" in auth &&
+            !!source &&
+            "value" in source &&
+            auth.value === oldQuery.authScope &&
+            source.value === oldQuery.source;
+        } catch {
+          /* Invalid/proxied input has no trusted scope identity. */
+        }
+        if (!stillStarting()) return;
+        if (!sameScope) {
+          purge();
+          lastQuery = undefined;
+        }
+        publish({
+          state: visibleValidator && snapshot.view ? "stale" : "error",
+          generation,
+          ...(visibleValidator && snapshot.view ? { view: snapshot.view } : {}),
+          error: prepared.error,
+        });
+        return;
       }
+      const query = snapshotWire(queryInput);
+      if (!stillStarting()) return;
+      lastQuery = query;
+      if (
+        oldQuery &&
+        (oldQuery.authScope !== query.authScope ||
+          oldQuery.source !== query.source)
+      )
+        purge();
+      const c: Context = {
+        generation: startGeneration,
+        query,
+        queryKey: prepared.queryKey,
+        owners: new Map(),
+        requests: new Map(),
+        frozen: false,
+        published: false,
+        released: false,
+      };
+      current = c;
       publish({
-        state: visibleValidator && snapshot.view ? "stale" : "error",
+        state: visibleValidator && snapshot.view ? "stale" : "loading",
         generation,
         ...(visibleValidator && snapshot.view ? { view: snapshot.view } : {}),
-        error: prepared.error,
       });
-      return;
+      return { c, query, prepared };
+    } finally {
+      // The new or stale view must already be observable during release.
+      cleanup();
     }
-    const query = snapshotWire(queryInput);
-    if (!stillStarting()) return;
-    lastQuery = query;
-    if (
-      oldQuery &&
-      (oldQuery.authScope !== query.authScope ||
-        oldQuery.source !== query.source)
-    )
-      purge();
-    const c: Context = {
-      generation: startGeneration,
-      query,
-      queryKey: prepared.queryKey,
-      owners: new Map(),
-      requests: new Map(),
-      frozen: false,
-      published: false,
-      released: false,
-    };
-    current = c;
-    publish({
-      state: visibleValidator && snapshot.view ? "stale" : "loading",
-      generation,
-      ...(visibleValidator && snapshot.view ? { view: snapshot.view } : {}),
-    });
-    if (!active(c)) return;
+  }
+  async function start(
+    queryInput: PretableRemoteQuery<TColumns>,
+    reason: "query" | "refresh",
+  ) {
+    const candidate = stageReplacement(queryInput, reason);
+    if (!candidate || !active(candidate.c)) return;
+    const { c, query, prepared } = candidate;
+    const startGeneration = c.generation;
     if (options.prepareQuery) {
       let admitted = false;
       try {
@@ -910,6 +929,23 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     }
   }
   return {
+    // An export outlives its original read context. Only an exact match
+    // can revoke a rendered session, including a retiring stale view.
+    revokeExportSession(session: PretableRemoteSession) {
+      const visible = snapshot.view?.session;
+      if (
+        disposed ||
+        !visible ||
+        visibleGeneration === undefined ||
+        session.sessionId !== visible.sessionId ||
+        session.queryKey !== visible.queryKey ||
+        session.resultToken !== visible.resultToken
+      )
+        return;
+      if (current && current.generation === visibleGeneration) {
+        handleError(current, { code: "unauthorized", scope: "session" });
+      } else revokeVisible(visibleGeneration);
+    },
     setQuery: (query: PretableRemoteQuery<TColumns>) => start(query, "query"),
     refresh: () =>
       lastQuery ? start(lastQuery, "refresh") : Promise.resolve(),

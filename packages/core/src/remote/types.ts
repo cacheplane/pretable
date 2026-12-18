@@ -246,3 +246,70 @@ export interface PretableRemoteReadHandle<TRow extends object> {
 export type PretableRemotePreparedQuery =
   | { readonly ok: true; readonly queryKey: string }
   | { readonly ok: false; readonly error: PretableRemoteError };
+
+/** Server registry IDs in CSV order. A key identifies one immutable request. @public */
+export interface PretableRemoteExportOptions {
+  readonly idempotencyKey: string;
+  readonly registryVersion: string;
+  readonly columns: readonly string[];
+  readonly delimiter?: "," | ";" | "\t";
+  readonly bom?: boolean;
+}
+/** A captured result. Treat the query key and token as sensitive data. @public */
+export interface PretableRemoteExportRequest extends PretableRemoteExportOptions {
+  readonly session: PretableRemoteSession;
+}
+/** Job identity stays fixed across polls, cancellation and grid Refresh. @public */
+export type PretableRemoteExportJob = {
+  readonly jobId: string;
+  readonly queryKey: string;
+  readonly resultToken: string;
+  readonly createdAt: number;
+} & (
+  | { readonly state: "queued" | "running" | "cancelled" | "expired" }
+  | { readonly state: "failed"; readonly error: PretableRemoteError }
+  | {
+      readonly state: "ready";
+      readonly filename: string;
+      readonly format: "csv";
+      readonly recordCount: number;
+      readonly expiresAt: number;
+    }
+);
+/** Application-owned job transport. Authenticate every call and settle after abort.
+ * Download initiates delivery outside the grid. No file bytes enter model state.
+ * @public */
+export interface PretableRemoteExportAdapter {
+  create(
+    request: PretableRemoteExportRequest,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemoteResult<PretableRemoteExportJob>>;
+  status(
+    jobId: string,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemoteResult<PretableRemoteExportJob>>;
+  cancel(
+    jobId: string,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemoteResult<PretableRemoteExportJob>>;
+  download(
+    jobId: string,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemoteResult<void>>;
+}
+/** Observed transport state. The job carries its own server-confirmed lifecycle. @public */
+export interface PretableRemoteExportSnapshot {
+  readonly state: "idle" | "starting" | "tracking" | "error";
+  readonly request?: PretableRemoteExportRequest;
+  readonly job?: PretableRemoteExportJob;
+  readonly error?: PretableRemoteError;
+}
+/** At most one tracked job per model. Local disposal does not cancel a server job. @public */
+export interface PretableRemoteExportController {
+  getSnapshot(): PretableRemoteExportSnapshot;
+  subscribe(listener: () => void): () => void;
+  start(options: PretableRemoteExportOptions): Promise<void>;
+  cancel(): Promise<void>;
+  download(): Promise<void>;
+  retry(): Promise<void>;
+}
