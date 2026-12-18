@@ -22,14 +22,23 @@ async function gate<Row extends PretableRow, Id extends PretableRowId>(
   const invalid = (message: string): GateResult | undefined =>
     lease.reserve(24, message) ? { reason: "invalid", message } : undefined;
   try {
-    const { column } = input;
+    const { column, value: currentValue } = input;
     const editable = column.editable;
-    const allowed =
-      typeof editable === "function"
-        ? await waitForLease(history, lease, editable(input))
-        : editable;
-    if (!lease.reserve(0)) return;
-    if (!allowed) return { reason: "not-editable" };
+    if (!editable) return { reason: "not-editable" };
+    // Charge scalars before an async predicate can retain them. A predicate
+    // may inspect a non-scalar display value and mark the cell read-only.
+    const deferValue =
+      typeof editable === "function" &&
+      ((typeof currentValue === "object" && currentValue !== null) ||
+        typeof currentValue === "function" ||
+        typeof currentValue === "symbol");
+    if (!deferValue && !lease.reserve(0, currentValue)) return;
+    if (typeof editable === "function") {
+      const allowed = await waitForLease(history, lease, editable(input));
+      if (!lease.reserve(0)) return;
+      if (!allowed) return { reason: "not-editable" };
+      if (deferValue && !lease.reserve(0, currentValue)) return;
+    }
     let value: unknown;
     if (column.parseEditValue) value = column.parseEditValue(raw, input);
     else {
@@ -132,7 +141,7 @@ export async function pasteWithHistory<
       // A display-only column can hold an arbitrary object. It consumes its
       // position but has no candidate value to read, validate or retain.
       const value = column.editable ? resolveCellValue(row, column) : undefined;
-      if (!lease.reserve(0, value)) return;
+      if (!lease.reserve(0)) return;
       const input = {
         rowId: rowId as string,
         columnId: column.id,

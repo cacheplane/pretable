@@ -327,6 +327,77 @@ test("skips a read-only object without trying to stage its display value", async
     "1 cell pasted, 1 rejected",
   );
 });
+test("checks editability before admitting a computed object to paste history", async () => {
+  const info = { locked: true };
+  const editable = vi.fn(() => Promise.resolve(false));
+  const columns = [
+    { id: "name", editable: true },
+    { id: "info", editable, value: () => info },
+  ];
+  const compareAndSwap = vi.fn(() => true);
+  const history = createRowsHistory<Row, number>({
+    ...config,
+    getRowId: (r) => r.id,
+    getRow: () => row,
+    compareAndSwap,
+  });
+  render(
+    <Pretable {...props} rows={[row]} columns={columns} history={history} />,
+  );
+  await paste("A\tignored");
+  expect(editable).toHaveBeenCalledWith(
+    expect.objectContaining({ value: info }),
+  );
+  expect(history.getSnapshot().nextUndo).toMatchObject({
+    accepted: 1,
+    rejected: 1,
+  });
+  editable.mockResolvedValue(true);
+  await paste("B\tunsupported");
+  expect(history.getSnapshot().lastRefusal).toBe("unsupported");
+  expect(compareAndSwap).toHaveBeenCalledOnce();
+});
+test("charges large computed strings before waiting for editability", async () => {
+  const editable = vi.fn(() => new Promise<boolean>(() => {}));
+  const columns = [{ id: "name", editable, value: () => "X".repeat(524288) }];
+  const history = createRowsHistory<Row, number>({
+    ...config,
+    getRowId: (r) => r.id,
+    getRow: () => row,
+    compareAndSwap: () => true,
+  });
+  render(
+    <Pretable {...props} rows={[row]} columns={columns} history={history} />,
+  );
+  await paste("B");
+  expect(history.getSnapshot().lastRefusal).toBe("limit");
+  expect(editable).not.toHaveBeenCalled();
+});
+test("skips the editable predicate if resolving the value cancels the paste", async () => {
+  const { pasteWithHistory } = await import("../history/paste");
+  const columns = [column.accessor("name", { type: "text" })] as const;
+  const model = createLocalRowModel({ rows: [row], columns });
+  const history = createModelHistory(model, config);
+  const editable = vi.fn(() => true);
+  const value = () => {
+    history.cancelPending();
+    return row.name;
+  };
+  await pasteWithHistory(
+    history.begin("paste")!,
+    {
+      matrix: [["B"]],
+      anchor: { ref: { kind: "data", rowId: 1 }, columnId: "name" },
+      selectionSize: { rows: 1, columns: 1 },
+      rowModelSnapshot: model.getState().snapshot,
+      columns: [{ id: "name", value, editable }],
+    },
+    undefined,
+    undefined,
+    history,
+  );
+  expect(editable).not.toHaveBeenCalled();
+});
 test("Escape cancels only the owning grid's pending paste", async () => {
   const columns = [
     column.accessor("name", {
