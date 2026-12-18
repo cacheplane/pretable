@@ -7,6 +7,7 @@ import {
   createRemoteSessionController,
   type RemoteInvocation,
 } from "./session";
+import { createExportController } from "./export-controller";
 import { createRemoteScheduler } from "./scheduler";
 import { ModelRetention, wireBytes } from "./model-retention";
 import {
@@ -56,6 +57,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   const summaryPending = new Map<string, Promise<void>>();
   const refusedSummaries = new Set<"filtered" | "all">();
   const requests = new Map<string, { physical: number; callerDone: boolean }>();
+  let invalidateExport = false;
   let queryRejected = false;
   let disposed = false,
     command = 0;
@@ -203,8 +205,14 @@ export function createRemoteModel<TRow extends object, TColumns>(
         summaryPending.clear();
         refusedSummaries.clear();
         wanted.clear();
-        clearPendingViewport();
+        if (pendingViewport?.generation === event.generation)
+          clearPendingViewport();
       }
+      if (
+        event.reason === "session-unauthorized" ||
+        event.reason === "range-unauthorized"
+      )
+        invalidateExport = true;
     },
     prepareQuery(generation) {
       if (!query || !queryKey || !retention.begin(generation)) {
@@ -451,6 +459,24 @@ export function createRemoteModel<TRow extends object, TColumns>(
     new Set(),
     blockSize,
   );
+  const exportController =
+    options.exportAdapter &&
+    createExportController(
+      options.exportAdapter,
+      () => {
+        const state = sessionController.getSnapshot();
+        return !disposed &&
+          !queryRejected &&
+          state.state === "ready" &&
+          snapshot.status.state === "ready" &&
+          snapshot.generation === state.generation &&
+          snapshot.status.session.queryKey === queryKey
+          ? snapshot.status.session
+          : undefined;
+      },
+      options.now ?? Date.now,
+      sessionController.revokeExportSession,
+    );
   function publish() {
     if (disposed) return;
     sessionController.retainTopology(
@@ -467,6 +493,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
       blockSize,
     );
     const expected = snapshot;
+    if (invalidateExport) {
+      // Both snapshots must agree before any observer or cleanup can reenter.
+      invalidateExport = false;
+      exportController?.clear();
+    }
     for (const listener of [...listeners]) {
       if (disposed || snapshot !== expected) break;
       if (listeners.has(listener)) {
@@ -552,6 +583,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         query = undefined;
         queryKey = undefined;
         retention.dropGlobal("configuration");
+        invalidateExport = true;
       }
       pending.clear();
       summaryPending.clear();
@@ -589,6 +621,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
     viewport = undefined;
     refusedViewport = undefined;
     retention.capacity = undefined;
+    if (scopeChanged) {
+      invalidateExport = true;
+    }
     await sessionController.setQuery(next);
   }
   async function demandViewport(
@@ -833,6 +868,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     }
   }
   return {
+    ...(exportController && { exportJob: exportController.handle }),
     getSnapshot: () => snapshot,
     getStatus: () => snapshot.status,
     getSlot: (index) => snapshot.readSlot(index),
@@ -920,6 +956,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       if (disposed) return;
       disposed = true;
       command++;
+      exportController?.dispose();
       listeners.clear();
       for (const key of listenerKeys.values()) retention.dropGlobal(key);
       listenerKeys.clear();

@@ -1,5 +1,7 @@
 import type {
   PretableRemoteError,
+  PretableRemoteExportAdapter,
+  PretableRemoteExportController,
   PretableRemoteNode,
   PretableRemoteQuery,
   PretableRemoteReadHandle,
@@ -33,6 +35,8 @@ export type PretableRemoteCapacity =
   | "intent-capacity";
 /** @public */
 export interface PretableRemoteModelOptions {
+  /** Opt into one server-owned CSV job at a time, independent of viewport demand. */
+  readonly exportAdapter?: PretableRemoteExportAdapter;
   readonly blockSize?: number;
   readonly limits?: Partial<PretableRemoteModelLimits>;
   /** Must be pure and finish within the 8 ms processing budget; this synchronous hook cannot be preempted. Reentrant/throwing hooks cause refusal. Transports must separately bound decoded bodies. */
@@ -86,6 +90,8 @@ export interface PretableRemoteModel<
   TRow extends object,
   TColumns,
 > extends PretableRemoteReadHandle<TRow> {
+  /** Available when an export adapter is configured. Subscribe separately for job updates. */
+  readonly exportJob?: PretableRemoteExportController;
   getSnapshot(): PretableRemoteModelSnapshot<TRow>;
   readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
   setQuery(query: PretableRemoteQuery<TColumns>): Promise<void>;
