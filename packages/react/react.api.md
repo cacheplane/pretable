@@ -1811,6 +1811,15 @@ export interface PretableRejectedWrites {
 }
 
 // @public
+export function PretableRemoteUpdates(input: PretableRemoteUpdatesProps): ReactElement | null;
+
+// @public
+export interface PretableRemoteUpdatesProps {
+    // Warning: (ae-forgotten-export) The symbol "PretableRemoteModel" needs to be exported by the entry point index.d.mts
+    readonly model: Pick<PretableRemoteModel<object, unknown>, "subscribe" | "getSnapshot" | "getNotificationStatus" | "refresh">;
+}
+
+// @public
 export type PretableResolvedSummary = {
     readonly scope: PretableSummaryScope;
     readonly authority: "engine" | "server";

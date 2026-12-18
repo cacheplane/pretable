@@ -1,3 +1,4 @@
+import { createNotificationWatch } from "./notification-watch";
 import { wireBytesSteps } from "./wire-cost";
 import {
   createPreparationQueue,
@@ -28,6 +29,7 @@ import type {
 } from "./model-types";
 import type {
   PretableRemoteProvider,
+  PretableRemoteNotificationStatus,
   PretableRemoteQuery,
   PretableRemoteResult,
 } from "./types";
@@ -40,6 +42,12 @@ export function createRemoteModel<TRow extends object, TColumns>(
   provider: PretableRemoteProvider<TRow, TColumns>,
   options: PretableRemoteModelOptions = {},
 ): PretableRemoteModel<TRow, TColumns> {
+  const feed = options.notifications ? provider.notifications : undefined;
+  if (
+    options.notifications &&
+    (typeof feed?.watch !== "function" || typeof feed.open !== "function")
+  )
+    throw new TypeError("Remote notifications are unsupported");
   const blockSize =
     options.blockSize ?? Math.min(100, provider.capabilities.maxRangeSize);
   if (
@@ -139,6 +147,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     return true;
   }
   const sessionController = createRemoteSessionController(provider, {
+    notifications: feed,
     prepareResponse: createPreparationQueue(),
     responseBytes: retention.cache.limits.responseBytes,
     reserveAdmission: (input) =>
@@ -203,7 +212,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
         summaryPending.clear();
         refusedSummaries.clear();
         wanted.clear();
-        clearPendingViewport();
+        // A retiring denial must not discard demand for a newer staged root.
+        if (pendingViewport?.generation === event.generation)
+          clearPendingViewport();
       }
     },
     prepareQuery(generation) {
@@ -237,14 +248,15 @@ export function createRemoteModel<TRow extends object, TColumns>(
       }
       return admitted;
     },
-    prepareSession(session, generation) {
+    prepareSession(session, generation, changes) {
       const epoch = retention.cache.snapshot().epoch;
       const record: CacheRecord = {
         scope: generation,
         key: "session",
         kind: "external",
         value: session,
-        metadataBytes: wireBytes(session) * 2,
+        metadataBytes:
+          wireBytes(session) * 2 + (changes ? wireBytes(changes) : 0),
       };
       return apply(
         retention.prepare({ additions: [record], expectedEpoch: epoch }),
@@ -451,6 +463,75 @@ export function createRemoteModel<TRow extends object, TColumns>(
     new Set(),
     blockSize,
   );
+  let watchGeneration: number | undefined;
+  let feedStatus: PretableRemoteNotificationStatus = "off";
+  const watcher =
+    feed &&
+    createNotificationWatch(
+      (request) => feed.watch(request),
+      (status) => {
+        if (disposed || watchGeneration === undefined || feedStatus === status)
+          return;
+        feedStatus = status;
+        notify();
+      },
+      sessionController.checkExpiry,
+    );
+  function syncWatch() {
+    if (!watcher) return;
+    if (snapshot.status.state !== "ready") {
+      watchGeneration = undefined;
+      feedStatus =
+        (snapshot.status.state === "stale" ||
+          snapshot.status.state === "loading") &&
+        snapshot.refreshState === "available"
+          ? "refresh-required"
+          : "off";
+      watcher.stop();
+      return;
+    }
+    if (watchGeneration === snapshot.generation) return;
+    const generation = (watchGeneration = snapshot.generation);
+    const session = sessionController.watchedSession();
+    feedStatus = "refresh-required";
+    if (!session) return;
+    // Leave enough ingress for at least one data read and its owned copy.
+    // A retiring attempt can outlive its view, so its charge is independent.
+    const cache = retention.cache;
+    const { ingressBytes, responseBytes } = cache.limits;
+    if (ingressBytes < 2 * responseBytes + 1024) return;
+    const lease = cache.reserveIngress(1024);
+    if (!lease) return;
+    const key = "watch:" + generation;
+    const previousCapacity = retention.capacity;
+    const plan = retention.prepare({
+      additions: [
+        {
+          scope: -1,
+          kind: "external",
+          key,
+          value: undefined,
+          metadataBytes: 4096 + wireBytes(session),
+        },
+      ],
+    });
+    retention.capacity = previousCapacity;
+    if (!plan || plan.evictions.length || !plan.commit()) {
+      plan?.discard();
+      cache.releaseIngress(lease);
+      return;
+    }
+    feedStatus = "checking";
+    watcher.start(
+      session,
+      (error) => sessionController.watchError(generation, error),
+      () => {
+        cache.releaseIngress(lease);
+        retention.dropGlobal(key);
+        scheduler.wake();
+      },
+    );
+  }
   function publish() {
     if (disposed) return;
     sessionController.retainTopology(
@@ -465,10 +546,18 @@ export function createRemoteModel<TRow extends object, TColumns>(
       new Set(pending.keys()),
       new Set(summaryPending.keys()),
       blockSize,
+      !!query && !queryRejected,
     );
+    const visible = snapshot;
+    syncWatch();
+    if (visible === snapshot) notify();
+  }
+  function notify() {
     const expected = snapshot;
+    const expectedFeed = feedStatus;
     for (const listener of [...listeners]) {
-      if (disposed || snapshot !== expected) break;
+      if (disposed || snapshot !== expected || feedStatus !== expectedFeed)
+        break;
       if (listeners.has(listener)) {
         try {
           listener();
@@ -834,6 +923,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   }
   return {
     getSnapshot: () => snapshot,
+    getNotificationStatus: () => feedStatus,
     getStatus: () => snapshot.status,
     getSlot: (index) => snapshot.readSlot(index),
     readSlot: (index) => snapshot.readSlot(index),
@@ -930,6 +1020,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
       wanted.clear();
       viewport = undefined;
       refusedViewport = undefined;
+      feedStatus = "off";
+      watcher?.dispose();
       sessionController.dispose();
       scheduler.dispose();
       releasePreparationLease();

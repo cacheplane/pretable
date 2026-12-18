@@ -464,3 +464,96 @@ it("makes already scheduled preparation harmless after disposal", () => {
   expect(pending.commit()).toBe(false);
   expect(() => pending.cancel()).not.toThrow();
 });
+
+it("restores one same-query anchor on replacement, including delayed children", () => {
+  const adapter = new remote.RemoteLayoutAdapter<Row>({
+    estimate: 20,
+    measurementCap: 10,
+  });
+  const group: PretableRemoteNode<Row> = {
+    kind: "group",
+    id: "Europe",
+    route: [],
+    label: "Europe",
+    childCount: 1,
+    aggregates: {},
+  };
+  function view(
+    generation: number,
+    entries: [number, PretableRemoteNode<Row>][],
+    queryKey = "same",
+    count = 100,
+  ) {
+    return {
+      ...snapshot(count, entries, generation),
+      getAncestorIds: (rank: number) => (rank === 11 ? ["Europe"] : []),
+      status: {
+        state: "ready" as const,
+        session: {
+          rootCount: count,
+          sessionId: String(generation),
+          resultToken: String(generation),
+          queryKey,
+        },
+      },
+    };
+  }
+  accept(
+    adapter,
+    view(1, [
+      [10, group],
+      [11, leaf("a")],
+    ]),
+  );
+  adapter.setViewport({ scrollTop: 225, viewportHeight: 40, overscan: 0 });
+  accept(adapter, view(2, [[7, group]]));
+  expect(adapter.getState().scrollTop).toBe(145);
+  accept(
+    adapter,
+    view(2, [
+      [7, group],
+      [8, leaf("a")],
+    ]),
+  );
+  expect(adapter.getState().scrollTop).toBe(145);
+  accept(adapter, view(3, [[13, group]]));
+  expect(adapter.getState().scrollTop).toBe(265);
+  accept(adapter, view(4, [], "same", 6));
+  expect(adapter.getState().scrollTop).toBe(80);
+  accept(adapter, view(5, [], "different"));
+  expect(adapter.getState().scrollTop).toBe(0);
+  accept(adapter, view(6, [], "different", 0));
+  expect(adapter.getState().scrollTop).toBe(0);
+  adapter.dispose();
+});
+
+it("resets old measurements on a same-token replacement but preserves them while stale", () => {
+  const adapter = new remote.RemoteLayoutAdapter<Row>({
+    estimate: 20,
+    measurementCap: 20,
+  });
+  const session = {
+    queryKey: "q",
+    resultToken: "token",
+    sessionId: "shared",
+    rootCount: 100,
+  };
+  const first = {
+    ...snapshot(100, [[0, leaf("a")]]),
+    acceptedGeneration: 1,
+    status: { state: "ready" as const, session },
+  };
+  accept(adapter, first);
+  adapter.measureBatch([
+    { id: remote.remoteLayoutNodeKey(leaf("a")), height: 55 },
+  ]);
+  accept(adapter, {
+    ...first,
+    generation: 2,
+    status: { state: "stale", session },
+  });
+  expect(adapter.getState().rows[0]!.height).toBe(55);
+  accept(adapter, { ...first, generation: 2, acceptedGeneration: 2 });
+  expect(adapter.getState().rows[0]!.height).toBe(20);
+  adapter.dispose();
+});

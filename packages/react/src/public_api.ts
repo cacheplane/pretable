@@ -10,6 +10,8 @@
 // Components
 export { Pretable } from "./pretable";
 export { PretableSurface } from "./pretable-surface";
+export { PretableRemoteUpdates } from "./remote-updates";
+export type { PretableRemoteUpdatesProps } from "./remote-updates";
 export { LabeledGridSurface } from "./labeled-grid-surface";
 
 export {

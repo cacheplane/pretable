@@ -42,7 +42,7 @@ handle.updateRows([]);
 const slot = handle.getSlot(0);
 if (slot?.kind === "loading") {
   // @ts-expect-error unavailable slots have no business row
-  slot.row;
+  void slot.row;
 }
 declare const signal: PretableRemoteSignal;
 provider.open(query, "semantic-key", signal);
@@ -68,9 +68,9 @@ void [summaryCapability, invalidSummaryCapability];
 if (slot?.kind === "unloaded" || slot?.kind === "loading") {
   const ordinal: number = slot.ordinal;
   // @ts-expect-error unavailable slots are not records
-  slot.row;
+  void slot.row;
   // @ts-expect-error unavailable slots have no selectable record identity
-  slot.id;
+  void slot.id;
   void ordinal;
 }
 
@@ -110,4 +110,33 @@ if (answer.state === "ready") {
   const authority: "server" = answer.summary.authority;
   void authority;
 }
-void inferred;
+void [inferred, columns];
+
+import type {
+  PretableRemoteNotice,
+  PretableRemoteNotificationStatus,
+  PretableRemoteWatchedSession,
+} from "@pretable/core";
+const watching = createRemoteModel(provider, { notifications: true });
+const state: PretableRemoteNotificationStatus =
+  watching.getNotificationStatus();
+declare const opened: PretableRemoteWatchedSession;
+provider.notifications?.watch({
+  session: opened,
+  signal,
+  after: opened.changes,
+});
+const edge: PretableRemoteNotice = {
+  kind: "changed",
+  previous: "v1",
+  cursor: "v2",
+  // @ts-expect-error Notices never carry row patches
+  rows: [],
+};
+const visible = watching.getStatus();
+if (visible.state === "ready") {
+  // @ts-expect-error Delivery cursors are private to the adapter and model
+  void visible.session.changes;
+}
+void state;
+void edge;

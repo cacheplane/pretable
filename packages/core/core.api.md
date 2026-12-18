@@ -1215,6 +1215,7 @@ export interface PretableRemoteModel<TRow extends object, TColumns> extends Pret
     dispose(): void;
     // (undocumented)
     getDiagnostics(): PretableRemoteDiagnostics;
+    getNotificationStatus(): PretableRemoteNotificationStatus;
     // (undocumented)
     getSnapshot(): PretableRemoteModelSnapshot<TRow>;
     // (undocumented)
@@ -1266,12 +1267,14 @@ export interface PretableRemoteModelOptions {
     readonly estimateResponseBytes?: (value: unknown) => number;
     // (undocumented)
     readonly limits?: Partial<PretableRemoteModelLimits>;
+    readonly notifications?: boolean;
     // (undocumented)
     readonly now?: () => number;
 }
 
 // @public
 export interface PretableRemoteModelSnapshot<TRow extends object> {
+    readonly acceptedGeneration?: number;
     // (undocumented)
     readonly capacity?: PretableRemoteCapacity;
     // (undocumented)
@@ -1280,12 +1283,14 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
     readonly error?: PretableRemoteError;
     // (undocumented)
     readonly generation: number;
+    getAncestorIds?(index: number): readonly string[];
     // (undocumented)
     getSummary(scope: "filtered" | "all"): PretableRemoteSummaryAnswer;
     // (undocumented)
     loadedEntries(): Iterable<PretableRemoteLoadedEntry<TRow>>;
     // (undocumented)
     readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
+    readonly refreshState?: "pending" | "available" | "unavailable";
     // (undocumented)
     readonly residentCount: number;
     // (undocumented)
@@ -1301,6 +1306,37 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
 // @public
 export type PretableRemoteNode<TRow extends object> = PretableRemoteGroup | PretableRemoteLeaf<TRow>;
 
+// @public
+export type PretableRemoteNotice = {
+    readonly kind: "changed";
+    readonly previous: string;
+    readonly cursor: string;
+} | {
+    readonly kind: "caught-up";
+    readonly cursor: string;
+} | {
+    readonly kind: "gap";
+};
+
+// @public
+export interface PretableRemoteNotifications<TColumns> {
+    // (undocumented)
+    open(query: PretableRemoteQuery<TColumns>, queryKey: string, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteWatchedSession>>;
+    // (undocumented)
+    watch(request: PretableRemoteWatchRequest): AsyncIterable<PretableRemoteResult<PretableRemoteNotice>>;
+}
+
+// @public
+export type PretableRemoteNotificationStatus = "off" | "checking" | "watching" | "updates-available" | "reconnecting" | "updates-reconnecting" | "refresh-required";
+
+// @public
+export interface PretableRemotePosition {
+    // (undocumented)
+    readonly cursor: string;
+    // (undocumented)
+    readonly streamId: string;
+}
+
 // @public (undocumented)
 export type PretableRemotePreparedQuery = {
     readonly ok: true;
@@ -1314,6 +1350,7 @@ export type PretableRemotePreparedQuery = {
 export interface PretableRemoteProvider<TRow extends object, TColumns> {
     // (undocumented)
     readonly capabilities: PretableRemoteCapabilities;
+    readonly notifications?: PretableRemoteNotifications<TColumns>;
     // (undocumented)
     open(query: PretableRemoteQuery<TColumns>, queryKey: string, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteSession>>;
     // (undocumented)
@@ -1498,6 +1535,22 @@ export interface PretableRemoteViewport {
     readonly end: number;
     // (undocumented)
     readonly start: number;
+}
+
+// @public
+export interface PretableRemoteWatchedSession extends PretableRemoteSession {
+    // (undocumented)
+    readonly changes: PretableRemotePosition;
+}
+
+// @public
+export interface PretableRemoteWatchRequest {
+    // (undocumented)
+    readonly after: PretableRemotePosition;
+    // (undocumented)
+    readonly session: PretableRemoteWatchedSession;
+    // (undocumented)
+    readonly signal: PretableRemoteSignal;
 }
 
 // @public
