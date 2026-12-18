@@ -1,5 +1,34 @@
 # Local history verification
 
+## Quiet-host grouped paste rerun · December 18
+
+Both grouped 256-cell cases passed the unchanged **8 ms history commit wall
+p95** gate on `69323263` at 06:00 Pacific. The commands under Reproduction
+below ran sequentially in fresh processes after the row-model build settled,
+with Node 24.20.0 and pnpm 10.12.1. Each case used 32 groups, 20 warmups and
+60 measured history gestures. This measures headless submission through
+confirmation. Clipboard I/O, React, capture and validation are outside the gate.
+
+|      Rows | Wall p95 ms | Thread CPU p95 ms | Capture p95 ms | Validation p95 ms | Ordinary wall p95 ms |  Model heap B | Group nodes copied |
+| --------: | ----------: | ----------------: | -------------: | ----------------: | -------------------: | ------------: | -----------------: |
+|    10,000 |     2.14333 |             2.132 |        0.10783 |           0.00746 |                4.013 |    21,108,640 |                172 |
+| 1,000,000 |     2.55367 |             2.564 |        0.11917 |           0.00654 |              2.73292 | 2,074,166,856 |                170 |
+
+All probe assertions passed. Both sizes changed 256 fields per paste and
+recorded 60 revisions for 60 measured commits. Per operation they evaluated
+256 rows and copied zero order nodes. Separate instrumentation counted 1,536
+indexed source reads with history and 512 for an ordinary transaction.
+After 80 gestures each retained an estimated 5,172,640 bytes with zero
+evictions. Pending reservations peaked at 116,450 bytes with no lease left
+pending. The 8 MiB retained, 1 MiB pending and 100-command bounds held.
+
+The Mac had 10 cores and 32 GiB RAM. Sampled one-minute load and CPU idle
+were 4.18–4.31 and 67–73% initially, 4.36–4.49 and 65–75% after the build,
+and 4.73–4.89 and 60–74% between probes. System-wide free memory reported by
+`memory_pressure -Q` was 44% before both probes and 42% afterward. Swap-in
+and swap-out counters were stable. This pass applies to these two runs.
+The earlier high-load measurements below remain relevant.
+
 ## Grouped paste profile and optimization · December 15
 
 The original December 12 results below describe the initial implementation.
