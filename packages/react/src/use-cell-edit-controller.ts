@@ -43,7 +43,7 @@ export interface CellEditControllerOptions<
 > {
   history?: Pick<
     PretableHistoryController<TRow, TRowId>,
-    "begin" | "subscribe"
+    "begin" | "subscribe" | "getSnapshot"
   > & { editError: () => string };
   grid: {
     beginEdit(
@@ -99,6 +99,7 @@ export function createCellEditController<
     addr: { readonly rowId: TRowId; readonly columnId: string };
     generation: number;
     adapterToken: unknown;
+    unsubscribe?: () => void;
     authorization: CellEditAuthorization;
     phase: "checking" | "editing" | "validating" | "saving" | "error";
     permitted: boolean;
@@ -111,6 +112,7 @@ export function createCellEditController<
     generation += 1;
     const prior = session;
     session = null;
+    prior?.unsubscribe?.();
     prior?.lease?.cancel();
   };
   const current = (s: Session) => {
@@ -183,8 +185,10 @@ export function createCellEditController<
       const myGeneration = generation;
       if (grid.getSnapshot().editing) grid.cancelEdit();
       const priorAdapterToken = grid.getEditSessionToken();
+      const identityGeneration = opts.history?.getSnapshot().identityGeneration;
       const alive = () =>
         generation === myGeneration &&
+        identityGeneration === opts.history?.getSnapshot().identityGeneration &&
         grid.getEditSessionToken() === priorAdapterToken;
       let started: Session | null = null;
       try {
@@ -220,9 +224,26 @@ export function createCellEditController<
           return null;
         }
         if (opts.history) {
+          // A failed validation releases the lease but keeps the draft and
+          // permission for a retry. Watch identity for the entire edit.
+          const history = opts.history;
+          const checkIdentity = () => {
+            if (
+              session !== s ||
+              identityGeneration === history.getSnapshot().identityGeneration
+            )
+              return;
+            const close = current(s);
+            invalidate();
+            if (close) grid.cancelEdit();
+          };
+          s.unsubscribe = history.subscribe(checkIdentity);
+          checkIdentity();
+          if (!current(s)) return null;
           s.captured = input;
           s.lease = opts.history.begin("edit");
           if (
+            !current(s) ||
             !s.lease?.capture(addr.rowId, input.row) ||
             !s.lease.reserve(96, addr.columnId, input.value) ||
             !current(s)
@@ -274,6 +295,11 @@ export function createCellEditController<
           throw new Error("The edited row or column is no longer available");
         if (opts.history) {
           s.lease ??= opts.history.begin("edit");
+          // A subscriber can close the editor before begin returns its lease.
+          if (!current(s)) {
+            s.lease?.cancel();
+            return;
+          }
           if (!s.lease?.capture(s.addr.rowId, input.row))
             throw new Error("Edit is no longer current");
         }
@@ -344,7 +370,7 @@ export function createCellEditController<
     // Grid reconciliation can remove an editor without an editor event.
     // Release only this session's lease. The owner may have other surfaces.
     reconcile() {
-      if (session?.lease && !current(session)) invalidate();
+      if (session?.captured && !current(session)) invalidate();
     },
     cancelHistoryEdit() {
       // A lease cancellation may be the result of invalidate() above. Never

@@ -954,6 +954,7 @@ export interface PretableHistorySnapshot {
     // (undocumented)
     readonly canUndo: boolean;
     readonly evictions: number;
+    readonly identityGeneration: number;
     // (undocumented)
     readonly lastRefusal?: PretableHistoryRefusal;
     // (undocumented)

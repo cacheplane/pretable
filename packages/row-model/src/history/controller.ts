@@ -88,8 +88,10 @@ export function createHistory<
   let active: Request | undefined;
   const listeners = new Set<() => void>();
   let publishing = false;
+  let publishingBarrier = false;
   let writing = false;
   let disposed = false;
+  let identityGeneration = 0;
   let branch = 0;
   let requestId = 0;
   let snapshot = status();
@@ -98,6 +100,7 @@ export function createHistory<
     lastResult?: PretableHistorySnapshot["lastResult"],
   ): PretableHistorySnapshot {
     return Object.freeze({
+      identityGeneration,
       retainedBytes,
       evictions,
       canUndo: !active && !!undo.length,
@@ -133,6 +136,7 @@ export function createHistory<
       } while (notifying !== snapshot);
     } finally {
       publishing = false;
+      publishingBarrier = false;
       if (disposed) listeners.clear();
     }
   }
@@ -440,12 +444,15 @@ export function createHistory<
     for (const command of redo) retainedBytes -= command.bytes;
     redo.length = 0;
   }
-  function clear() {
-    if (
-      active?.swapping ||
-      (!active && !undo.length && !redo.length && !snapshot.lastResult)
-    )
-      return;
+  function clear(barrier = false) {
+    if (active?.swapping) return;
+    // A rejected draft can outlive every entry and the last result. Publish
+    // even an empty barrier, coalescing repeated calls from its own listeners.
+    const empty =
+      !active && !undo.length && !redo.length && !snapshot.lastResult;
+    if (empty && (!barrier || publishingBarrier)) return;
+    publishingBarrier = true;
+    identityGeneration++;
     undo.length = 0;
     discardRedo();
     retainedBytes = 0;
@@ -484,13 +491,15 @@ export function createHistory<
         listeners.delete(listener);
       };
     },
-    clear,
-    barrier: clear,
+    clear: () => clear(),
+    barrier() {
+      if (!disposed) clear(true);
+    },
     cancelPending: () => cancel(active),
     dispose() {
       if (disposed || active?.swapping) return;
       disposed = true;
-      clear();
+      clear(true);
       if (!publishing) listeners.clear();
     },
     externalChange(changes) {

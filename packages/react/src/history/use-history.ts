@@ -38,6 +38,7 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
     let editError = "";
     return {
       subscribe: history.subscribe,
+      getSnapshot: history.getSnapshot,
       editError: () => editError,
       begin(gesture: "edit" | "paste") {
         if (gesture === "edit") editError = "";

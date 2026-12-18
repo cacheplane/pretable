@@ -128,6 +128,8 @@ export type PretableHistoryResult =
 
 /** Stable, value-free external store snapshot. @public */
 export interface PretableHistorySnapshot {
+  /** Changes when a barrier, clear or disposal invalidates existing drafts. */
+  readonly identityGeneration: number;
   /** Combined deterministic estimate for both stacks. */
   readonly retainedBytes: number;
   /** Lifetime number of oldest entries dropped to fit count or byte limits. */

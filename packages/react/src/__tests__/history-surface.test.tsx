@@ -32,10 +32,11 @@ const props = {
   viewportHeight: 200,
   toolPanel: false,
 } as const;
-function app() {
+function app(getVersion?: (row: Row) => number) {
   let current = initial;
   const history = createRowsHistory<Row, number>({
     ...config,
+    getVersion,
     getRowId: (row) => row.id,
     getRow: () => current,
     compareAndSwap: ({ rows }) => {
@@ -44,7 +45,13 @@ function app() {
       return true;
     },
   });
-  return { history, row: () => current };
+  return {
+    history,
+    row: () => current,
+    replace(row: Row) {
+      current = row;
+    },
+  };
 }
 async function edit() {
   fireEvent.doubleClick(screen.getAllByRole("gridcell")[0]!);
@@ -377,6 +384,98 @@ test("toggles a boolean as a single confirmed edit", async () => {
     await history.undo();
   });
   expect(model.getState().snapshot.dataRowAt(0)?.row).toEqual(initial);
+});
+test.each([
+  "a reused ID and version",
+  "a changed schema",
+  "an ordinary render",
+])("handles a validation retry after %s", async (mode) => {
+  const { history, row, replace } = app(() => 1);
+  const editable = vi.fn(() => true);
+  const validate = vi.fn((value: unknown) =>
+    value === "secret" ? "invalid" : (true as const),
+  );
+  const schema = [
+    column.accessor("name", { type: "text", editable, validate }),
+  ] as const;
+  const shared = { ...props, history, rows: [initial], columns: schema };
+  const view = render(<PretableSurface {...shared} />);
+  await act(async () => {
+    fireEvent.doubleClick(screen.getByRole("gridcell"));
+  });
+  const editor = screen.getByRole("textbox");
+  fireEvent.change(editor, { target: { value: "secret" } });
+  await act(async () => {
+    fireEvent.keyDown(editor, { key: "Enter" });
+  });
+  expect(editor).toHaveAttribute("aria-invalid", "true");
+  expect(history.getSnapshot().pending).toBeUndefined();
+
+  if (mode !== "an ordinary render") act(() => history.barrier());
+  if (mode === "a reused ID and version") replace({ ...initial, name: "new" });
+  const target = row();
+  const next = [
+    column.accessor("name", {
+      type: "text",
+      editable: true,
+      setValue: () => ({ active: true }),
+    }),
+  ] as const;
+  view.rerender(
+    <PretableSurface
+      {...shared}
+      rows={[target]}
+      columns={mode === "a changed schema" ? next : schema}
+    />,
+  );
+  await act(async () => {
+    fireEvent.change(editor, { target: { value: "corrected" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+  });
+  if (mode === "an ordinary render") {
+    expect(row().name).toBe("corrected");
+    expect(history.getSnapshot().undoCount).toBe(1);
+    expect(editable).toHaveBeenCalledOnce();
+  } else {
+    expect(row()).toBe(target);
+    expect(history.getSnapshot().undoCount).toBe(0);
+    expect(validate).toHaveBeenCalledOnce();
+  }
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+test("releases the retry lease when a history subscriber closes the editor during begin", async () => {
+  const { history, row } = app();
+  let cancel!: () => void;
+  const validate = vi.fn(() => "invalid");
+  const schema = [
+    column.accessor("name", { type: "text", editable: true, validate }),
+  ] as const;
+  render(
+    <PretableSurface
+      {...props}
+      rows={[initial]}
+      columns={schema}
+      history={history}
+      onGridReady={(grid) => {
+        cancel = () => grid.cancelEdit();
+      }}
+    />,
+  );
+  await edit();
+  const editor = screen.getByRole("textbox");
+  expect(editor).toHaveAttribute("aria-invalid", "true");
+  expect(history.getSnapshot().pending).toBeUndefined();
+  const unsubscribe = history.subscribe(() => {
+    if (history.getSnapshot().pending === "edit") cancel();
+  });
+  await act(async () => {
+    fireEvent.keyDown(editor, { key: "Enter" });
+  });
+  unsubscribe();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(validate).toHaveBeenCalledOnce();
+  expect(row()).toBe(initial);
 });
 test("retains the originating setter across a rerender during validation", async () => {
   let resolve!: (result: true) => void;

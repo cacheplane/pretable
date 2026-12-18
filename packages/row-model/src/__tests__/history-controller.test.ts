@@ -741,6 +741,22 @@ it("revokes draft views after ID lookup and preserves mutable replacements", asy
   expect(Object.isFrozen(rows.get(1)!)).toBe(false);
 });
 
+it("publishes a barrier when a subscriber sees the last redo entry disappear", async () => {
+  const { history, edit } = store();
+  await edit(3);
+  await history.undo();
+  history.begin("edit")!.cancel("refused");
+  const prior = history.getSnapshot().identityGeneration;
+  let notifications = 0;
+  history.subscribe(() => {
+    notifications++;
+    history.barrier();
+  });
+  history.externalChange([{ rowId: 1, key: "price" }]);
+  expect(history.getSnapshot().identityGeneration).toBe(prior + 1);
+  expect(notifications).toBe(2);
+});
+
 it("republishes nested cancellation to earlier subscribers and ignores no-op clears", () => {
   const { history } = store();
   const seen: unknown[] = [];
