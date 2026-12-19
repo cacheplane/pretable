@@ -1,13 +1,13 @@
 # P5 — local pivots and drill-through
 
-**Draft for review · December 18, 2026**
+**Approved design · December 18, 2026**
 
 The approved first release covers a complete local dataset, one row dimension,
 one column dimension, one measure at a time, row and column totals, a grand
-total, and read-only drill-through. The proposed API, resource limits and
-interaction details below are review decisions. This design extends the
-[roadmap](../../../ROADMAP.md#p5--pivot-tables-and-drill-through) and the
-[pivot research](../../research/2026-12-12-live-updates-and-pivots.md#p5--what-contributed-to-a-pivot-cell).
+total, and read-only drill-through. The [implementation plan](../plans/2026-12-18-local-pivot.md)
+tracks delivery. This design extends the
+[roadmap](../../../ROADMAP.md) and the
+[pivot research](https://github.com/cacheplane/pretable/blob/5dfac8185a5291e26d46b228f823a5fcce39573e/docs/research/2026-12-12-live-updates-and-pivots.md#p5--what-contributed-to-a-pivot-cell).
 
 ## A report the reader can verify
 
@@ -130,7 +130,7 @@ Use a separate, opt-in projection owned by the local model. The host keeps its
 original columns, row IDs, selection, groups, summaries and edit configuration.
 Pivot fields and generated cells never become source columns or write targets.
 Resolve or cancel an active editor through its existing lifecycle before
-applying a new view. Keep data changes, Undo and Redo in [P3](2026-12-12-local-undo-redo-design.md).
+applying a new view. Keep data changes, Undo and Redo in [P3](https://github.com/cacheplane/pretable/blob/5dfac8185a5291e26d46b228f823a5fcce39573e/docs/superpowers/specs/2026-12-12-local-undo-redo-design.md).
 Pivot configuration, navigation and inspection create no history commands.
 
 **Host-supplied scope.** The local revision alone cannot certify completeness
@@ -151,7 +151,7 @@ contents before notifying observers. A newly eligible scope requires a fresh
 request. Project detail values from approved fields only. Never return raw
 records through the pivot API. Hosts must release their own previous copies.
 
-**Proposed headless boundary.** A local pivot request takes the row field ID,
+**Headless boundary.** A local pivot request takes the row field ID,
 column field ID and a discriminated measure (count rows, or a numeric operation
 and field ID). Resolve field IDs against the authorized local schema. Reject
 incompatible or missing fields before any projection work. Return a cancellable
@@ -202,16 +202,16 @@ A sparse projection allows a wide report with few observed pairs. A dense
 matrix makes space proportional to every possible pair. A remote projection
 would require a backend contract and remains a separate feature.
 
-Start with these **proposed engineering limits**, subject to the validation
-below. They apply to the pivot and leave existing window and history budgets
-unchanged.
+These limits apply to the pivot and leave existing window and history budgets
+unchanged. Axis and detail bigint values are limited to 4,096 decimal digits
+to bound the cost of conversion before allocating text.
 
-| Resource                | Proposed initial limit | Accounting                                                                                                                            |
-| ----------------------- | ---------------------: | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Generated data columns  |                    100 | Distinct column keys, plus a separately accounted total column                                                                        |
-| Populated intersections |                 50,000 | Observed row and column pairs, including matches with zero contributors                                                               |
-| Projection memory       |                 32 MiB | Estimated bytes across current and candidate axes, keys, accumulators, margins, lookup indexes, working buffers and detail references |
-| Detail page             |            100 records | One active dialog, one page of references and a bounded continuation                                                                  |
+| Resource                | Initial limit | Accounting                                                                                                                            |
+| ----------------------- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Generated data columns  |           100 | Distinct column keys, plus a separately accounted total column                                                                        |
+| Populated intersections |        50,000 | Observed row and column pairs, including matches with zero contributors                                                               |
+| Projection memory       |        32 MiB | Estimated bytes across current and candidate axes, keys, accumulators, margins, lookup indexes, working buffers and detail references |
+| Detail page             |   100 records | One active dialog, one page of references and a bounded continuation                                                                  |
 
 Count key storage and aggregate state before insertion. Charge axes, labels and
 margins even for sparse input. These estimates cover additional owned structures.
@@ -291,5 +291,3 @@ message must contain no old field names, values or counts.
 
 Side-by-side measures, nested axes, custom aggregators, server pivots, pivot
 editing, report-format exports and saved views are outside this release.
-Review the proposed limits, detail dialog and first-occurrence ordering before
-implementation planning.
