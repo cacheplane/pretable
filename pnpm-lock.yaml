@@ -154,6 +154,9 @@ importers:
       '@pretable-internal/scenario-data':
         specifier: workspace:*
         version: link:../../packages/scenario-data
+      '@pretable/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@pretable/react':
         specifier: workspace:*
         version: link:../../packages/react

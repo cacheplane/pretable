@@ -170,7 +170,10 @@ export function usePivotView({
       dismiss();
     applyPending.current = pivot.pending === "apply";
   });
-  function area(table: ReactElement<HTMLAttributes<HTMLDivElement>>) {
+  function area(
+    table: ReactElement<HTMLAttributes<HTMLDivElement>>,
+    liveRegion: ReactElement | null,
+  ) {
     return (
       <>
         {pivot.eligible && (
@@ -222,10 +225,12 @@ export function usePivotView({
         {visible && (
           <div style={{ height: viewportHeight }}>
             <Report
+              liveRegion={liveRegion}
               drawer={
                 drawer ? (
                   <Modal name={m.settings} dismiss={dismiss} drawer>
                     {content}
+                    {liveRegion}
                   </Modal>
                 ) : null
               }

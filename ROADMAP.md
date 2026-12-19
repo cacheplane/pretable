@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed: 2026-11-13
+Last reviewed: 2026-12-19
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -20,7 +20,7 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.20.3`. The shipped grid includes local
+The aligned public-package baseline is `0.22.0`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
@@ -42,33 +42,23 @@ See the current [core changelog](packages/core/CHANGELOG.md),
 [React API report](packages/react/react.api.md), and
 [committed comparative benchmark evidence](status/milestones/2026-05-12-comparator-aware-evaluators.hypotheses.json).
 
-## Now — grand totals and summary rows awaiting merge
+## Recent releases
 
-Grand totals and summary rows are implemented in this development branch and
-awaiting merge; they are not part of the shipped `0.20.3` baseline. The
-[approved design](docs/superpowers/specs/2026-11-13-grand-totals-and-summary-rows-design.md)
-covers independent filtered/all-input scopes, engine or keyed server authority,
-headless leases, cached aggregates, and read-only summary rendering.
+- **0.21.0** shipped [grand totals and summary rows](docs/superpowers/specs/2026-11-13-grand-totals-and-summary-rows-design.md)
+  with filtered and all-input scopes and support for server-supplied values.
+- **0.22.0** shipped [local pivot tables](docs/superpowers/specs/2026-12-18-local-pivot-design.md)
+  with a settings sidebar, one measure, totals and read-only drill-through over
+  complete, authorized local data.
 
-Preserve existing correctness, 60 Hz, zero-gap, and interaction-continuity gates
-while completing validation and release review. Package changelogs remain the
-source of truth for when the feature ships.
+## P3 — local history
 
-## P5 — pivot tables and drill-through
+[Local undo and redo](docs/superpowers/specs/2026-12-12-local-undo-redo-design.md)
+in [#636](https://github.com/cacheplane/pretable/pull/636) adds bounded history
+for atomic edits and paste batches. Pivot navigation and inspection add no
+commands. Replaying a data change updates the report and invalidates open details.
 
-The [local pivot design](docs/superpowers/specs/2026-12-18-local-pivot-design.md)
-covers one row field, one column field and one measure over complete,
-authorized local data. This branch adds totals, paged read-only drill-through
-and React settings. Remote aggregation and inspection require a separate
-server authorization and revision contract.
-
-## Next — saved views and local history
-
-1. Ship saved-view persistence: a versioned portable view document, migrations,
-   schema reconciliation, browser-local storage, remote store adapter, and
-   shared/personal view layers.
-2. Add a typed command foundation with atomic edit/paste batches, inverses, and
-   bounded local undo/redo. Saved views precede command history.
+Saved views are deferred. Their portable document, migration and storage
+contracts can evolve independently of local editing.
 
 These priorities replace the older financial field-schema and application UI
 track. Applications continue to own domain schemas and policy.
@@ -97,7 +87,7 @@ track. Applications continue to own domain schemas and policy.
 
 ## Persistence and history sequence
 
-Saved views → command foundation and local undo/redo → revisioned mutations →
+Command foundation and local undo/redo → revisioned mutations →
 durable audit/version history.
 
 See the approved [persistence and history design](docs/superpowers/specs/2026-08-09-persistence-and-history-design.md)

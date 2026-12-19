@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import {
   createLocalRowModel,
+  createModelHistory,
   createColumnHelper,
   type PretablePivotScopeSnapshot,
 } from "@pretable/core";
@@ -880,4 +881,85 @@ test("explicit model uses its own schema for authorized detail-only fields", asy
   scope.publish({ detailFields: ["unknown"] });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+});
+
+test("undo and redo refresh an open pivot and require reopening its detail records", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: "allow-all",
+  });
+  const lease = history.begin("edit")!;
+  lease.capture(3);
+  await lease.submit([
+    { rowId: 3, columnId: "amount", changes: { amount: 27 } },
+  ]);
+  render(
+    <PretableSurface
+      model={model}
+      history={history}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: /Undo/ })).toBeEnabled();
+  click("Pivot");
+  expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+  fireEvent.click(await cell(/East.*Q2/));
+  expect(screen.getByRole("dialog")).toHaveTextContent("27");
+  for (const [direction, amount] of [
+    ["undo", "12"],
+    ["redo", "27"],
+  ] as const) {
+    await act(async () => {
+      await history[direction]();
+    });
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        direction === "undo" ? "Undid edit" : "Redid edit",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent(/changed/i);
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveTextContent(amount),
+    );
+  }
+  click("Close");
+  expect(await cell(/East.*Q2/)).toHaveTextContent("27");
+  expect(history.getSnapshot()).toMatchObject({ undoCount: 1, redoCount: 0 });
+});
+
+test("switching to a pivot cancels a pending history paste from that surface", async () => {
+  const editable = [
+    { ...columns[0], editable: () => new Promise<boolean>(() => {}) },
+    columns[1],
+    columns[2],
+    columns[3],
+  ] as const;
+  const model = createLocalRowModel({ rows, columns: editable });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: "allow-all",
+  });
+  render(
+    <PretableSurface
+      model={model}
+      history={history}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  const first = screen.getAllByRole("gridcell")[0]!;
+  fireEvent.click(first);
+  fireEvent.paste(first, { clipboardData: { getData: () => "North" } });
+  expect(history.getSnapshot().pending).toBe("paste");
+  click("Pivot");
+  await cell(/West.*Q1/);
+  expect(history.getSnapshot()).toMatchObject({
+    lastRefusal: "cancelled",
+    undoCount: 0,
+  });
 });

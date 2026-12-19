@@ -3,6 +3,7 @@ import { Nav } from "./components/Nav";
 
 import { BenchApp } from "./bench-app";
 import { detectBrowserVersion } from "./bench-runtime";
+import { HistoryExample } from "./history-example";
 import { WindowedHarness } from "./windowed-harness";
 import { PivotHarness } from "./pivot-harness";
 
@@ -23,6 +24,11 @@ if (typeof document !== "undefined" && BENCH_BUILD_ID) {
 export function App() {
   const search = window.location.search;
   if (new URLSearchParams(search).get("pivot") === "1") return <PivotHarness />;
+
+  const owner = new URLSearchParams(search).get("history");
+  if (owner === "model" || owner === "rows") {
+    return <HistoryExample owner={owner} />;
+  }
 
   // `?windowed=1` bypasses the whole scripted P0a measurement apparatus for a
   // minimal, telemetry-free harness — see windowed-harness.tsx for why.

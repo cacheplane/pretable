@@ -2,12 +2,15 @@ import { useMemo } from "react";
 
 import type {
   PretableFocusDirection,
+  PretableHistoryController,
+  PretableHistoryLease,
   PretableRow,
   PretableRowId,
 } from "@pretable/core";
 
 import type { PretableColumn, PretableEditInput } from "./types";
 
+import { waitForLease } from "./history/wait";
 import { warnOnce } from "./dev-warn";
 
 import { enumDraftText } from "./editors/enum-draft";
@@ -29,6 +32,8 @@ export interface CellEditController<TRowId extends PretableRowId = string> {
     authorization?: CellEditAuthorization,
   ): Promise<void>;
   cancel(): void;
+  cancelHistoryEdit(): void;
+  reconcile(): void;
   invalidate(): void;
 }
 
@@ -36,6 +41,10 @@ export interface CellEditControllerOptions<
   TRow extends PretableRow,
   TRowId extends PretableRowId = string,
 > {
+  history?: Pick<
+    PretableHistoryController<TRow, TRowId>,
+    "begin" | "subscribe" | "getSnapshot"
+  > & { editError: () => string };
   grid: {
     beginEdit(
       addr: { readonly rowId: TRowId; readonly columnId: string },
@@ -66,6 +75,8 @@ export interface CellEditControllerOptions<
   getColumns: () => PretableColumn<TRow>[];
   getRowById: (rowId: TRowId) => TRow | null;
   onCommit?: (payload: {
+    lease?: PretableHistoryLease<TRow, TRowId>;
+    capturedColumn?: PretableColumn<TRow>;
     moveDirection?: PretableFocusDirection;
     rowId: TRowId;
     columnId: string;
@@ -88,15 +99,24 @@ export function createCellEditController<
     addr: { readonly rowId: TRowId; readonly columnId: string };
     generation: number;
     adapterToken: unknown;
+    unsubscribe?: () => void;
     authorization: CellEditAuthorization;
     phase: "checking" | "editing" | "validating" | "saving" | "error";
     permitted: boolean;
+    captured?: PretableEditInput<TRow>;
+    editGuard?: object;
+    lease?: PretableHistoryLease<TRow, TRowId> & {
+      ɵcaptureEdit?(id: TRowId, row: TRow, guard?: object): object | undefined;
+    };
   };
   let generation = 0;
   let session: Session | null = null;
   const invalidate = () => {
     generation += 1;
+    const prior = session;
     session = null;
+    prior?.unsubscribe?.();
+    prior?.lease?.cancel();
   };
   const current = (s: Session) => {
     const editing = grid.getSnapshot().editing;
@@ -132,16 +152,47 @@ export function createCellEditController<
       value,
     };
   };
+  const beginLease = (s: Session, input: PretableEditInput<TRow>) => {
+    const lease = opts.history?.begin("edit") as Session["lease"];
+    s.lease = lease;
+    const { rowId, columnId } = s.addr;
+    // A subscriber can cancel the request or replace the editor during begin.
+    if (lease && current(s)) {
+      let captured: boolean;
+      if (lease.ɵcaptureEdit) {
+        s.editGuard = lease.ɵcaptureEdit(rowId, input.row, s.editGuard);
+        captured = !!s.editGuard;
+      } else captured = lease.capture(rowId, input.row);
+      if (captured && lease.reserve(96, columnId, input.value) && current(s))
+        return true;
+    }
+    lease?.cancel();
+    if (current(s)) {
+      invalidate();
+      grid.cancelEdit();
+    }
+    return false;
+  };
+  const editorMessage = (err: unknown) =>
+    opts.history ? opts.history.editError() : errorMessage(err);
   const fail = (s: Session, err: unknown) => {
     if (!current(s)) return;
+    s.lease?.cancel("refused");
+    s.lease = undefined;
     s.phase = "error";
-    grid.markEditError(errorMessage(err));
+    grid.markEditError(editorMessage(err));
   };
+  const gate = <T>(s: Session, result: T | Promise<T>) =>
+    opts.history && s.lease
+      ? waitForLease(opts.history, s.lease, result)
+      : result;
   const permit = async (s: Session, input: PretableEditInput<TRow>) => {
     if (!current(s)) return false;
     const editable = input.column.editable ?? false;
     const allowed =
-      typeof editable === "function" ? await editable(input) : editable;
+      typeof editable === "function"
+        ? await gate(s, editable(input))
+        : editable;
     if (!current(s)) return false;
     if (!allowed) {
       invalidate();
@@ -158,8 +209,10 @@ export function createCellEditController<
       const myGeneration = generation;
       if (grid.getSnapshot().editing) grid.cancelEdit();
       const priorAdapterToken = grid.getEditSessionToken();
+      const identityGeneration = opts.history?.getSnapshot().identityGeneration;
       const alive = () =>
         generation === myGeneration &&
+        identityGeneration === opts.history?.getSnapshot().identityGeneration &&
         grid.getEditSessionToken() === priorAdapterToken;
       let started: Session | null = null;
       try {
@@ -194,6 +247,26 @@ export function createCellEditController<
           session = null;
           return null;
         }
+        if (opts.history) {
+          // A failed validation releases the lease but keeps the draft and
+          // permission for a retry. Watch identity for the entire edit.
+          const history = opts.history;
+          const checkIdentity = () => {
+            if (
+              session !== s ||
+              identityGeneration === history.getSnapshot().identityGeneration
+            )
+              return;
+            const close = current(s);
+            invalidate();
+            if (close) grid.cancelEdit();
+          };
+          s.unsubscribe = history.subscribe(checkIdentity);
+          checkIdentity();
+          if (!current(s)) return null;
+          s.captured = input;
+          if (!beginLease(s, input)) return null;
+        }
         if (!s.permitted && !(await permit(s, input))) return null;
         if (!current(s)) return null;
         s.phase = "editing";
@@ -227,10 +300,16 @@ export function createCellEditController<
         const editing = grid.getSnapshot().editing;
         if (!editing || !current(s)) return;
         const draft = editing.draft;
-        const input = inputFor(s.addr, () => current(s));
+        const input = s.captured ?? inputFor(s.addr, () => current(s));
         if (!current(s)) return;
         if (!input)
           throw new Error("The edited row or column is no longer available");
+        if (opts.history) {
+          if (!s.lease) {
+            if (!beginLease(s, input)) return;
+          } else if (!s.lease.capture(s.addr.rowId, input.row))
+            throw new Error("Edit is no longer current");
+        }
         if (!s.permitted) {
           if (!(await permit(s, input)) || !current(s)) return;
           s.phase = "validating";
@@ -239,9 +318,9 @@ export function createCellEditController<
         if (!current(s)) return;
         let value: unknown;
         if (input.column.parseEditValue) {
-          value = await input.column.parseEditValue(
-            enumDraftText(draft),
-            input,
+          value = await gate(
+            s,
+            input.column.parseEditValue(enumDraftText(draft), input),
           );
         } else if (
           input.column.type === "date" &&
@@ -254,18 +333,24 @@ export function createCellEditController<
           if (!current(s)) return;
           if (!parsed.ok) {
             s.phase = "editing";
-            grid.markEditInvalid(parsed.message);
+            s.lease?.cancel("refused");
+            s.lease = undefined;
+            grid.markEditInvalid(editorMessage(parsed.message));
             return;
           }
           value = parsed.value;
         }
         if (!current(s)) return;
+        if (s.lease && !s.lease.reserve(32, value))
+          throw new Error("Edit could not be saved");
         if (input.column.validate) {
-          const result = await input.column.validate(value, input);
+          const result = await gate(s, input.column.validate(value, input));
           if (!current(s)) return;
           if (result !== true) {
             s.phase = "editing";
-            grid.markEditInvalid(result);
+            s.lease?.cancel("refused");
+            s.lease = undefined;
+            grid.markEditInvalid(editorMessage(result));
             return;
           }
         }
@@ -273,8 +358,13 @@ export function createCellEditController<
         s.phase = "saving";
         grid.markEditSaving();
         if (!current(s)) return;
+        // Validation can outlive the row that granted edit permission.
+        if (s.lease && !s.lease.capture(s.addr.rowId, input.row))
+          throw new Error("Edit is no longer current");
+        if (!current(s)) return;
         const result = await onCommit?.({
           ...s.addr,
+          ...(s.lease ? { lease: s.lease, capturedColumn: input.column } : {}),
           value,
           row: input.row,
           ...(moveDirection ? { moveDirection } : {}),
@@ -286,6 +376,19 @@ export function createCellEditController<
           grid.moveFocus(moveDirection);
       } catch (err) {
         fail(s, err);
+      }
+    },
+    // Grid reconciliation can remove an editor without an editor event.
+    // Release only this session's lease. The owner may have other surfaces.
+    reconcile() {
+      if (session?.captured && !current(session)) invalidate();
+    },
+    cancelHistoryEdit() {
+      // A lease cancellation may be the result of invalidate() above. Never
+      // close a different session that replaced the one being released.
+      if (session?.lease && current(session)) {
+        invalidate();
+        grid.cancelEdit();
       }
     },
     cancel() {
@@ -300,8 +403,10 @@ export function useCellEditController<
   TRow extends PretableRow,
   TRowId extends PretableRowId = string,
 >(opts: CellEditControllerOptions<TRow, TRowId>): CellEditController<TRowId> {
-  // grid identity is stable for the life of the surface; other opts read via
-  // closures that always see latest. Recreate only if grid changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => createCellEditController(opts), [opts.grid]);
+  // Replace on grid or history ownership changes. Other callbacks read live refs.
+  return useMemo(
+    () => createCellEditController(opts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [opts.grid, opts.history],
+  );
 }

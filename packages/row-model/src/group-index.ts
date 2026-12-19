@@ -84,6 +84,10 @@ interface MeasuredGroupTree<
   insertOrReplace(
     entry: GroupNode<TRow, TRowId, TColumns>,
   ): MeasuredGroupTree<TRow, TRowId, TColumns>;
+  /** Replace a resident group with identical ordering keys and visibility counts. */
+  replaceAggregates(
+    entry: GroupNode<TRow, TRowId, TColumns>,
+  ): MeasuredGroupTree<TRow, TRowId, TColumns>;
   remove(groupId: PretableGroupId): MeasuredGroupTree<TRow, TRowId, TColumns>;
   entries(): IterableIterator<GroupNode<TRow, TRowId, TColumns>>;
   select(
@@ -640,6 +644,29 @@ class PersistentMeasuredGroupTree<
       previous === undefined ? this.#root : this.#remove(this.#root, previous);
     return new PersistentMeasuredGroupTree(
       this.#insert(without, entry),
+      this.#byId.set(entry.groupId, entry),
+      this.#compare,
+      this.#instrumentation,
+    );
+  }
+
+  replaceAggregates(
+    entry: GroupNode<TRow, TRowId, TColumns>,
+  ): MeasuredGroupTree<TRow, TRowId, TColumns> {
+    // No rotation or visibility measurement is needed. Preserve each AVL
+    // node's measure, including its counts for every expansion policy.
+    type Node = MeasuredNode<TRow, TRowId, TColumns>;
+    const replace = (node: Node | null): Node => {
+      if (!node) throw new Error("Missing group during aggregate replacement.");
+      if (this.#instrumentation) this.#instrumentation.work.groupNodesCopied++;
+      if (node.entry.groupId === entry.groupId)
+        return Object.freeze({ ...node, entry });
+      return this.#compareEntries(entry, node.entry) < 0
+        ? Object.freeze({ ...node, left: replace(node.left) })
+        : Object.freeze({ ...node, right: replace(node.right) });
+    };
+    return new PersistentMeasuredGroupTree(
+      replace(this.#root),
       this.#byId.set(entry.groupId, entry),
       this.#compare,
       this.#instrumentation,
@@ -1215,6 +1242,7 @@ function finishNode<
   >,
   context: FinishContext<TRow, TRowId, TColumns>,
   triggerRowId: TRowId | undefined,
+  stableCounts?: PolicyCounts,
 ): GroupNode<TRow, TRowId, TColumns> {
   const previous = context.reusable.get(node.groupId);
   if (previous !== undefined && context.instrumentation !== undefined)
@@ -1228,28 +1256,31 @@ function finishNode<
     node.groupId,
     node.path.map((entry) => entry.value),
   );
-  const descendants =
-    node.depth === context.levelCount - 1
-      ? (Object.freeze({
-          collapsed: node.leaves.size,
-          expanded: node.leaves.size,
-          throughDepth: Object.freeze(
-            Array(context.levelCount).fill(node.leaves.size),
-          ),
-          data: node.leaves.size,
-          dataCollapsed: node.leaves.size,
-          dataExpanded: node.leaves.size,
-          dataThroughDepth: Object.freeze(
-            Array(context.levelCount).fill(node.leaves.size),
-          ),
-        }) as PolicyCounts)
-      : node.children.measure;
-  const counts = groupCounts(
-    node.depth,
-    context.levelCount,
-    node.override,
-    descendants,
-  );
+  let counts = stableCounts;
+  if (counts === undefined) {
+    const descendants =
+      node.depth === context.levelCount - 1
+        ? (Object.freeze({
+            collapsed: node.leaves.size,
+            expanded: node.leaves.size,
+            throughDepth: Object.freeze(
+              Array(context.levelCount).fill(node.leaves.size),
+            ),
+            data: node.leaves.size,
+            dataCollapsed: node.leaves.size,
+            dataExpanded: node.leaves.size,
+            dataThroughDepth: Object.freeze(
+              Array(context.levelCount).fill(node.leaves.size),
+            ),
+          }) as PolicyCounts)
+        : node.children.measure;
+    counts = groupCounts(
+      node.depth,
+      context.levelCount,
+      node.override,
+      descendants,
+    );
+  }
   const source = {
     kind: "group" as const,
     groupId: node.groupId,
@@ -1960,6 +1991,131 @@ export function createGroupIndex<
       root = setGroupOverride(root, groupId, expanded, operation);
   }
   return root;
+}
+
+/**
+ * Apply a batch of scalar aggregate deltas without editing membership.
+ * Callers have proved identical group paths, filter verdicts and sort keys.
+ * Leaf entries carry order only here: snapshots resolve the current records
+ * from their own revision's row map, as for a display-only update.
+ */
+export function updateStableGroupAggregates<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  previous: GroupIndexRoot<TRow, TRowId, TColumns>,
+  before: readonly RowRecord<TRow, TRowId, TColumns>[],
+  after: readonly RowRecord<TRow, TRowId, TColumns>[],
+  passes: (row: RowRecord<TRow, TRowId, TColumns>) => boolean,
+  instrumentation = groupIndexInstrumentation.get(previous),
+): GroupIndexRoot<TRow, TRowId, TColumns> {
+  type Group = GroupNode<TRow, TRowId, TColumns>;
+  type Draft = {
+    group: Group;
+    rowId: TRowId;
+    aggregateRoots: AggregateRoots;
+    childrenByKey: Group["childrenByKey"];
+    children: Group["children"];
+  };
+  const levels = Array.from(
+    { length: previous.levelCount },
+    () => new Map<PretableGroupId, Draft>(),
+  );
+  const context: FinishContext<TRow, TRowId, TColumns> = {
+    queryPlan: previous.queryPlan,
+    levelCount: previous.levelCount,
+    aggregateFilteredRows: previous.aggregateFilteredRows,
+    reusable: previous.groups,
+    operation: "apply-transaction",
+    instrumentation,
+  };
+
+  for (let i = 0; i < after.length; i++) {
+    const record = after[i]!;
+    const pass = passes(record);
+    if (!pass && !previous.aggregateFilteredRows) continue;
+    let id = previous.rowParents.get(record.rowId);
+    for (let depth = levels.length - 1; depth >= 0; depth--) {
+      const level = levels[depth]!;
+      let draft = level.get(id!);
+      if (!draft) {
+        const group = previous.groups.get(id!)!;
+        draft = {
+          group,
+          rowId: record.rowId,
+          aggregateRoots: group.aggregateRoots,
+          childrenByKey: instrumentPersistentMap(
+            group.childrenByKey,
+            instrumentation,
+          ),
+          children: instrumentMeasuredGroupTree(
+            group.children,
+            instrumentation,
+          ),
+        };
+        level.set(group.groupId, draft);
+      }
+      const removed = updateAggregateRoots(
+        draft.aggregateRoots,
+        previous.queryPlan,
+        before[i]!,
+        "remove",
+        pass,
+        previous.aggregateFilteredRows,
+        context.operation,
+        instrumentation,
+      );
+      draft.aggregateRoots = updateAggregateRoots(
+        removed,
+        previous.queryPlan,
+        record,
+        "insert",
+        pass,
+        previous.aggregateFilteredRows,
+        context.operation,
+        instrumentation,
+      );
+      id = draft.group.parentGroupId;
+    }
+  }
+  if (!levels[0]?.size) return previous;
+  const state: MutationState<TRow, TRowId, TColumns> = {
+    rootsByKey: instrumentPersistentMap(previous.rootsByKey, instrumentation),
+    roots: instrumentMeasuredGroupTree(previous.roots, instrumentation),
+    groups: instrumentPersistentMap(previous.groups, instrumentation),
+    rowParents: previous.rowParents,
+  };
+  // Finish each touched ancestor once, after installing all its children.
+  // Even unchanged public totals can hide new accumulator or child state.
+  for (let depth = levels.length - 1; depth >= 0; depth--) {
+    for (const {
+      group,
+      children,
+      childrenByKey,
+      aggregateRoots,
+      rowId,
+    } of levels[depth]!.values()) {
+      const next = finishNode(
+        { ...group, children, childrenByKey, aggregateRoots },
+        context,
+        rowId,
+        group.counts,
+      );
+      state.groups = state.groups.set(group.groupId, next);
+      if (group.parentGroupId === undefined) {
+        state.rootsByKey = state.rootsByKey.set(group.key, next);
+        if (group.filteredCount)
+          state.roots = state.roots.replaceAggregates(next);
+      } else {
+        const parent = levels[depth - 1]!.get(group.parentGroupId)!;
+        parent.childrenByKey = parent.childrenByKey.set(group.key, next);
+        if (group.filteredCount)
+          parent.children = parent.children.replaceAggregates(next);
+      }
+    }
+  }
+  return rootFromState(state, context);
 }
 
 export function updateGroupIndex<

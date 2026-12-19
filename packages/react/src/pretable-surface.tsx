@@ -27,6 +27,11 @@ import type {
   PretableExpansionDefault,
   PretableFocusState,
   PretableGroupColumnOptions,
+  PretableHistoryController,
+  PretableHistoryLabel,
+  PretableHistorySnapshot,
+  PretableHistoryLease,
+  PretableModelHistoryController,
   PretableRow,
   PretableSelectionState,
   PretableSortEntry,
@@ -427,6 +432,11 @@ import {
 } from "./paste";
 import { useCompositionGuard } from "./editors/editor-keyboard";
 import { parseDraftForType } from "./editors/type-parsing";
+import { waitForLease } from "./history/wait";
+import { HistoryControls } from "./history/history-controls";
+import { useHistory, historyShortcut } from "./history/use-history";
+import { pasteWithHistory } from "./history/paste";
+import { stageCell, vetoChange } from "./history/patch";
 import { deriveRowChange } from "./row-change";
 import {
   ColumnsIcon,
@@ -588,6 +598,17 @@ export interface RowSelectionColumnConfig {
  * @public
  */
 export interface PretableSurfaceMessages {
+  /** Name of the history action, including its next gesture when available. */
+  historyAction?: (args: {
+    direction: "undo" | "redo";
+    next?: PretableHistoryLabel;
+  }) => string;
+  /** A value-free result for the polite region and visible conflict message. */
+  historyAnnouncement?: (
+    result: NonNullable<PretableHistorySnapshot["lastResult"]>,
+  ) => string;
+  /** Button for explicitly discarding both stacks after a conflict. */
+  historyClearLabel?: () => string;
   summaryCaption?: (input: {
     scope: "filtered" | "all";
     loaded: boolean;
@@ -1453,7 +1474,10 @@ export interface PretableSurfaceSharedProps<
    * grid's edges. The grid is controlled and never mutates rows: apply
    * `cells` in a single state update.
    *
-   * Paste is opt-in — without this prop the surface leaves paste events alone.
+   * With application-owned history this callback is excluded. With an explicit
+   * model this callback can observe or veto the original paste before commit.
+   * Neither callback runs on replay. With plain controlled rows the callback
+   * opts into handling paste events.
    * Pastes that land while an `input`/`textarea` inside the grid has focus (a
    * cell editor, or a filter menu's field) belong to that input.
    *
@@ -1465,13 +1489,27 @@ export interface PretableSurfaceSharedProps<
   onPaste?: (payload: PastePayload<TRow, TRowId>) => void | Promise<void>;
 }
 
+/** The application owns either legacy callbacks or one confirmed local writer. @public */
+export type PretableRowsWriter<Row extends object, Id extends PretableRowId> =
+  | { readonly history?: never }
+  | {
+      readonly history: PretableHistoryController<Row, Id, "rows">;
+      readonly model?: never;
+      readonly beforeRowChange?: never;
+      readonly onRowChange?: never;
+      readonly onPaste?: never;
+      readonly resultMeta?: never;
+      readonly processing?: { filter?: "engine"; sort?: "engine" };
+    };
+
 /** Rows-owned {@link PretableSurface} props. @public */
 export type PretableSurfaceRowsProps<
   TRow extends PretableRow,
   TRowId extends PretableRowId,
   TColumns extends readonly { readonly id: string }[],
 > = PretableSurfaceSharedProps<TRow, TRowId, TColumns> &
-  PretableRowIdRequirement<TRow, TRowId> & {
+  PretableRowIdRequirement<TRow, TRowId> &
+  PretableRowsWriter<TRow, TRowId> & {
     readonly rows: readonly TRow[];
     readonly columns: TColumns;
     /**
@@ -1541,7 +1579,15 @@ export type PretableSurfaceModelProps<
   readonly beforeRowChange?: (
     changes: readonly PretableSurfaceRowChange<TRow, TRowId, TColumns>[],
   ) => void | Promise<void>;
-};
+} & (
+    | { readonly history?: never }
+    | {
+        /** Bind the grid to the controller for this local model. */
+        readonly history: PretableModelHistoryController<TRow, TRowId>;
+        readonly resultMeta?: never;
+        readonly processing?: { filter?: "engine"; sort?: "engine" };
+      }
+  );
 
 /** Props for {@link PretableSurface}. Exactly one row-ownership mode is required. @public */
 export type PretableSurfaceProps<
@@ -1890,6 +1936,7 @@ export function PretableSurface<
   allColumnsAutoWidth,
   columns: inputColumns,
   model,
+  history,
   beforeRowChange,
   onRowChange,
   query,
@@ -1938,6 +1985,32 @@ export function PretableSurface<
   components,
   onPaste,
 }: PretableSurfaceProps<TRow, TRowId, TColumns>) {
+  const remote =
+    resultMeta !== undefined ||
+    processing?.filter === "external" ||
+    processing?.sort === "external";
+  if (history !== undefined) {
+    if (remote)
+      throw new TypeError("History requires a complete local dataset.");
+    if (
+      onRowChange !== undefined ||
+      (model !== undefined &&
+        (rows !== EMPTY_ROWS || getRowId !== undefined)) ||
+      (model === undefined &&
+        (onPaste !== undefined || beforeRowChange !== undefined))
+    )
+      throw new TypeError("History cannot be combined with another writer.");
+    if (
+      model === undefined
+        ? history.kind !== "rows"
+        : history.kind !== "model" || !history.isForModel(model)
+    )
+      throw new TypeError("History must belong to the supplied dataset.");
+    if (beforeRowChange !== undefined && !history.hasPolicy)
+      throw new TypeError(
+        "History with beforeRowChange requires a replay authorization policy.",
+      );
+  }
   const emitFocusChange = (
     ref: PretableIndexedFocusRef<PretableRowId> | null,
     columnId: string | null,
@@ -2099,6 +2172,11 @@ export function PretableSurface<
       exportFailedAnnouncement:
         messages?.exportFailedAnnouncement ??
         defaultMessages.exportFailedAnnouncement,
+      historyAction: messages?.historyAction ?? defaultMessages.historyAction,
+      historyAnnouncement:
+        messages?.historyAnnouncement ?? defaultMessages.historyAnnouncement,
+      historyClearLabel:
+        messages?.historyClearLabel ?? defaultMessages.historyClearLabel,
       pasteAnnouncement:
         messages?.pasteAnnouncement ?? defaultMessages.pasteAnnouncement,
       pasteFailedAnnouncement:
@@ -2832,9 +2910,11 @@ export function PretableSurface<
   const editSessionRef = useRef(editSession);
   const editControllerRef = useRef<{
     cancel(): void;
+    cancelHistoryEdit(): void;
     invalidate(): void;
   } | null>(null);
   const replacedControllerSessionTokenRef = useRef<number | null>(null);
+  const priorHistoryRef = useRef(history);
   const beginEditWithSession = useCallback(
     (
       input: Parameters<typeof indexedGrid.beginEdit>[0],
@@ -4562,12 +4642,26 @@ export function PretableSurface<
     [columnsInVisualOrder],
   );
 
-  // Cell editing. `useCellEditController` memoizes on `grid` only, so the
-  // closures it captures would otherwise go stale across renders. Keep refs to
-  // the latest columns/rows/change callbacks and read them through stable wrappers so
-  // the (memoized) controller always sees current data. Refs are synced in a
-  // layout effect (every render, no deps) — they only need to be current before
-  // event handlers / async resolutions read them, which happen post-commit.
+  // History completions are discrete. Replace the live region content even
+  // for repeated messages and discard any queued announcement about selection.
+  const [historySequence, setHistorySequence] = useState(0);
+  const announceHistory = useCallback((message: string) => {
+    pendingAnnouncementRef.current = null;
+    setLiveMessage(message);
+    setHistorySequence((n) => n + 1);
+  }, []);
+  const cancelHistoryEdit = useCallback(
+    () => editControllerRef.current?.cancelHistoryEdit(),
+    [],
+  );
+  const { snapshot: historySnapshot, actions: historyActions } = useHistory(
+    history,
+    effectiveMessages,
+    announceHistory,
+    cancelHistoryEdit,
+  );
+  // The edit controller is stable across ordinary renders. Read through
+  // refs to find the latest inputs when starting the next gesture.
   const editColumnsRef = useRef(effectiveColumns);
   const visualOrderColumnsRef = useRef(columnsInVisualOrder);
   const editRowModelSnapshotRef = useRef(rowModelSnapshot);
@@ -4664,6 +4758,7 @@ export function PretableSurface<
   }, [indexedGrid]);
   const editController = useCellEditController<TRow, PretableRowId>({
     grid: editControllerGrid,
+    history: historyActions,
     getColumns: useCallback(() => editColumnsRef.current, []),
     getRowById: useCallback((id: PretableRowId) => {
       const current = editRowModelSnapshotRef.current;
@@ -4673,16 +4768,44 @@ export function PretableSurface<
     }, []),
     onCommit: useCallback(
       async (payload: {
+        lease?: PretableHistoryLease<TRow, PretableRowId>;
+        capturedColumn?: PretableColumn<TRow>;
         moveDirection?: PretableFocusDirection;
         rowId: PretableRowId;
         columnId: string;
         value: unknown;
         row: TRow;
       }) => {
-        const column = editColumnsRef.current.find(
-          (candidate) => candidate.id === payload.columnId,
-        );
+        const column =
+          payload.capturedColumn ??
+          editColumnsRef.current.find(
+            (candidate) => candidate.id === payload.columnId,
+          );
         if (column === undefined) return;
+        if (payload.lease) {
+          const { lease, row, value, rowId } = payload;
+          const cell = stageCell(lease, rowId, row, column, value);
+          if (!cell || !historyActions)
+            throw new Error("Edit could not be saved");
+          if (beforeRowChangeRef.current) {
+            if (!lease.reserve(160)) throw new Error("Edit could not be saved");
+            await waitForLease(
+              historyActions,
+              lease,
+              beforeRowChangeRef.current([
+                vetoChange(cell) as unknown as PretableSurfaceRowChange<
+                  TRow,
+                  TRowId,
+                  TColumns
+                >,
+              ]),
+            );
+          }
+          const result = await lease.submit([cell]);
+          if (result.status === "refused")
+            throw new Error("Edit could not be saved");
+          return;
+        }
         const change = deriveRowChange({
           rowId: payload.rowId,
           row: payload.row,
@@ -4751,11 +4874,13 @@ export function PretableSurface<
           update: [{ id: change.rowId, changes: change.changes }],
         });
       },
-      [indexed.rowModel, model],
+      [indexed.rowModel, model, historyActions],
     ),
   });
 
   useLayoutEffect(() => {
+    const changedOwner = priorHistoryRef.current !== history;
+    priorHistoryRef.current = history;
     const replacedSessionToken = replacedControllerSessionTokenRef.current;
     replacedControllerSessionTokenRef.current = null;
     editControllerRef.current = editController;
@@ -4764,7 +4889,8 @@ export function PretableSurface<
       replacedSessionToken !== null &&
       replacedSessionToken === editSessionRef.current.activeToken &&
       editing !== null &&
-      (editing.status === "checking" ||
+      (changedOwner ||
+        editing.status === "checking" ||
         editing.status === "validating" ||
         editing.status === "saving")
     ) {
@@ -4778,7 +4904,13 @@ export function PretableSurface<
         editControllerRef.current = null;
       }
     };
-  }, [editController, editControllerGrid, endEditSession]);
+  }, [editController, editControllerGrid, endEditSession, history]);
+
+  useLayoutEffect(() => {
+    if (!history) return;
+    editController.reconcile();
+    return indexedGrid.subscribe(editController.reconcile);
+  }, [editController, history, indexedGrid]);
 
   useLayoutEffect(() => {
     const pending = pendingRowsEditRef.current;
@@ -4851,6 +4983,9 @@ export function PretableSurface<
   // a streaming grid replaces indexed snapshot roots constantly, and the payload is
   // addressed by row id — the consumer applies it against its own current
   // state, exactly as it does for row changes.
+  const pasteLeaseRef = useRef<
+    PretableHistoryLease<TRow, PretableRowId> | undefined
+  >(undefined);
   const pasteTokenRef = useRef(0);
   const pasteModelIdentityRef = useRef(indexed.rowModel);
   useLayoutEffect(() => {
@@ -4858,14 +4993,24 @@ export function PretableSurface<
     pasteTokenRef.current += 1;
     return () => {
       pasteTokenRef.current += 1;
+      pasteLeaseRef.current?.cancel();
+      pasteLeaseRef.current = undefined;
     };
-  }, [indexed.rowModel]);
+  }, [indexed.rowModel, history]);
 
   const handlePaste = useCallback(
     (event: ClipboardEvent) => {
       const onPasteFn = onPasteRef.current;
       const ownsExplicitWrites = model !== undefined;
-      if (!onPasteFn && !ownsExplicitWrites) return;
+      if (!onPasteFn && !ownsExplicitWrites && !history) return;
+      if (
+        history &&
+        (event.defaultPrevented ||
+          !(event.target instanceof Element) ||
+          event.target.closest('[role="grid"],[role="treegrid"]') !==
+            event.currentTarget)
+      )
+        return;
       const pasteSnapshot = editRowModelSnapshotRef.current;
       // A text-entry element inside the grid owns its own paste. This is a
       // blanket check, not a cell-editor check: the built-in filter menu's
@@ -4912,13 +5057,53 @@ export function PretableSurface<
       // would run the block off its end (cells silently clipped) or land them
       // in columns to the left of where the user aimed.
       const columns = visualOrderColumnsRef.current;
+      const lease = historyActions?.begin("paste");
+      if (history && !lease) return;
+      if (lease) {
+        pasteLeaseRef.current = lease;
+        // Anchor resolution and paste geometry both index visual columns.
+        if (!lease.reserve(128 + columns.length * 64)) return;
+      }
       const anchored = resolvePasteAnchor(
         currentGridSnapshot.selection.ranges,
         currentGridSnapshot.focus,
         pasteSnapshot,
         columns,
       );
-      if (!anchored) return; // nothing selected or focused: not ours to handle
+      if (!anchored) {
+        lease?.cancel();
+        return;
+      }
+      if (lease && historyActions) {
+        event.preventDefault();
+        void pasteWithHistory<
+          TRow,
+          PretableRowId,
+          readonly PretableColumn<TRow>[]
+        >(
+          lease,
+          { matrix, ...anchored, rowModelSnapshot: pasteSnapshot, columns },
+          beforeRowChangeRef.current as unknown as Parameters<
+            typeof pasteWithHistory<
+              TRow,
+              PretableRowId,
+              readonly PretableColumn<TRow>[]
+            >
+          >[2],
+          onPasteFn as
+            | ((
+                payload: PastePayload<TRow, PretableRowId>,
+              ) => void | Promise<void>)
+            | undefined,
+          historyActions,
+        )
+          .catch(() => lease.cancel("refused"))
+          .finally(() => {
+            if (pasteLeaseRef.current === lease)
+              pasteLeaseRef.current = undefined;
+          });
+        return;
+      }
 
       const targets = mapPasteToTargets<
         TRow,
@@ -5150,7 +5335,14 @@ export function PretableSurface<
         );
       });
     },
-    [indexed.rowModel, indexedGrid, model, scheduleAnnouncement],
+    [
+      indexed.rowModel,
+      indexedGrid,
+      model,
+      scheduleAnnouncement,
+      history,
+      historyActions,
+    ],
   );
 
   useEffect(() => {
@@ -5404,6 +5596,7 @@ export function PretableSurface<
         };
       cancelControllerEdit();
       closePopover();
+      historyActions?.cancelPaste();
       pasteTokenRef.current += 1;
     },
   });
@@ -6176,6 +6369,17 @@ export function PretableSurface<
   // on `click` because a pointerdown does not always produce one.
   const pointerFocusRef = useRef(false);
 
+  const liveRegion = (
+    <div
+      aria-atomic="true"
+      aria-live="polite"
+      className="pt-sr-only"
+      data-pretable-live-region=""
+      role="status"
+    >
+      {history ? <span key={historySequence}>{liveMessage}</span> : liveMessage}
+    </div>
+  );
   const scrollViewport = (
     <div
       aria-colcount={drawnColumns.length}
@@ -6337,6 +6541,18 @@ export function PretableSurface<
           return;
         }
 
+        if (historyActions) {
+          const direction = historyShortcut(event);
+          if (direction === "cancel") {
+            if (historyActions.cancelPaste()) {
+              event.preventDefault();
+              return;
+            }
+          } else if (direction) {
+            if (historyActions.replay(direction)) event.preventDefault();
+            return;
+          }
+        }
         // Cmd/Ctrl+C copy. Skip if focus is in an editable input/textarea.
         if (
           (event.key === "c" || event.key === "C") &&
@@ -6642,15 +6858,7 @@ export function PretableSurface<
         ),
       }}
     >
-      <div
-        aria-atomic="true"
-        aria-live="polite"
-        className="pt-sr-only"
-        data-pretable-live-region=""
-        role="status"
-      >
-        {liveMessage}
-      </div>
+      {history && pivotView.visible ? null : liveRegion}
       <div
         aria-rowindex={1}
         data-pretable-header-row=""
@@ -7955,7 +8163,7 @@ export function PretableSurface<
                           <div
                             id={`pretable-edit-error-${id}-${column.id}`}
                             data-pretable-edit-error
-                            role="alert"
+                            role={history ? undefined : "alert"}
                             title={cellEdit.error}
                           >
                             {cellEdit.error}
@@ -7964,6 +8172,7 @@ export function PretableSurface<
                       </>
                     ) : cellEdit ? (
                       <CellEditor
+                        announceError={!history}
                         key={editSession.activeToken ?? "edit"}
                         input={
                           {
@@ -8277,6 +8486,14 @@ export function PretableSurface<
   // a portal — so the filter dialog and the column menus, which
   // `OverlayPortal` mounts into document.body, read the same resolved map as
   // the inline chrome.
+  const controls =
+    !pivotView.visible && historyActions && historySnapshot ? (
+      <HistoryControls
+        snapshot={historySnapshot}
+        actions={historyActions}
+        messages={effectiveMessages}
+      />
+    ) : null;
   if (
     !toolPanelEnabled ||
     (toolPanelSections.length === 0 &&
@@ -8284,7 +8501,8 @@ export function PretableSurface<
   ) {
     return (
       <PretableComponentsProvider value={resolvedComponents}>
-        {pivotView.area(verticalStack)}
+        {controls}
+        {pivotView.area(verticalStack, history ? liveRegion : null)}
       </PretableComponentsProvider>
     );
   }
@@ -8299,6 +8517,7 @@ export function PretableSurface<
   // and the right-pinned insets, exactly as it does for a container resize.
   return (
     <PretableComponentsProvider value={resolvedComponents}>
+      {controls}
       <div
         data-pretable-tool-layout=""
         ref={observeToolLayout}
@@ -8308,7 +8527,7 @@ export function PretableSurface<
           data-pretable-tool-grid-area=""
           style={getToolPanelGridAreaStyle()}
         >
-          {pivotView.area(verticalStack)}
+          {pivotView.area(verticalStack, history ? liveRegion : null)}
         </div>
         {toolPanelSections.length > 0 && (
           <ToolPanel
@@ -8717,21 +8936,19 @@ function resolvePasteAnchor<
   // selection spanning one covers fewer writable rows than its span suggests,
   // and `mapPasteToTargets` decides tiling against that count. A selection that
   // covers only group rows has nothing to paste into.
-  let selectionRows = 0;
-  const selectedRows = rowModelSnapshot.range(chosen.rowLo, chosen.rowHi + 1);
-  for (const row of selectedRows) {
-    if (row.kind === "data") selectionRows += 1;
-  }
-  if (selectionRows === 0) return null;
+  // Both range endpoints are data rows. Data-only ranks exclude intervening
+  // group headers without materializing a possibly million-row selection.
   const anchorRow = rowModelSnapshot.rowAt(chosen.rowLo);
-  if (anchorRow === undefined) return null;
+  const lastRow = rowModelSnapshot.rowAt(chosen.rowHi);
+  if (anchorRow?.kind !== "data" || lastRow?.kind !== "data") return null;
+  const selectionRows =
+    rowModelSnapshot.dataIndexOf({ kind: "data", rowId: lastRow.rowId }) -
+    rowModelSnapshot.dataIndexOf({ kind: "data", rowId: anchorRow.rowId }) +
+    1;
 
   return {
     anchor: {
-      ref:
-        anchorRow.kind === "data"
-          ? { kind: "data", rowId: anchorRow.rowId }
-          : { kind: "group", groupId: anchorRow.groupId },
+      ref: { kind: "data", rowId: anchorRow.rowId },
       columnId: dataColumns[chosen.colLo]!.id,
     },
     selectionSize: {

@@ -22,6 +22,41 @@
 import type { PretableSurfaceMessages } from "./pretable-surface";
 
 export const defaultMessages: Required<PretableSurfaceMessages> = {
+  historyAction: ({ direction, next }) => {
+    const verb = direction === "undo" ? "Undo" : "Redo";
+    if (!next) return verb;
+    return next.gesture === "edit"
+      ? `${verb} edit`
+      : `${verb} paste (${next.accepted} cell${next.accepted === 1 ? "" : "s"})`;
+  },
+  historyClearLabel: () => "Clear history",
+  historyAnnouncement: (result) => {
+    const { direction, gesture, accepted, rejected, clipped } = result;
+    const action = direction === gesture ? gesture : `${direction} ${gesture}`;
+    const skipped =
+      (rejected ? `, ${rejected} rejected` : "") +
+      (clipped ? `, ${clipped} clipped` : "");
+    if (result.status === "refused") {
+      const prefix = `Cannot ${action}.`;
+      const diagnostics =
+        direction === "paste" && skipped ? ` No cells saved${skipped}` : "";
+      if (result.reason === "conflict")
+        return `${prefix} One of the edited values changed.${diagnostics}`;
+      if (result.reason === "limit")
+        return `${prefix} The change exceeds the history limit.${diagnostics}`;
+      if (result.reason === "stale")
+        return `${prefix} The data changed. Try again.${diagnostics}`;
+      if (result.reason === "cancelled")
+        return `Change cancelled${diagnostics}`;
+      return prefix + diagnostics;
+    }
+    if (result.status === "noop")
+      return gesture === "paste" ? `No cells pasted${skipped}` : "No changes";
+    const count = `${accepted} cell${accepted === 1 ? "" : "s"}`;
+    if (direction === "paste") return `${count} pasted${skipped}`;
+    if (direction === "edit") return "Edit saved";
+    return `${direction === "undo" ? "Undid" : "Redid"} ${gesture}${gesture === "paste" ? ` of ${count}` : ""}`;
+  },
   summaryCaption: ({ scope, loaded }) =>
     scope === "filtered"
       ? loaded
