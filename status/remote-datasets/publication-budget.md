@@ -1,8 +1,80 @@
 # Task 9b — integrated publication processing budget
 
-**The timing gate is pending.** The recorded timing runs predate the incremental
-expansion change below. They include a failed preparation maximum and a failed
-synchronous command p95. The new work counts establish no elapsed-time result.
+**The quiet-host timing gate remains open.** Both fixtures passed the first
+three-run series at `467903f7`. Both failed confirmation as the host saturated.
+Keep Task 10 on hold until the unchanged gate passes on a quiet host.
+
+## Remote publication and demand work · December 19
+
+The early-morning quiet-host run on `9d4c3297` failed twice for 100-row
+blocks. Commit p95 and maximum preparation were 7.976 and 12.805 ms on
+the first series, then 8.253 and 7.620 ms on confirmation. These are
+independent failures. The 1,000-row fixture passed both times.
+
+A subscriber trace showed two publications per admitted range in the same
+turn. Session admission publishes the new rows and request cleanup publishes
+the remaining demand. Both used to rebuild the slots and ranks of every
+resident row. At `be42ca7f`, each model keeps one resident projection. Reuse
+requires the same generation, session, group map, sparse index and ordered
+range identities. A new range list with identical members replaces the old
+list. Status, summary provenance, errors and pending reads are resolved for
+each publication. The cache shares the current snapshot's resident structures,
+keeps no prior snapshot and clears on loss of the view. A geometry change
+still builds the candidate under the existing current and candidate allowances.
+
+A separate instrumented copy of the full-residency probe counted calls to
+`SparseIndex.rank` during bootstrap and demand. The observer count below
+includes loading, admission and cleanup. Neither block size lost a publication.
+
+| Block size | Publications before and after | Rank calls before | Rank calls after |
+| ---------: | ----------------------------: | ----------------: | ---------------: |
+|      1,000 |                            13 |            30,000 |           15,000 |
+|        100 |                           103 |           255,000 |          127,500 |
+
+Review also uncovered a scope change after a refused same-scope query.
+At `c06cca0d`, the last authorized result can remain stale on refusal.
+When the prior query identity is missing, the next valid query purges the
+old view before notifying subscribers. Tests hold the new source or
+authorization open and inspect every intermediate publication.
+
+In the next three-run series the 100-row maximum preparation of 8.677 ms
+occurred on the first commit turn. The synchronous viewport demand alone
+accounted for 8.183 ms after subtracting provider work. At `467903f7` the
+model reuses the validator's frozen read request for addressing, dispatch
+and acceptance. Reading the cache epoch no longer computes all usage totals.
+Instrumentation around the initial 50-block demand recorded 104 cache
+snapshots before and four afterward. Cache counting visited 20,214 records
+before and 7,064 afterward. Admission and ingress checks remain in force.
+
+### Timing and validation
+
+[Series results](publication-reuse-series.json) cover all 22 daytime processes,
+including one-run diagnostics, failures, per-run latency, phase timing and
+raw-file checksums. The summary independently recomputes each limit from
+the samples. Each process held 5,000 payload entries and 5,001 topology nodes
+at both checkpoints, with the default 8 MiB metadata allowance. No probe,
+classifier or threshold changed.
+
+| Revision and series | Block size | Commit/command p95 ms | Max preparation ms | Fill latency range ms | Result |
+| ------------------- | ---------: | --------------------: | -----------------: | --------------------: | ------ |
+| c06cca0d · 10       |      1,000 |                 6.386 |              4.204 |           661.2–701.3 | Pass   |
+| c06cca0d · 10       |        100 |                 4.662 |              8.677 |         2629.7–2756.0 | Fail   |
+| 467903f7 · 14       |      1,000 |                 5.113 |              3.478 |           672.0–674.0 | Pass   |
+| 467903f7 · 14       |        100 |                 3.494 |              7.769 |         2666.5–2710.1 | Pass   |
+| 467903f7 · 17       |      1,000 |                19.014 |             14.806 |          722.6–1019.9 | Fail   |
+| 467903f7 · 17       |        100 |                29.898 |             76.926 |         4577.6–5914.7 | Fail   |
+
+Each row pools three independent processes. Fill includes scheduling and
+provider materialization with zero artificial delay. Series 14 had swap-in
+activity. In series 17, one-minute load climbed from 5.15 to 61.48 on ten
+logical CPUs and the host sample during the run recorded 0% idle CPU.
+These timings cannot establish quiet-host performance. Repeat the series
+on a settled machine and check both unrounded limits together.
+
+Validation passed 373 core tests, 163 layout tests, 201 renderer tests and
+five classifier tests, plus core type checking and lint, public type checks,
+core and React API report checks, and formatting of the changed files.
+This headless work does not establish browser cadence for the remote surface.
 
 ## Incremental expansion follow-up
 

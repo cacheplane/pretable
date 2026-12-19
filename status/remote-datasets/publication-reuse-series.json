@@ -1,0 +1,456 @@
+{
+  "node": "24.20.0",
+  "logicalCpus": 10,
+  "providerDelayMs": 0,
+  "initialAndFinal": {
+    "payloadEntries": 5000,
+    "topology": 5001
+  },
+  "series": [
+    {
+      "id": "01-baseline",
+      "revision": "9d4c3297",
+      "recordedAt": "2026-12-19T20:05:10.121Z",
+      "quietHostCertified": false,
+      "rawSha256": "05c49bd3a4b785215ae5f6cadbdb44f2c59bb4b52215638d0bd4ae5b4d58b6b2",
+      "fixtures": [
+        {
+          "blockSize": 1000,
+          "independentRuns": 1,
+          "observedGate": {
+            "row_model_commit_p95_ms": 4.7851660000001175,
+            "rebuild_slice_max_ms": 49.492709000000104,
+            "limit_ms": 8,
+            "pass": false
+          },
+          "p95": {
+            "admissionCommitMs": 3.5078750000000127,
+            "commitTurnMs": 4.7851660000001175,
+            "expansionNearCapacityMs": 2.96875,
+            "toggleMs": 3.668749999999818
+          },
+          "runs": [
+            {
+              "loadBefore": 7.6845703125,
+              "loadAfter": 10.06103515625,
+              "fillMs": 1397.879792,
+              "demandModelProcessingMs": 2.4000839999999926,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 437,
+              "maxPreparationMs": 49.492709000000104
+            }
+          ]
+        },
+        {
+          "blockSize": 100,
+          "independentRuns": 1,
+          "observedGate": {
+            "row_model_commit_p95_ms": 3.8945420000000013,
+            "rebuild_slice_max_ms": 7.466169000000264,
+            "limit_ms": 8,
+            "pass": true
+          },
+          "p95": {
+            "admissionCommitMs": 1.6290000000001328,
+            "commitTurnMs": 3.852501000000075,
+            "expansionNearCapacityMs": 3.228667000000314,
+            "toggleMs": 3.8945420000000013
+          },
+          "runs": [
+            {
+              "loadBefore": 10.06103515625,
+              "loadAfter": 10.2158203125,
+              "fillMs": 2718.21375,
+              "demandModelProcessingMs": 5.410456999999994,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1459,
+              "maxPreparationMs": 7.466169000000264
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "05-reuse",
+      "revision": "be42ca7f",
+      "recordedAt": "2026-12-19T20:07:20.338Z",
+      "quietHostCertified": false,
+      "rawSha256": "e2135bc723a247b0ada404cfab5c1b113331ac37c37825c841eee741b4b6c0c7",
+      "fixtures": [
+        {
+          "blockSize": 1000,
+          "independentRuns": 1,
+          "observedGate": {
+            "row_model_commit_p95_ms": 5.606205999999986,
+            "rebuild_slice_max_ms": 3.849665000000016,
+            "limit_ms": 8,
+            "pass": true
+          },
+          "p95": {
+            "admissionCommitMs": 2.070208999999977,
+            "commitTurnMs": 5.606205999999986,
+            "expansionNearCapacityMs": 5.343833999999333,
+            "toggleMs": 3.3030420000004597
+          },
+          "runs": [
+            {
+              "loadBefore": 14.8310546875,
+              "loadAfter": 14.04345703125,
+              "fillMs": 694.107709,
+              "demandModelProcessingMs": 3.201625999999976,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 406,
+              "maxPreparationMs": 3.849665000000016
+            }
+          ]
+        },
+        {
+          "blockSize": 100,
+          "independentRuns": 1,
+          "observedGate": {
+            "row_model_commit_p95_ms": 3.5412080000005517,
+            "rebuild_slice_max_ms": 6.500088000000005,
+            "limit_ms": 8,
+            "pass": true
+          },
+          "p95": {
+            "admissionCommitMs": 1.6364999999998417,
+            "commitTurnMs": 2.2621649999997544,
+            "expansionNearCapacityMs": 3.5412080000005517,
+            "toggleMs": 3.4927920000000086
+          },
+          "runs": [
+            {
+              "loadBefore": 14.04345703125,
+              "loadAfter": 13.39892578125,
+              "fillMs": 2644.437,
+              "demandModelProcessingMs": 6.002624999999995,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1453,
+              "maxPreparationMs": 6.500088000000005
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "10-series",
+      "revision": "c06cca0d",
+      "recordedAt": "2026-12-19T20:10:18.070Z",
+      "quietHostCertified": false,
+      "rawSha256": "f5c1e819d660a7278d3a8474e0ada3601ffff6fb945606dda28ed9f1e3f7d53f",
+      "fixtures": [
+        {
+          "blockSize": 1000,
+          "independentRuns": 3,
+          "observedGate": {
+            "row_model_commit_p95_ms": 6.3856280000001675,
+            "rebuild_slice_max_ms": 4.20379400000013,
+            "limit_ms": 8,
+            "pass": true
+          },
+          "p95": {
+            "admissionCommitMs": 2.281167000000096,
+            "commitTurnMs": 6.3856280000001675,
+            "expansionNearCapacityMs": 5.311749999999847,
+            "toggleMs": 3.812542000000576
+          },
+          "runs": [
+            {
+              "loadBefore": 9.12353515625,
+              "loadAfter": 9.193359375,
+              "fillMs": 661.2095,
+              "demandModelProcessingMs": 2.4199580000000083,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 407,
+              "maxPreparationMs": 3.067376000000081
+            },
+            {
+              "loadBefore": 9.193359375,
+              "loadAfter": 9.09765625,
+              "fillMs": 701.317875,
+              "demandModelProcessingMs": 2.6518330000000105,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 408,
+              "maxPreparationMs": 4.20379400000013
+            },
+            {
+              "loadBefore": 9.09765625,
+              "loadAfter": 8.92919921875,
+              "fillMs": 683.8302080000001,
+              "demandModelProcessingMs": 3.0603760000000193,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 407,
+              "maxPreparationMs": 3.6195039999998926
+            }
+          ]
+        },
+        {
+          "blockSize": 100,
+          "independentRuns": 3,
+          "observedGate": {
+            "row_model_commit_p95_ms": 4.662084000000505,
+            "rebuild_slice_max_ms": 8.676916999999918,
+            "limit_ms": 8,
+            "pass": false
+          },
+          "p95": {
+            "admissionCommitMs": 2.412083000000166,
+            "commitTurnMs": 3.6704580000000533,
+            "expansionNearCapacityMs": 4.662084000000505,
+            "toggleMs": 4.445082999999613
+          },
+          "runs": [
+            {
+              "loadBefore": 8.92919921875,
+              "loadAfter": 8.48486328125,
+              "fillMs": 2755.9864580000003,
+              "demandModelProcessingMs": 5.384416999999999,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1463,
+              "maxPreparationMs": 6.22341600000027
+            },
+            {
+              "loadBefore": 8.48486328125,
+              "loadAfter": 8.44580078125,
+              "fillMs": 2739.1997079999996,
+              "demandModelProcessingMs": 8.183459,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1463,
+              "maxPreparationMs": 8.676916999999918
+            },
+            {
+              "loadBefore": 8.44580078125,
+              "loadAfter": 7.84814453125,
+              "fillMs": 2629.7383330000002,
+              "demandModelProcessingMs": 5.118126000000004,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1456,
+              "maxPreparationMs": 5.559498000000062
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "14-final-series",
+      "revision": "467903f7",
+      "recordedAt": "2026-12-19T20:14:27.895Z",
+      "quietHostCertified": false,
+      "rawSha256": "389c5600bbc86a8bb345b9199be924d3961dd271c09f4d3db76a49ba543ef2ec",
+      "fixtures": [
+        {
+          "blockSize": 1000,
+          "independentRuns": 3,
+          "observedGate": {
+            "row_model_commit_p95_ms": 5.113042999999948,
+            "rebuild_slice_max_ms": 3.478042999999957,
+            "limit_ms": 8,
+            "pass": true
+          },
+          "p95": {
+            "admissionCommitMs": 2.6207500000000437,
+            "commitTurnMs": 5.113042999999948,
+            "expansionNearCapacityMs": 3.71770799999922,
+            "toggleMs": 3.7844590000004246
+          },
+          "runs": [
+            {
+              "loadBefore": 6.00390625,
+              "loadAfter": 5.92333984375,
+              "fillMs": 673.994667,
+              "demandModelProcessingMs": 2.364834000000002,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 406,
+              "maxPreparationMs": 3.0749590000000353
+            },
+            {
+              "loadBefore": 5.92333984375,
+              "loadAfter": 6.00927734375,
+              "fillMs": 673.6295,
+              "demandModelProcessingMs": 3.0211250000000405,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 406,
+              "maxPreparationMs": 3.478042999999957
+            },
+            {
+              "loadBefore": 6.00927734375,
+              "loadAfter": 5.92822265625,
+              "fillMs": 672.0263339999999,
+              "demandModelProcessingMs": 1.8924169999999947,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 404,
+              "maxPreparationMs": 2.9155419999999594
+            }
+          ]
+        },
+        {
+          "blockSize": 100,
+          "independentRuns": 3,
+          "observedGate": {
+            "row_model_commit_p95_ms": 3.4935420000001614,
+            "rebuild_slice_max_ms": 7.768874000000096,
+            "limit_ms": 8,
+            "pass": true
+          },
+          "p95": {
+            "admissionCommitMs": 1.779459000000088,
+            "commitTurnMs": 3.0279150000000357,
+            "expansionNearCapacityMs": 3.4935420000001614,
+            "toggleMs": 3.3540830000001733
+          },
+          "runs": [
+            {
+              "loadBefore": 5.92822265625,
+              "loadAfter": 5.6376953125,
+              "fillMs": 2710.13475,
+              "demandModelProcessingMs": 4.5106250000000045,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1461,
+              "maxPreparationMs": 5.625666999999794
+            },
+            {
+              "loadBefore": 5.6376953125,
+              "loadAfter": 5.66650390625,
+              "fillMs": 2690.723,
+              "demandModelProcessingMs": 4.560083000000006,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1459,
+              "maxPreparationMs": 7.768874000000096
+            },
+            {
+              "loadBefore": 5.66650390625,
+              "loadAfter": 6.19140625,
+              "fillMs": 2666.468917,
+              "demandModelProcessingMs": 7.031333999999987,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1457,
+              "maxPreparationMs": 7.45570899999997
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "17-confirmation",
+      "revision": "467903f7",
+      "recordedAt": "2026-12-19T20:16:25.035Z",
+      "quietHostCertified": false,
+      "rawSha256": "490fe66c7b867dc2689615266b97b4d5e7256f3baa4aca486aafdb7368a0fc53",
+      "fixtures": [
+        {
+          "blockSize": 1000,
+          "independentRuns": 3,
+          "observedGate": {
+            "row_model_commit_p95_ms": 19.0142079999996,
+            "rebuild_slice_max_ms": 14.806418999999948,
+            "limit_ms": 8,
+            "pass": false
+          },
+          "p95": {
+            "admissionCommitMs": 6.033292000000017,
+            "commitTurnMs": 10.262418000000025,
+            "expansionNearCapacityMs": 8.727999999999156,
+            "toggleMs": 19.0142079999996
+          },
+          "runs": [
+            {
+              "loadBefore": 5.14990234375,
+              "loadAfter": 5.4580078125,
+              "fillMs": 722.6157499999999,
+              "demandModelProcessingMs": 2.447917000000075,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 415,
+              "maxPreparationMs": 14.806418999999948
+            },
+            {
+              "loadBefore": 5.4580078125,
+              "loadAfter": 6.47607421875,
+              "fillMs": 747.520959,
+              "demandModelProcessingMs": 2.176459000000051,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 415,
+              "maxPreparationMs": 3.8457919999999604
+            },
+            {
+              "loadBefore": 6.47607421875,
+              "loadAfter": 8.3818359375,
+              "fillMs": 1019.8847089999999,
+              "demandModelProcessingMs": 3.2564180000000533,
+              "acceptedExpansions": 1750,
+              "finalMetadataBytes": 8388556,
+              "preparationSamples": 435,
+              "maxPreparationMs": 4.901333000000022
+            }
+          ]
+        },
+        {
+          "blockSize": 100,
+          "independentRuns": 3,
+          "observedGate": {
+            "row_model_commit_p95_ms": 29.898415999999997,
+            "rebuild_slice_max_ms": 76.92620799999986,
+            "limit_ms": 8,
+            "pass": false
+          },
+          "p95": {
+            "admissionCommitMs": 5.583250000000135,
+            "commitTurnMs": 7.769126,
+            "expansionNearCapacityMs": 29.898415999999997,
+            "toggleMs": 20.925374999998894
+          },
+          "runs": [
+            {
+              "loadBefore": 8.3818359375,
+              "loadAfter": 55.818359375,
+              "fillMs": 4577.552625,
+              "demandModelProcessingMs": 10.595709000000113,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1538,
+              "maxPreparationMs": 76.92620799999986
+            },
+            {
+              "loadBefore": 55.818359375,
+              "loadAfter": 61.48388671875,
+              "fillMs": 5914.670208,
+              "demandModelProcessingMs": 6.445334000000003,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1606,
+              "maxPreparationMs": 68.84654100000012
+            },
+            {
+              "loadBefore": 61.48388671875,
+              "loadAfter": 56.43017578125,
+              "fillMs": 5620.115083,
+              "demandModelProcessingMs": 12.91066699999999,
+              "acceptedExpansions": 1687,
+              "finalMetadataBytes": 8388322,
+              "preparationSamples": 1597,
+              "maxPreparationMs": 35.99624999999992
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
