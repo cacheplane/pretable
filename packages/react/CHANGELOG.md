@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.22.0
+
+### Minor Changes
+
+- Add opt-in local pivots with row, column and grand totals and read-only drill-through. Authorize a complete local dataset with a scope store, then use `createPivot` on the model or pass `pivot` to `Pretable` or `PretableSurface`. React includes a settings panel, keyboard navigation and paged details. ([#640](https://github.com/cacheplane/pretable/pull/640))
+
+### Patch Changes
+
+- Updated dependencies [[`ef035dc`](https://github.com/cacheplane/pretable/commit/ef035dcb3f669e5fcfc01da3d05cb8b7c02c0e0d)]:
+  - @pretable/core@0.22.0
+  - @pretable/ui@0.22.0
+
 ## 0.21.0
 
 ### Minor Changes
