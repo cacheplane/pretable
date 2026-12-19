@@ -2962,6 +2962,11 @@
     min-width: 0;
     max-width: 100%;
   }
+  :where(.pt-pivot-drawer-error) {
+    padding: 8px 16px;
+    overflow: auto;
+    max-height: 30%;
+  }
   :where(.pt-pivot-actions) {
     box-sizing: border-box;
     min-height: 56px;

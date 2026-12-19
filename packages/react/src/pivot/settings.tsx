@@ -136,6 +136,11 @@ export function Settings({ pivot, fields, m, dismiss, drawer }: SettingsProps) {
             )}
         </fieldset>
       </div>
+      {drawer && pivot.failure && (
+        <div className="pt-pivot-drawer-error" role="alert">
+          {m.failure(pivot.failure)}
+        </div>
+      )}
       <div className="pt-pivot-actions">
         <button
           type="button"

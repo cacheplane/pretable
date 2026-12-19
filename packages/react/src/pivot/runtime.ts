@@ -109,7 +109,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       return;
     }
   }
-  function refresh() {
+  function refresh(sourceChanged = false) {
     if (reading || !notify) return;
     reading = true;
     try {
@@ -118,7 +118,14 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
         reset(current ? { authority: current } : {});
         return;
       }
-      if (!state.report || state.report.valid) return;
+      // A failed automatic rebuild has no live handle to invalidate. Retry
+      // only on a later model notification, never on candidate completion.
+      if (!state.report) {
+        if (sourceChanged && state.applied && !request)
+          build(state.applied, "refresh");
+        return;
+      }
+      if (state.report.valid) return;
       state = { ...state, report: undefined };
       if (!request && state.applied) build(state.applied, "refresh");
       else notify();
@@ -222,7 +229,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
         state = {};
         return () => {};
       }
-      const stop = source.subscribe(refresh);
+      const stop = source.subscribe(() => refresh(true));
       refresh();
       return () => {
         notify = undefined;

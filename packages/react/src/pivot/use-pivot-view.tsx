@@ -209,6 +209,7 @@ export function usePivotView({
         {visible && (
           <div style={{ height: viewportHeight }}>
             <Report
+              drawer={drawer}
               pivot={pivot}
               m={m}
               label={label}

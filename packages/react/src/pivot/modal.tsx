@@ -42,7 +42,7 @@ export function Modal({
         }
         if (event.key === "Tab") {
           const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-            "button:enabled,select:enabled",
+            'button:enabled,select:enabled,[tabindex="0"]',
           );
           const last = controls.length - 1;
           if (event.target === controls[event.shiftKey ? 0 : last]) {

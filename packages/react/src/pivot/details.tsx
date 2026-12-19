@@ -138,7 +138,12 @@ function Records({
   const { records, previous, next, start } = result;
   return (
     <>
-      <div className="pt-pivot-records">
+      <div
+        className="pt-pivot-records"
+        role="region"
+        aria-label={m.details}
+        tabIndex={0}
+      >
         <table aria-label={m.details}>
           <thead>
             <tr>

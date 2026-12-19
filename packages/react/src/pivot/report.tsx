@@ -20,6 +20,7 @@ import type { PretableLocale } from "../locale";
 
 interface Props {
   pivot: Pivot;
+  drawer: boolean;
   m: PretablePivotMessages;
   label: (id: string) => string;
   numeric: ReadonlySet<string>;
@@ -78,6 +79,7 @@ function locate(report: PretablePivotReport, target: Target) {
 
 export function Report({
   pivot,
+  drawer,
   m,
   label,
   numeric,
@@ -88,6 +90,7 @@ export function Report({
 }: Props) {
   const report = pivot.report?.valid ? pivot.report : undefined;
   const grid = useRef<HTMLDivElement>(null);
+  const empty = useRef<HTMLDivElement>(null);
   const [inspection, setInspection] = useState<Inspection>();
   const [cursor, setCursor] = useState<Position>({ r: 0, c: 0 });
   const [window, setWindow] = useState({ top: 0, height: 320 });
@@ -170,7 +173,7 @@ export function Report({
     if (!pos) {
       target.current = null;
       if (restore.current) {
-        grid.current?.focus({ preventScroll: true });
+        (empty.current ?? grid.current)?.focus({ preventScroll: true });
         say(m.vanished);
       }
       setCursor({ r: 0, c: 0 });
@@ -289,7 +292,9 @@ export function Report({
           </>
         )}
         {pivot.pending && <span>{m.preparing}</span>}
-        {pivot.failure && <span role="alert">{m.failure(pivot.failure)}</span>}
+        {!drawer && pivot.failure && (
+          <span role="alert">{m.failure(pivot.failure)}</span>
+        )}
         <span className="pt-sr-only">{announcement}</span>
       </div>
       <div
@@ -354,7 +359,7 @@ export function Report({
         )}
       </div>
       {!matrix && !pivot.pending && !pivot.failure && (
-        <div className="pt-pivot-empty" tabIndex={-1}>
+        <div ref={empty} className="pt-pivot-empty" tabIndex={-1}>
           {report ? m.empty : m.setup}
           {report && openFilters && (
             <button type="button" onClick={openFilters}>
