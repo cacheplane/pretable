@@ -1,5 +1,6 @@
 import type { PretableRowId } from "./column-types";
 import type { CooperativeTransitionRuntime } from "./cooperative-transition";
+import { sameAccessor } from "./direct-accessor";
 import type { RevisionRoot } from "./internal-types";
 import {
   inspect,
@@ -137,7 +138,7 @@ export function pivotAccessorsChanged(
   next: readonly { readonly accessor: unknown }[],
 ) {
   return next.some(
-    (column, index) => column.accessor !== previous[index].accessor,
+    (column, index) => !sameAccessor(column.accessor, previous[index].accessor),
   );
 }
 

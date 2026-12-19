@@ -603,6 +603,28 @@ test.runIf(!!global.gc)(
   },
 );
 
+test("a fresh helper reader under an active filter preserves the report until the accessor is overridden", async () => {
+  const model = modelFor();
+  const session = model.createPivot!(scopeStore());
+  const report = ready(await session.build(config).finished);
+  const page = ready(await report.details(null, null).finished);
+  const renamed = createColumnHelper<Order>().accessor("status", {
+    type: "text",
+    header: "Order state",
+  });
+  await model.setDerivations([columns[0], columns[1], columns[2], renamed])
+    .finished;
+  expect(report.valid).toBe(true);
+  expect(page.valid).toBe(true);
+  const overridden = { ...renamed, accessor: () => "Cancelled" };
+  await model.setDerivations([columns[0], columns[1], columns[2], overridden])
+    .finished;
+  expect(report.valid).toBe(false);
+  expect(page.records).toEqual([]);
+  expect(ready(await session.build(config).finished).rows).toEqual([]);
+  model.dispose();
+});
+
 test("accessor-only derivation changes invalidate pivots even when the table reuses its query plan", async () => {
   const model = createLocalRowModel({ rows: orders, columns });
   const session = model.createPivot!(scopeStore());

@@ -825,7 +825,7 @@ test("removing a detail field from the original rows schema denies access even w
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
 });
-test.each(["plain", "helper"])(
+test.each(["plain", "helper", "recreated helper"])(
   "label-only changes keep an open inspection and draft with %s columns",
   async (kind) => {
     const original =
@@ -841,10 +841,12 @@ test.each(["plain", "helper"])(
     click("Swap");
     fireEvent.click(await cell(/West.*Q1/));
     const detail = screen.getByRole("dialog");
-    const renamed = original.map((c) => ({
-      ...c,
-      header: c.id === "amount" ? "Price" : c.header,
-    }));
+    const renamed = original.map((column) => {
+      if (column.id !== "amount") return column;
+      return kind === "recreated helper"
+        ? c.accessor("amount", { type: "number", header: "Price" })
+        : { ...column, header: "Price" };
+    });
     view.rerender(
       <Pretable {...props} columns={renamed} pivot={{ scope, config }} />,
     );

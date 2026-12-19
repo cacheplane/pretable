@@ -12,6 +12,7 @@ import type {
   PretableRowId,
 } from "./column-types";
 import { lowerCalendarDateAggregate } from "./calendar-date-aggregates";
+import { sameAccessor } from "./direct-accessor";
 import { PretableRowModelError } from "./errors";
 import type { AggregateTreeLeaf } from "./persistent/aggregate-tree";
 import {
@@ -1133,7 +1134,10 @@ function derivationsEqualForPlan(
     if (column.id !== other.id || column.type !== other.type) return false;
     if (!semanticValueEqual(column.aggregate, other.aggregate)) return false;
     if (column.aggregate !== undefined) accessorIds.add(column.id);
-    if (accessorIds.has(column.id) && column.accessor !== other.accessor)
+    if (
+      accessorIds.has(column.id) &&
+      !sameAccessor(column.accessor, other.accessor)
+    )
       return false;
     if (comparatorIds.has(column.id) && column.compare !== other.compare)
       return false;
