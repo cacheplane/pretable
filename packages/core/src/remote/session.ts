@@ -825,10 +825,11 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     const query = snapshotWire(queryInput);
     if (!stillStarting()) return;
     lastQuery = query;
+    // A refused query can leave stale rows visible without a known scope.
     if (
-      oldQuery &&
-      (oldQuery.authScope !== query.authScope ||
-        oldQuery.source !== query.source)
+      !oldQuery ||
+      oldQuery.authScope !== query.authScope ||
+      oldQuery.source !== query.source
     )
       purge();
     const c: Context = {

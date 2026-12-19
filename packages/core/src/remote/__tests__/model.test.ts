@@ -302,6 +302,40 @@ it("purges source/auth data even when replacement query metadata cannot fit", as
   expect(f.opens).toHaveLength(1);
   f.model.dispose();
 });
+it.each(["source", "authScope"] as const)(
+  "purges stale rows when %s changes after same-scope query admission fails",
+  async (field) => {
+    const f = setup({ limits: { metadataBytes: 30_000 } });
+    await f.ready();
+    await f.model.setQuery({ ...query, search: "x".repeat(30_000) });
+    expect(f.opens).toHaveLength(1);
+    expect(f.model.getDiagnostics().capacity).toBeDefined();
+    expect(f.model.getDiagnostics().payloadEntries).toBe(2);
+    expect(f.model.getStatus().state).toBe("stale");
+    expect(f.model.readSlot(0)?.kind).toBe("loaded");
+
+    const observed: ReturnType<typeof f.model.getSnapshot>[] = [];
+    f.model.subscribe(() => observed.push(f.model.getSnapshot()));
+    const pending = f.model.setQuery({ ...query, [field]: "new" });
+    expect(f.opens).toHaveLength(2);
+    expect(f.model.getDiagnostics().payloadEntries).toBe(0);
+    expect(observed.length).toBeGreaterThan(0);
+    for (const snapshot of [...observed, f.model.getSnapshot()]) {
+      expect([...snapshot.loadedEntries()]).toEqual([]);
+      expect(snapshot.status.state).toBe("loading");
+      expect(snapshot.displayCount).toBe(0);
+      expect(snapshot.readSlot(0)).toBeUndefined();
+    }
+
+    await f.open(1, 1);
+    await f.read(1, [{ kind: "leaf", id: 42, row: { value: 42 } }]);
+    await pending;
+    expect(f.model.getStatus().state).toBe("ready");
+    expect(f.model.readSlot(0)).toMatchObject({ node: { id: 42 } });
+    expect(f.model.getDiagnostics().payloadEntries).toBe(1);
+    f.model.dispose();
+  },
+);
 it("rejects throwing or reentrant sizing without retaining evidence or reviving disposal", async () => {
   let dispose = () => {};
   const f = setup({
