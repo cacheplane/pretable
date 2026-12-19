@@ -5350,6 +5350,13 @@ export function PretableSurface<
     if (controlledToolSection === undefined) setUncontrolledToolSection(next);
     toolPanelConfig?.onActiveSectionChange?.(next);
   }
+  // Capture the DOM offsets before hiding the table. Its last native scroll
+  // event may still be queued, and a display:none scrollport reports zeros.
+  const tableScroll = useRef<{
+    model: typeof indexed.rowModel;
+    top: number;
+    left: number;
+  } | null>(null);
   const pivotView = usePivotView({
     options: pivot,
     source: indexed.rowModel,
@@ -5367,11 +5374,42 @@ export function PretableSurface<
     filters: rowModelSnapshot.query.filters,
     locale,
     beforeEnter: () => {
+      const el = viewportRef.current;
+      if (el)
+        tableScroll.current = {
+          model: indexed.rowModel,
+          top: el.scrollTop,
+          left: el.scrollLeft,
+        };
       cancelControllerEdit();
       closePopover();
       pasteTokenRef.current += 1;
     },
   });
+  useLayoutEffect(() => {
+    if (pivotView.visible) return;
+    const saved = tableScroll.current;
+    tableScroll.current = null;
+    const el = viewportRef.current;
+    if (!saved || saved.model !== indexed.rowModel || !el) return;
+    // Immediately after display:none, Chromium may still substitute the
+    // viewport's intrinsic box for its scroll content under content-visibility:
+    // auto. Resolve the real extent for this write, then restore host styling.
+    const visibility = el.style.contentVisibility;
+    if (visibility === "auto") el.style.contentVisibility = "visible";
+    el.scrollTop = saved.top;
+    el.scrollLeft = saved.left;
+    // The browser clamps to the latest source size and the restored pane.
+    // Keep the virtualizer in sync even when no new scroll event is fired.
+    const viewport = {
+      scrollTop: el.scrollTop,
+      scrollLeft: el.scrollLeft,
+      height: bodyViewportHeight,
+      width: el.clientWidth,
+    };
+    if (visibility === "auto") el.style.contentVisibility = visibility;
+    grid.setViewport(viewport);
+  }, [pivotView.visible, indexed.rowModel, grid, bodyViewportHeight]);
   const toolPanelSections = pivotView.sections;
   const resolvedSummaries = useSummary({
     model: indexed.rowModel,
@@ -5622,6 +5660,7 @@ export function PretableSurface<
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      if (tableScroll.current) return;
       setViewportWidth((prev) =>
         prev === el.clientWidth ? prev : el.clientWidth,
       );
@@ -6543,6 +6582,7 @@ export function PretableSurface<
         }
       }}
       onScroll={(event) => {
+        if (pivotView.visible) return;
         const el = event.currentTarget;
         setScrolled(el.scrollTop > 0);
         grid.setViewport({

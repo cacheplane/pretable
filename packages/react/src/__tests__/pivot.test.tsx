@@ -731,3 +731,25 @@ test("typed hints and truncated axes stay distinct without expanding long keys i
   fireEvent.click(await cell(/^#6 "AAA.*Q5, Count rows, 1,/));
   await within(screen.getByRole("dialog")).findByText("Q5");
 });
+test("restores both table offsets when a hidden viewport reports zero after reflow", async () => {
+  const resize = narrowPanel(900);
+  const many = Array.from({ length: 201 }, (_, id) => ({ ...rows[0]!, id }));
+  render(
+    <Pretable {...props} rows={many} pivot={{ scope: store(), config }} />,
+  );
+  const table = screen.getByRole("grid");
+  table.scrollTop = 800;
+  table.scrollLeft = 64;
+  fireEvent.scroll(table);
+  click("Pivot");
+  await cell(/West.*Q1/);
+  // Chromium may deliver an earlier scroll after the viewport has lost its box.
+  table.scrollTop = 0;
+  table.scrollLeft = 0;
+  fireEvent.scroll(table);
+  resize(780);
+  click("Table");
+  expect(screen.getByRole("grid")).toBe(table);
+  expect(table.scrollTop).toBe(800);
+  expect(table.scrollLeft).toBe(64);
+});
