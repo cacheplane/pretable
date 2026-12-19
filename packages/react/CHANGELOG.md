@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.23.0
+
+### Minor Changes
+
+- Add opt-in local undo and redo for edits and paste batches. Share a controller across grids using a local row model or an application-owned store. Both React grids include localized controls, keyboard shortcuts and conflict feedback. ([#636](https://github.com/cacheplane/pretable/pull/636))
+
+### Patch Changes
+
+- Updated dependencies [[`12e71d9`](https://github.com/cacheplane/pretable/commit/12e71d9336bc3e3a376c73d9c1773efb316f2fea)]:
+  - @pretable/core@0.23.0
+  - @pretable/ui@0.23.0
+
 ## 0.22.0
 
 ### Minor Changes
