@@ -33,6 +33,7 @@ function resolveDirection(el: Element): PaneResizeDirection {
 
 /** A pane-width drag in flight. `startRaw` is what Escape restores. */
 interface PaneResizeDrag {
+  handle: HTMLDivElement;
   pointerId: number;
   startX: number;
   /** The committed width at pointerdown — `null` = the stylesheet width. */
@@ -151,17 +152,37 @@ export function ToolPanel({
   const [dragActive, setDragActive] = useState(false);
   const currentWidth = paneWidthPx ?? measuredPaneWidth ?? paneBounds.min;
 
+  const retireDrag = useCallback(() => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    setDragActive(false);
+    try {
+      drag.handle.releasePointerCapture(drag.pointerId);
+    } catch {
+      // The browser may already have released capture on removal or cancel.
+    }
+  }, []);
+  const observeHandle = useCallback(
+    (handle: HTMLDivElement | null) => {
+      if (!handle) {
+        retireDrag();
+        wasResizingRef.current = false;
+      }
+    },
+    [retireDrag],
+  );
+
   const cancelDrag = useCallback(() => {
     const drag = dragRef.current;
     if (drag === null) return;
-    dragRef.current = null;
-    setDragActive(false);
+    retireDrag();
     // Abandoning the gesture is NOT the restore here, unlike the row drags:
     // this drag commits continuously (spec A2, live resize), so the restore
     // is an explicit write of the drag-start width — `null` included, which
     // returns a pane that started untouched to its stylesheet width.
     onPaneWidthChange(drag.startRaw);
-  }, [onPaneWidthChange]);
+  }, [onPaneWidthChange, retireDrag]);
 
   // Escape mid-drag on a document listener, the register's pattern
   // (`useToolRowDrag`): pointer capture routes the MOVES here, but keyboard
@@ -169,14 +190,6 @@ export function ToolPanel({
   // handle's own keydown below covers the focused-on-the-handle case and
   // stops propagation so the pane's Escape-to-rail-tab courtesy stays out
   // of a mere gesture cancel; this listener covers focus OUTSIDE the pane.
-  // The one gap is focus on a pane control mid-drag: the pane's React
-  // handler runs before this document listener (React attaches at the root
-  // container, an ancestor document reaches later) and its stopPropagation
-  // starves this catch-all — that Escape yanks focus to the rail tab and
-  // the drag survives until release. Tolerated rather than fixed: reaching
-  // it takes pressing a pointer on the seam and then focusing a pane
-  // control by other means mid-hold, and the row drags share the exact
-  // ordering (their register documents the same characteristic).
   useEffect(() => {
     if (!dragActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -196,6 +209,7 @@ export function ToolPanel({
         ? Math.round(paneRef.current.getBoundingClientRect().width)
         : 0);
     dragRef.current = {
+      handle: event.currentTarget,
       pointerId: event.pointerId,
       startX: event.clientX,
       startRaw: paneWidthPx,
@@ -236,16 +250,10 @@ export function ToolPanel({
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (drag === null || event.pointerId !== drag.pointerId) return;
-    dragRef.current = null;
-    setDragActive(false);
+    retireDrag();
     // Survives into the dblclick that two fast press-drag-releases fire —
     // the header resize strip's `wasResizing` guard, same reason.
     wasResizingRef.current = drag.moved;
-    try {
-      event.currentTarget.releasePointerCapture(drag.pointerId);
-    } catch {
-      // jsdom — no-op.
-    }
   };
 
   return (
@@ -270,7 +278,10 @@ export function ToolPanel({
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.defaultPrevented) {
               event.stopPropagation();
-              focusTab(railRef.current, tabId(active.id));
+              if (dragRef.current) {
+                event.preventDefault();
+                cancelDrag();
+              } else focusTab(railRef.current, tabId(active.id));
             }
           }}
         >
@@ -288,6 +299,7 @@ export function ToolPanel({
             aria-valuemax={paneBounds.max ?? currentWidth}
             aria-valuenow={currentWidth}
             tabIndex={0}
+            ref={observeHandle}
             data-pretable-pane-resize=""
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}

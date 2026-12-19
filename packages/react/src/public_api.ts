@@ -7,6 +7,11 @@
  * @packageDocumentation
  */
 
+export type {
+  PretablePivotMessages,
+  PretablePivotOptions,
+} from "./pivot/messages";
+
 // Components
 export { Pretable } from "./pretable";
 export { PretableSurface } from "./pretable-surface";
@@ -219,6 +224,20 @@ export type {
   ColumnType,
   FilterValue,
   PretableAggregateSpec,
+  PretablePivotAxis,
+  PretablePivotCell,
+  PretablePivotConfig,
+  PretablePivotDetailPage,
+  PretablePivotDetailResult,
+  PretablePivotFailure,
+  PretablePivotMeasure,
+  PretablePivotRecord,
+  PretablePivotReport,
+  PretablePivotRequest,
+  PretablePivotResult,
+  PretablePivotScope,
+  PretablePivotScopeSnapshot,
+  PretablePivotSession,
   PretableSummaryScope,
   PretableEngineSummary,
   PretableAggregateFormatInput,

@@ -182,7 +182,8 @@ html[data-drawer] .drawer-content {
 }
 
 /* Docs MDX prose styles. Tables especially need explicit borders/padding because
-   MDX emits raw <table>/<thead>/<th>/<td> with no classes. */
+   MDX emits raw <table>/<thead>/<th>/<td> with no classes. Pivot dialogs
+   in live examples supply their own heading, filter and table styles. */
 .docs-prose {
   max-width: 72ch;
 }
@@ -193,13 +194,13 @@ html[data-drawer] .drawer-content {
   letter-spacing: -0.02em;
   color: var(--pt-text-primary);
 }
-.docs-prose h3 {
+.docs-prose h3:not(:where(dialog[data-pretable-pivot] *)) {
   margin-top: 2rem;
   font-family: var(--font-display, ui-sans-serif);
   font-size: 18px;
   color: var(--pt-text-primary);
 }
-.docs-prose p {
+.docs-prose p:not(:where(dialog[data-pretable-pivot] *)) {
   margin-top: 1rem;
   font-size: 15px;
   line-height: 1.65;
@@ -255,7 +256,7 @@ html[data-drawer] .drawer-content {
   line-height: 1.65;
   color: var(--pt-text-secondary);
 }
-.docs-prose table {
+.docs-prose table:not(:where(dialog[data-pretable-pivot] *)) {
   margin-top: 1.5rem;
   display: block;
   max-width: 100%;
@@ -264,24 +265,24 @@ html[data-drawer] .drawer-content {
   font-size: 13px;
   border-collapse: collapse;
 }
-.docs-prose thead {
+.docs-prose thead:not(:where(dialog[data-pretable-pivot] *)) {
   background-color: var(--pt-bg-card);
   border-bottom: 1px solid var(--pt-rule);
 }
-.docs-prose th {
+.docs-prose th:not(:where(dialog[data-pretable-pivot] *)) {
   padding: 0.5rem 0.75rem;
   text-align: left;
   font-weight: 500;
   color: var(--pt-text-primary);
   white-space: nowrap;
 }
-.docs-prose td {
+.docs-prose td:not(:where(dialog[data-pretable-pivot] *)) {
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--pt-rule-soft);
   vertical-align: top;
   color: var(--pt-text-secondary);
 }
-.docs-prose tr:last-child td {
+.docs-prose tr:last-child td:not(:where(dialog[data-pretable-pivot] *)) {
   border-bottom: 0;
 }
 

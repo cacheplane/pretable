@@ -45,6 +45,7 @@ export type {
   PretableRowIntegrityDiagnosticSink,
 } from "./row-integrity";
 export * from "./types";
+export * from "./pivot-types";
 
 export type {
   PretableSummaryScope,

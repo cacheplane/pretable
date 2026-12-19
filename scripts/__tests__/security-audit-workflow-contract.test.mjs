@@ -47,10 +47,12 @@ const expectedWorkspace = `packages:
 # GHSA-g3hv-75wg-m249: lint and API tooling still request minimatch 10.
 # Keep overrides parent-scoped until upstream adopts the patched major.
 overrides:
-  "@eslint/config-array>minimatch": 11.0.1
-  "@microsoft/api-extractor>minimatch": 11.0.1
-  "@typescript-eslint/typescript-estree>minimatch": 11.0.1
-  "eslint>minimatch": 11.0.1
+  "@eslint/config-array>minimatch": 11.0.10
+  "@microsoft/api-extractor>minimatch": 11.0.10
+  "@typescript-eslint/typescript-estree>minimatch": 11.0.10
+  "eslint>minimatch": 11.0.10
+  "@microsoft/api-extractor>semver": 7.8.6
+  "@rushstack/node-core-library>semver": 7.8.6
 `;
 const expectedFrozenInstall =
   "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile";

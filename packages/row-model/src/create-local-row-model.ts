@@ -1,3 +1,4 @@
+import { sameAccessor } from "./direct-accessor";
 import type { PretableHistoryBatch } from "./history/types";
 import {
   bindModelHistory,
@@ -8,6 +9,7 @@ import { createSummaryBuild, retainSummaryScopes } from "./summary-index";
 import type { PretableSummaryScope } from "./summary-types";
 import {
   compileQuery,
+  hasLocalAuthority,
   fillSortKeysFromPrevious,
   isFilterOnlyChange,
   isSortOnlyChange,
@@ -24,6 +26,8 @@ import {
   type CooperativeTransitionCandidate,
   type CooperativeTransitionScheduler,
 } from "./cooperative-transition";
+import { createPivotSession, pivotAccessorsChanged } from "./pivot";
+import type { PretablePivotScope } from "./pivot-types";
 import { createDistinctValueManager } from "./distinct-values";
 import type { LocalRowModelInstrumentation } from "./diagnostics";
 import {
@@ -782,6 +786,12 @@ export function createLocalRowModel<
     maxUnitsPerSlice: options.transitionMaxUnitsPerSlice,
     instrumentation,
   });
+  const canPivot = () =>
+    !disposed &&
+    filterAuthority === "engine" &&
+    sortAuthority === "engine" &&
+    hasLocalAuthority(root.queryPlan);
+  let pivot: ReturnType<typeof createPivotSession> | undefined;
   const distinctValues = createDistinctValueManager({
     getRoot: () => root,
     getDerivations: () => derivations as readonly unknown[],
@@ -826,9 +836,11 @@ export function createLocalRowModel<
       ? READY
       : rebuildingStatus(activeTransition),
   ): void => {
+    const changed = next.revision !== root.revision;
     root = next;
     snapshot = createSnapshot(root, instrumentation);
     state = Object.freeze({ snapshot, status });
+    if (changed) pivot?.invalidate();
   };
   const notify = (): void => {
     for (const listener of Array.from(listeners)) {
@@ -853,7 +865,7 @@ export function createLocalRowModel<
         return (
           column.id !== other.id ||
           column.type !== other.type ||
-          column.accessor !== other.accessor
+          !sameAccessor(column.accessor, other.accessor)
         );
       })
     );
@@ -1761,7 +1773,13 @@ export function createLocalRowModel<
           });
           if (nextPlan === queryPlan) {
             const barrier = changesHistorySchema(capturedPlan.derivations);
+            const previous = derivations;
             derivations = capturedPlan.derivations;
+            // The query plan ignores accessors unused by table operations.
+            // A pivot may read any of them, including detail-only fields.
+            const pivotChanged =
+              pivot?.attached && pivotAccessorsChanged(previous, derivations);
+            if (pivotChanged) pivot?.invalidate();
             distinctValues.publishTransitionRoot(root);
             if (barrier) history?.controller.barrier();
             const superseded =
@@ -1774,7 +1792,7 @@ export function createLocalRowModel<
                 finished: Promise.resolve(root.revision),
                 cancel: () => cancelTransitionHandle(id, "set-derivations"),
               }),
-              notify: superseded,
+              notify: superseded || !!pivotChanged,
             };
           }
           const active = startTransition(id, "set-derivations", nextPlan);
@@ -1901,6 +1919,24 @@ export function createLocalRowModel<
       assertCommandAllowed("changes-since");
       return changeJournal.changesSince(revision, root.revision);
     },
+    canPivot,
+    createPivot(scope: PretablePivotScope) {
+      const previous = pivot;
+      pivot = undefined;
+      previous?.dispose();
+      const candidate = createPivotSession(
+        {
+          runtime: transitionRuntime,
+          root: () => root,
+          columns: () => derivations,
+          local: canPivot,
+        },
+        scope,
+      );
+      if (disposed || pivot) candidate.dispose();
+      else pivot = candidate;
+      return candidate.session;
+    },
     distinctValues(
       columnId: string,
       distinctOptions?: Parameters<typeof distinctValues.query>[1],
@@ -1923,6 +1959,8 @@ export function createLocalRowModel<
         );
         changeJournal.clear();
         disposed = true;
+        pivot?.dispose();
+        pivot = undefined;
         state = Object.freeze({ snapshot, status: DISPOSED });
         history?.controller.dispose();
         if (instrumentation !== undefined)
@@ -1957,12 +1995,14 @@ export function createLocalRowModel<
   modelFilterAuthoritySetters.set(model, (authority) => {
     if (disposed || authority === filterAuthority) return;
     filterAuthority = authority;
+    pivot?.invalidate();
     const transition = model.setQuery(query);
     void transition.finished.catch(() => undefined);
   });
   modelSortAuthoritySetters.set(model, (authority) => {
     if (disposed || authority === sortAuthority) return;
     sortAuthority = authority;
+    pivot?.invalidate();
     const transition = model.setQuery(query);
     void transition.finished.catch(() => undefined);
   });

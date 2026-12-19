@@ -241,7 +241,7 @@ function captureQueryOptions(
   });
 }
 
-function describeValue(value: unknown): ValueDescription {
+export function describeValue(value: unknown): ValueDescription {
   if (value === null) {
     return { id: "null", blank: true, blankRank: 0 };
   }

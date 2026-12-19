@@ -44,6 +44,7 @@ import kitSelect from "../../../content/examples/kit-select/example";
 import kitTextInput from "../../../content/examples/kit-text-input/example";
 import kitTextarea from "../../../content/examples/kit-textarea/example";
 import liveEventsGrid from "../../../content/examples/live-events-grid/example";
+import localPivot from "../../../content/examples/local-pivot/example";
 import multiColumnSort from "../../../content/examples/multi-column-sort/example";
 import numberFormatting from "../../../content/examples/number-formatting/example";
 import overviewGrid from "../../../content/examples/overview-grid/example";
@@ -234,6 +235,10 @@ export const exampleRegistry = {
   },
   "live-events-grid": {
     meta: liveEventsGrid,
+    hasDemo: true,
+  },
+  "local-pivot": {
+    meta: localPivot,
     hasDemo: true,
   },
   "multi-column-sort": {

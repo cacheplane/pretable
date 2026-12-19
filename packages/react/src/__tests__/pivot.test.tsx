@@ -1,0 +1,958 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+  waitFor,
+} from "@testing-library/react";
+import {
+  createLocalRowModel,
+  createModelHistory,
+  createColumnHelper,
+  type PretablePivotScopeSnapshot,
+} from "@pretable/core";
+import { afterEach, expect, test, vi } from "vitest";
+import { Pretable, PretableSurface } from "../public_api";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+type Order = {
+  id: number;
+  region: string;
+  quarter: string;
+  amount: number | null;
+  status: string;
+};
+const c = createColumnHelper<Order>();
+const columns = [
+  c.accessor("region", { type: "text", header: "Region" }),
+  c.accessor("quarter", { type: "text", header: "Quarter" }),
+  c.accessor("amount", { type: "number", header: "Amount" }),
+  c.accessor("status", { type: "text", header: "Status" }),
+] as const;
+const rows: Order[] = [
+  { id: 1, region: "West", quarter: "Q1", amount: 0, status: "Sent" },
+  { id: 2, region: "West", quarter: "Q2", amount: null, status: "Sent" },
+  { id: 3, region: "East", quarter: "Q2", amount: 12, status: "Sent" },
+];
+const config = {
+  rows: "region",
+  columns: "quarter",
+  measure: { kind: "avg", field: "amount" },
+} as const;
+function store() {
+  let snapshot: PretablePivotScopeSnapshot = {
+    sourceId: "orders",
+    generation: 1,
+    coverage: "complete",
+    canInspect: true,
+    pivotFields: ["region", "quarter", "amount"],
+    detailFields: ["amount"],
+  };
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    listeners,
+    publish(change: Partial<PretablePivotScopeSnapshot>) {
+      act(() => {
+        snapshot = {
+          ...snapshot,
+          generation: snapshot.generation + 1,
+          ...change,
+        };
+        for (const fn of listeners) fn();
+      });
+    },
+  };
+}
+const props = { ariaLabel: "Orders", rows, columns };
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+const tab = () => screen.getByRole("tab", { name: /Pivot settings/ });
+const change = (name: string, value: string) =>
+  fireEvent.change(screen.getByRole("combobox", { name }), {
+    target: { value },
+  });
+const cell = (name: RegExp) => screen.findByRole("gridcell", { name });
+test("switches a rows grid, preserves drafts across sections and restores the original table", async () => {
+  const scope = store();
+  render(<Pretable {...props} pivot={{ scope }} />);
+  const original = screen.getByRole("grid");
+  original.scrollTop = 20;
+  click("Pivot");
+  expect(screen.queryByRole("combobox", { name: "Field" })).toBeNull();
+  change("Rows", "region");
+  change("Columns", "region");
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  change("Columns", "quarter");
+  change("Measure", "avg");
+  change("Field", "amount");
+  click("Apply");
+  expect(await cell(/West.*Q1.*Average.*0/)).toHaveTextContent("0");
+  click("Swap");
+  expect(tab()).toHaveAccessibleName(/unapplied/i);
+  fireEvent.click(screen.getByRole("tab", { name: "Columns" }));
+  fireEvent.click(tab());
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("quarter");
+  const empty = await cell(/East.*Q1.*No matching records/);
+  fireEvent.click(empty);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const missing = await cell(/West.*Q2.*No numeric values/);
+  fireEvent.keyDown(missing, { key: "Enter" });
+  const dialog = screen.getByRole("dialog", { name: /West.*Q2/ });
+  expect(await within(dialog).findByText(/Missing value/)).toBeInTheDocument();
+  expect(within(dialog).queryByText("Status")).toBeNull();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(missing).toHaveFocus();
+  expect(tab()).toHaveAccessibleName(/unapplied/i);
+  click("Cancel");
+  expect(screen.queryByRole("tabpanel")).toBeNull();
+  fireEvent.click(tab());
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("region");
+  click("Table");
+  expect(screen.getByRole("grid")).toBe(original);
+  expect(original.scrollTop).toBe(20);
+});
+test("includes collapsed groups, stale details reopen only while populated and focus follows keys", async () => {
+  const scope = store();
+  const model = createLocalRowModel({
+    rows,
+    columns,
+    query: {
+      filters: [{ columnId: "status", operator: "equals", value: "Sent" }],
+      sort: [],
+      rowGroups: [{ columnId: "region" }],
+    },
+  });
+  model.collapseAll();
+  const create = vi.spyOn(model, "createPivot");
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope, config }}
+    />,
+  );
+  click("Pivot");
+  const first = await cell(/West.*Q1/);
+  fireEvent.keyDown(first, { key: "End" });
+  expect(await cell(/West.*All quarters/)).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: "End", ctrlKey: true });
+  const grand = await cell(/All regions.*All quarters/);
+  expect(grand).toHaveFocus();
+  expect(grand).toHaveTextContent("6");
+  fireEvent.click(await cell(/West.*Q2/));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Sent");
+  act(() => {
+    model.setRows([...rows].reverse());
+  });
+  expect(screen.getByRole("dialog")).toHaveTextContent(/changed/i);
+  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  await screen.findByText("Missing value");
+  act(() => {
+    model.setRows([rows[2]!, rows[0]!]);
+  });
+  await cell(/West.*Q2.*No matching records/);
+  expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  click("Close");
+  expect(await cell(/West.*Q2/)).toHaveFocus();
+  expect(create).toHaveBeenCalledTimes(1);
+});
+test("revocation clears an open dialog, rejects out-of-order scope generations and drops settings", async () => {
+  const scope = store();
+  const view = render(<Pretable {...props} pivot={{ scope }} />);
+  click("Pivot");
+  change("Rows", "region");
+  change("Columns", "quarter");
+  click("Apply");
+  click("Swap");
+  fireEvent.click(await cell(/West.*Q1/));
+  scope.publish({ canInspect: false, generation: 6 });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  scope.publish({ canInspect: true, generation: 4 });
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ generation: 7 });
+  click("Pivot");
+  expect(screen.queryByRole("gridcell", { name: /West.*Q1/ })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("");
+  view.unmount();
+  expect(scope.listeners.size).toBe(0);
+});
+test("only offers Pivot on explicitly authorized complete local sources", () => {
+  const scope = store();
+  const pivot = { scope };
+  const view = render(<Pretable {...props} />);
+  const absent = () =>
+    expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  absent();
+  view.rerender(
+    <Pretable {...props} pivot={pivot} processing={{ filter: "external" }} />,
+  );
+  absent();
+  view.rerender(
+    <Pretable
+      {...props}
+      pivot={pivot}
+      resultMeta={{ datasetKey: "test", window: { start: 2, hasMore: true } }}
+    />,
+  );
+  absent();
+  scope.publish({ coverage: "partial" });
+  view.rerender(<Pretable {...props} pivot={pivot} />);
+  absent();
+  scope.publish({ coverage: "complete" });
+  view.rerender(
+    <Pretable {...props} pivot={pivot} toolPanel={{ sections: ["filters"] }} />,
+  );
+  absent();
+  view.rerender(
+    <Pretable
+      {...props}
+      toolPanel={{
+        sections: [
+          {
+            id: "pivot",
+            label: "Old",
+            icon: () => null,
+            render: () => "Custom",
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Old" }));
+  expect(screen.getByText("Custom")).toBeInTheDocument();
+});
+test("pages through authorized records with external config, disabled rail and localized labels", async () => {
+  const many = Array.from({ length: 101 }, (_, id) => ({
+    ...rows[0]!,
+    id,
+    amount: id,
+  }));
+  render(
+    <Pretable
+      {...props}
+      rows={many}
+      toolPanel={false}
+      pivot={{ scope: store(), config, messages: { pivot: "Informe" } }}
+    />,
+  );
+  click("Informe");
+  fireEvent.click(await cell(/West.*Q1/));
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByText("99");
+  expect(dialog.queryByText("100")).toBeNull();
+  click("Next");
+  await dialog.findByText("100");
+  expect(dialog.queryByText("99")).toBeNull();
+  click("Previous");
+  await dialog.findByText("99");
+});
+test("controlled section and width stay host-owned and semantic config rerenders preserve drafts", async () => {
+  const scope = store(),
+    onActiveSectionChange = vi.fn();
+  const host = (activeSection: string | null) => (
+    <Pretable
+      {...props}
+      pivot={{ scope, config: { ...config } }}
+      toolPanel={{
+        activeSection,
+        paneWidthPx: 240,
+        onActiveSectionChange,
+        sections: ["filters", "pivot"],
+      }}
+    />
+  );
+  const view = render(host(null));
+  click("Pivot");
+  expect(onActiveSectionChange).toHaveBeenCalledWith("pivot");
+  expect(screen.queryByRole("tabpanel")).toBeNull();
+  view.rerender(host("pivot"));
+  await cell(/West.*Q1/);
+  expect(screen.getByRole("tabpanel")).toHaveStyle({ inlineSize: "240px" });
+  click("Swap");
+  view.rerender(host("pivot"));
+  expect(tab()).toHaveAccessibleName(/unapplied/i);
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Rows" }), {
+    key: "Escape",
+  });
+  expect(tab()).toHaveFocus();
+});
+test("drawer escape retains the draft and apply closes the drawer", async () => {
+  narrowPanel();
+  render(<Pretable {...props} pivot={{ scope: store() }} />);
+  click("Pivot");
+  change("Rows", "region");
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(tab()).toHaveFocus();
+  fireEvent.click(tab());
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("region");
+  change("Columns", "quarter");
+  click("Apply");
+  await cell(/West.*Q1/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(tab()).toHaveFocus();
+});
+test("failed replacements keep the prior report and a cancellable editable draft", async () => {
+  const many = Array.from({ length: 101 }, (_, id) => ({
+    ...rows[0]!,
+    id,
+    region: "Region " + id,
+  }));
+  render(
+    <Pretable {...props} rows={many} pivot={{ scope: store(), config }} />,
+  );
+  click("Pivot");
+  await cell(/Region 0.*Q1/);
+  click("Swap");
+  click("Apply");
+  await screen.findByText(/Too many columns/);
+  expect(await cell(/Region 0.*Q1/)).toBeInTheDocument();
+  click("Apply");
+  click("Cancel");
+  await waitFor(() => expect(screen.queryByRole("tabpanel")).toBeNull());
+  expect(await cell(/Region 0.*Q1/)).toBeInTheDocument();
+});
+test("a pivot-only roster and enabling or disabling pivot keep one viewport", async () => {
+  const toolPanel = { sections: ["pivot"] } as const;
+  const view = render(<Pretable {...props} toolPanel={toolPanel} />);
+  const original = screen.getByRole("grid");
+  view.rerender(
+    <Pretable
+      {...props}
+      toolPanel={toolPanel}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  expect(screen.getByRole("grid")).toBe(original);
+  click("Pivot");
+  await cell(/West.*Q1/);
+  click("Table");
+  expect(screen.getByRole("grid")).toBe(original);
+});
+test("rebuilds a changed same-revision accessor and restores focus to the grid for a vanished axis", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  const changed = {
+    ...columns[2],
+    accessor: (row: Order) => (row.amount ?? 0) + 27,
+  };
+  await act(async () => {
+    await model.setDerivations([columns[0], columns[1], changed, columns[3]])
+      .finished;
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  expect(screen.getByRole("dialog")).toHaveAccessibleName(/West.*Q1.*27/);
+  act(() => {
+    model.setRows([rows[2]!]);
+  });
+  await cell(/East.*Q2/);
+  click("Close");
+  expect(screen.getByRole("grid")).toHaveFocus();
+  expect(screen.getByText(/no longer in the report/)).toBeInTheDocument();
+});
+test("handles empty populations and rejects an externally sorted explicit model", async () => {
+  const scope = store();
+  const external = { rows, columns, ɵsortAuthority: "external" } as const;
+  const manual = createLocalRowModel(external);
+  const view = render(
+    <PretableSurface
+      model={manual}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope, config }}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  view.rerender(<Pretable {...props} rows={[]} pivot={{ scope, config }} />);
+  click("Pivot");
+  expect(
+    await screen.findByText(/Change the source filters/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("gridcell")).toBeNull();
+  click("Source filters");
+  expect(screen.getByRole("tab", { name: "Filters" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+test("cancels an editor, keeps the source read-only while hidden and releases the session on replacement", async () => {
+  const save = vi.fn();
+  const scope = store();
+  const editable = [{ ...columns[0], editable: true }, ...columns.slice(1)];
+  const view = render(
+    <Pretable
+      {...props}
+      columns={editable}
+      onRowChange={save}
+      pivot={{ scope, config }}
+    />,
+  );
+  const original = screen.getAllByRole("gridcell")[0]!;
+  fireEvent.click(original);
+  fireEvent.keyDown(original, { key: "Enter" });
+  const editor = await screen.findByRole("textbox");
+  fireEvent.change(editor, { target: { value: "North" } });
+  click("Pivot");
+  await cell(/West.*Q1/);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.keyDown(original, { key: "Enter" });
+  fireEvent.paste(original, { clipboardData: { getData: () => "Edited" } });
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(await cell(/West.*Q1/));
+  view.rerender(<Pretable {...props} pivot={{ scope: store(), config }} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(scope.listeners.size).toBe(0);
+});
+test("typed keys sharing a label stay distinct through reordering", async () => {
+  type Mixed = { id: number; key: string | number; group: string };
+  const column = createColumnHelper<Mixed>();
+  const schema = [
+    column.accessor("key", { type: "text" }),
+    column.accessor("group", { type: "text" }),
+  ] as const;
+  const data: Mixed[] = [
+    { id: 1, key: 1, group: "a" },
+    { id: 2, key: "1", group: "a" },
+  ];
+  const model = createLocalRowModel({ rows: data, columns: schema });
+  const scope = store();
+  scope.publish({ pivotFields: ["key", "group"], detailFields: ["key"] });
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Mixed"
+      viewportHeight={320}
+      pivot={{
+        scope,
+        config: { rows: "key", columns: "group", measure: { kind: "count" } },
+      }}
+    />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/^1 \(number\), a/));
+  act(() => {
+    model.setRows([...data].reverse());
+  });
+  await screen.findByRole("button", { name: "Reopen" });
+  click("Close");
+  expect(await cell(/^1 \(number\), a/)).toHaveFocus();
+});
+test("Escape during a resize restores the original width even from a settings control", () => {
+  render(
+    <Pretable
+      {...props}
+      pivot={{ scope: store() }}
+      toolPanel={{ defaultPaneWidthPx: 240 }}
+    />,
+  );
+  click("Pivot");
+  const handle = screen.getByRole("separator", { name: "Resize tool panel" });
+  fireEvent.pointerDown(handle, { pointerId: 1, clientX: 300, button: 0 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 260 });
+  expect(handle).toHaveAttribute("aria-valuenow", "280");
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Rows" }), {
+    key: "Escape",
+  });
+  expect(handle).toHaveAttribute("aria-valuenow", "240");
+});
+test("details summarize the selected axes and result without pagination for one page", async () => {
+  render(<Pretable {...props} pivot={{ scope: store(), config }} />);
+  click("Pivot");
+  fireEvent.click(await cell(/East.*Q2/));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(
+    dialog.getByRole("heading", { name: "East × Q2" }),
+  ).toBeInTheDocument();
+  expect(dialog.getByText("1 match, 1 contributor")).toBeInTheDocument();
+  await dialog.findByText("Included");
+  expect(dialog.queryByRole("button", { name: "Next" })).toBeNull();
+});
+
+test("an unreadable live scope fails closed even before its notification arrives", async () => {
+  const scope = store();
+  const view = render(<Pretable {...props} pivot={{ scope, config }} />);
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  const read = vi.spyOn(scope, "getSnapshot").mockImplementation(() => {
+    throw new Error("private");
+  });
+  view.rerender(<Pretable {...props} pivot={{ scope, config }} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  read.mockRestore();
+  scope.publish({ generation: 2 });
+  expect(screen.getByRole("button", { name: "Pivot" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
+function narrowPanel(width = 370) {
+  let notify = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly callback: () => void) {}
+      observe(element: Element) {
+        if (element.hasAttribute("data-pretable-tool-layout"))
+          notify = this.callback;
+      }
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.hasAttribute("data-pretable-tool-layout") ? width : 0;
+    },
+  );
+  return (next: number) =>
+    act(() => {
+      width = next;
+      notify();
+    });
+}
+test("a source filter recovers an over-limit automatic rebuild without losing the draft", async () => {
+  const many = Array.from({ length: 101 }, (_, id) => ({
+    ...rows[0]!,
+    id,
+    quarter: "Q" + id,
+    status: id === 100 ? "Void" : "Sent",
+  }));
+  const model = createLocalRowModel({ rows, columns });
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  click("Pivot");
+  await cell(/West.*Q1/);
+  click("Swap");
+  act(() => {
+    model.setRows(many);
+  });
+  await screen.findByText(/Too many columns/);
+  expect(screen.queryByRole("gridcell", { name: /West.*Q1/ })).toBeNull();
+  await act(async () => {
+    await model.setQuery({
+      sort: [],
+      rowGroups: [],
+      filters: [{ columnId: "status", operator: "equals", value: "Sent" }],
+    }).finished;
+  });
+  await cell(/West, Q99,/);
+  expect(screen.queryByText(/Too many columns/)).toBeNull();
+  expect(tab()).toHaveAccessibleName(/unapplied/i);
+});
+test("the keyboard can reach and scroll all 100 matches on a single page", async () => {
+  const many = Array.from({ length: 100 }, (_, id) => ({ ...rows[0]!, id }));
+  render(
+    <Pretable {...props} rows={many} pivot={{ scope: store(), config }} />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByRole("table");
+  const close = dialog.getByRole("button", { name: "Close" });
+  expect(fireEvent.keyDown(close, { key: "Tab" })).toBe(true);
+  const region = dialog.getByRole("region", { name: "Matching records" });
+  expect(region.tabIndex).toBe(0);
+  region.focus();
+  expect(fireEvent.keyDown(region, { key: "PageDown" })).toBe(true);
+  fireEvent.keyDown(region, { key: "Tab" });
+  expect(close).toHaveFocus();
+});
+test("a failed first Apply displays the localized recovery message in the drawer", async () => {
+  narrowPanel();
+  const many = Array.from({ length: 101 }, (_, id) => ({
+    ...rows[0]!,
+    id,
+    quarter: "Q" + id,
+  }));
+  render(
+    <Pretable
+      {...props}
+      rows={many}
+      pivot={{
+        scope: store(),
+        messages: { failure: () => "Choisissez une autre colonne." },
+      }}
+    />,
+  );
+  click("Pivot");
+  change("Rows", "region");
+  change("Columns", "quarter");
+  click("Apply");
+  await screen.findByText("Choisissez une autre colonne.");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("alert"),
+  ).toHaveTextContent("Choisissez une autre colonne.");
+  click("Swap");
+  click("Apply");
+  await cell(/Q0.*West/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+test("closing stale details after all matches disappear focuses the visible empty state", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  act(() => {
+    model.setRows([]);
+  });
+  const empty = await screen.findByText(/Change the source filters/);
+  click("Close");
+  expect(empty).toHaveFocus();
+  expect(screen.getByText(/no longer in the report/)).toBeInTheDocument();
+});
+test("narrowing during inspection leaves a single dialog and a retained draft on the rail", async () => {
+  const resize = narrowPanel(900);
+  render(<Pretable {...props} pivot={{ scope: store(), config }} />);
+  click("Pivot");
+  await cell(/West.*Q2/);
+  click("Swap");
+  fireEvent.click(await cell(/West.*Q2/));
+  resize(370);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveAccessibleName(/West.*Q2/);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await cell(/West.*Q2/)).toHaveFocus();
+  fireEvent.click(tab());
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("quarter");
+});
+test("End and drag keep the pivot pane docked and releasing the pane retires a captured drag", () => {
+  const resize = narrowPanel(800);
+  const onPaneWidthChange = vi.fn();
+  render(
+    <Pretable
+      {...props}
+      pivot={{ scope: store() }}
+      toolPanel={{
+        sections: ["pivot"],
+        defaultPaneWidthPx: 264,
+        onPaneWidthChange,
+      }}
+    />,
+  );
+  click("Pivot");
+  const handle = screen.getByRole("separator", { name: "Resize tool panel" });
+  fireEvent.keyDown(handle, { key: "End" });
+  expect(handle).toHaveAttribute("aria-valuenow", "444");
+  fireEvent.keyDown(handle, { key: "Enter" });
+  const release = vi.fn();
+  Object.assign(handle, {
+    setPointerCapture: vi.fn(),
+    releasePointerCapture: release,
+  });
+  fireEvent.pointerDown(handle, { button: 0, pointerId: 5, clientX: 500 });
+  fireEvent.pointerMove(handle, { pointerId: 5, clientX: 300 });
+  expect(handle).toHaveAttribute("aria-valuenow", "444");
+  resize(370);
+  expect(handle).not.toBeInTheDocument();
+  expect(release).toHaveBeenCalledWith(5);
+  onPaneWidthChange.mockClear();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(onPaneWidthChange).not.toHaveBeenCalled();
+});
+test("typed hints and truncated axes stay distinct without expanding long keys into every cell", async () => {
+  type Mixed = { id: number; key: string | number | null; group: string };
+  const column = createColumnHelper<Mixed>();
+  const schema = [
+    column.accessor("key", { type: "text" }),
+    column.accessor("group", { type: "text" }),
+  ] as const;
+  const long = "A".repeat(100_000);
+  const data = [
+    1,
+    "1 (number)",
+    null,
+    "Blank (null)",
+    long + "A",
+    long + "B",
+  ].map((key, id) => ({ id, key, group: "Q" + id }));
+  const scope = store();
+  scope.publish({ pivotFields: ["key", "group"], detailFields: ["group"] });
+  render(
+    <Pretable
+      rows={data}
+      columns={schema}
+      ariaLabel="Mixed"
+      pivot={{
+        scope,
+        config: { rows: "key", columns: "group", measure: { kind: "count" } },
+      }}
+    />,
+  );
+  click("Pivot");
+  await cell(/^1 \(number\), Q0, Count rows/);
+  const labels = screen
+    .getAllByRole("rowheader")
+    .map((node) => node.textContent);
+  expect(new Set(labels).size).toBe(labels.length);
+  const names = screen
+    .getAllByRole("gridcell")
+    .map((node) => node.getAttribute("aria-label")!);
+  expect(names.every((name) => name.length < 512)).toBe(true);
+  expect(new Set(names).size).toBe(names.length);
+  fireEvent.click(await cell(/^#6 "AAA.*Q5, Count rows, 1,/));
+  await within(screen.getByRole("dialog")).findByText("Q5");
+});
+test("restores both table offsets when a hidden viewport reports zero after reflow", async () => {
+  const resize = narrowPanel(900);
+  const many = Array.from({ length: 201 }, (_, id) => ({ ...rows[0]!, id }));
+  render(
+    <Pretable {...props} rows={many} pivot={{ scope: store(), config }} />,
+  );
+  const table = screen.getByRole("grid");
+  table.scrollTop = 800;
+  table.scrollLeft = 64;
+  fireEvent.scroll(table);
+  click("Pivot");
+  await cell(/West.*Q1/);
+  // Chromium may deliver an earlier scroll after the viewport has lost its box.
+  table.scrollTop = 0;
+  table.scrollLeft = 0;
+  fireEvent.scroll(table);
+  resize(780);
+  click("Table");
+  expect(screen.getByRole("grid")).toBe(table);
+  expect(table.scrollTop).toBe(800);
+  expect(table.scrollLeft).toBe(64);
+});
+
+test("rows mode checks detail access against newly committed columns and drops removed fields", async () => {
+  const scope = store();
+  const initial = [columns[0], columns[1]] as const;
+  scope.publish({
+    pivotFields: ["region", "quarter"],
+    detailFields: ["region"],
+  });
+  const view = render(
+    <PretableSurface
+      ariaLabel="Orders"
+      rows={rows}
+      columns={initial}
+      viewportHeight={320}
+      pivot={{ scope }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Pivot" })).toBeInTheDocument();
+  view.rerender(
+    <PretableSurface
+      ariaLabel="Orders"
+      rows={rows}
+      columns={columns}
+      viewportHeight={320}
+      pivot={{ scope, config }}
+    />,
+  );
+  scope.publish({
+    pivotFields: ["region", "quarter", "amount"],
+    detailFields: ["amount"],
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Pivot" }));
+  fireEvent.click(await cell(/West.*Q1.*Average/));
+  await within(screen.getByRole("dialog")).findByRole("columnheader", {
+    name: "Amount",
+  });
+  view.rerender(
+    <PretableSurface
+      ariaLabel="Orders"
+      rows={rows}
+      columns={initial}
+      viewportHeight={320}
+      pivot={{ scope }}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ detailFields: ["amount"] });
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ generation: 2, detailFields: ["region"] });
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ generation: 5, detailFields: ["region"] });
+  expect(await screen.findByRole("button", { name: "Pivot" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+test("removing a detail field from the original rows schema denies access even with unchanged scope", async () => {
+  const scope = store();
+  const view = render(<Pretable {...props} pivot={{ scope, config }} />);
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  view.rerender(
+    <Pretable
+      {...props}
+      columns={[columns[0], columns[1]]}
+      pivot={{ scope, config }}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+});
+test.each(["plain", "helper", "recreated helper"])(
+  "label-only changes keep an open inspection and draft with %s columns",
+  async (kind) => {
+    const original =
+      kind === "plain"
+        ? columns.map(({ id, type, header }) => ({ id, type, header }))
+        : columns;
+    const scope = store();
+    const view = render(
+      <Pretable {...props} columns={original} pivot={{ scope, config }} />,
+    );
+    click("Pivot");
+    await cell(/West.*Q1/);
+    click("Swap");
+    fireEvent.click(await cell(/West.*Q1/));
+    const detail = screen.getByRole("dialog");
+    const renamed = original.map((column) => {
+      if (column.id !== "amount") return column;
+      return kind === "recreated helper"
+        ? c.accessor("amount", { type: "number", header: "Price" })
+        : { ...column, header: "Price" };
+    });
+    view.rerender(
+      <Pretable {...props} columns={renamed} pivot={{ scope, config }} />,
+    );
+    expect(screen.getByRole("dialog")).toBe(detail);
+    await within(detail).findByRole("columnheader", { name: "Price" });
+    click("Close");
+    expect(tab()).toHaveAccessibleName(/unapplied/i);
+    expect(await cell(/West.*Q1.*Price/)).toBeInTheDocument();
+  },
+);
+test("explicit model uses its own schema for authorized detail-only fields", async () => {
+  const scope = store();
+  scope.publish({
+    pivotFields: ["region", "quarter"],
+    detailFields: ["amount"],
+  });
+  const model = createLocalRowModel({ rows, columns });
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope, config: { ...config, measure: { kind: "count" } } }}
+    />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  await within(screen.getByRole("dialog")).findByRole("columnheader", {
+    name: "Amount",
+  });
+  scope.publish({ detailFields: ["unknown"] });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+});
+
+test("undo and redo refresh an open pivot and require reopening its detail records", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: "allow-all",
+  });
+  const lease = history.begin("edit")!;
+  lease.capture(3);
+  await lease.submit([
+    { rowId: 3, columnId: "amount", changes: { amount: 27 } },
+  ]);
+  render(
+    <PretableSurface
+      model={model}
+      history={history}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: /Undo/ })).toBeEnabled();
+  click("Pivot");
+  expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+  fireEvent.click(await cell(/East.*Q2/));
+  expect(screen.getByRole("dialog")).toHaveTextContent("27");
+  for (const [direction, amount] of [
+    ["undo", "12"],
+    ["redo", "27"],
+  ] as const) {
+    await act(async () => {
+      await history[direction]();
+    });
+    expect(screen.getByRole("dialog")).toHaveTextContent(/changed/i);
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveTextContent(amount),
+    );
+  }
+  click("Close");
+  expect(await cell(/East.*Q2/)).toHaveTextContent("27");
+  expect(history.getSnapshot()).toMatchObject({ undoCount: 1, redoCount: 0 });
+});
+
+test("switching to a pivot cancels a pending history paste from that surface", async () => {
+  const editable = [
+    { ...columns[0], editable: () => new Promise<boolean>(() => {}) },
+    ...columns.slice(1),
+  ];
+  const model = createLocalRowModel({ rows, columns: editable });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: "allow-all",
+  });
+  render(
+    <PretableSurface
+      model={model}
+      history={history}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  const first = screen.getAllByRole("gridcell")[0]!;
+  fireEvent.click(first);
+  fireEvent.paste(first, { clipboardData: { getData: () => "North" } });
+  expect(history.getSnapshot().pending).toBe("paste");
+  click("Pivot");
+  await cell(/West.*Q1/);
+  expect(history.getSnapshot()).toMatchObject({
+    lastRefusal: "cancelled",
+    undoCount: 0,
+  });
+});

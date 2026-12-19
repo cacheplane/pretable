@@ -256,6 +256,9 @@ test("clears on changed schema accessors, including inactive columns, and preser
   const score = { ...columns[1], aggregate: "max" as const };
   await model.setDerivations([columns[0], score]).finished;
   expect(history.getSnapshot().canUndo).toBe(true);
+  const relabeled = helper.accessor("team", { type: "text", header: "Group" });
+  await model.setDerivations([relabeled, score]).finished;
+  expect(history.getSnapshot().canUndo).toBe(true);
   const team = {
     ...columns[0],
     accessor: (row: Row) => row.team.toUpperCase(),

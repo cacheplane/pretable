@@ -418,6 +418,7 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     onRowChange?: (change: PretableSurfaceRowChange<TRow, TRowId, TColumns>) => void | Promise<void>;
     // (undocumented)
     onRowSelectionChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onRowSelectionChange"];
+    pivot?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["pivot"];
     processing?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["processing"];
     resultMeta?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["resultMeta"];
     // (undocumented)
@@ -1751,6 +1752,261 @@ export interface PretableOverlayProviderProps {
     container: HTMLElement | null;
 }
 
+// @public (undocumented)
+export interface PretablePivotAxis {
+    // (undocumented)
+    readonly index: number;
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly value: PretableGroupKey;
+}
+
+// @public (undocumented)
+export interface PretablePivotCell {
+    // (undocumented)
+    readonly address: string;
+    // (undocumented)
+    readonly contributorCount: number;
+    // (undocumented)
+    readonly matchCount: number;
+    readonly value: number | null;
+}
+
+// @public (undocumented)
+export interface PretablePivotConfig {
+    // (undocumented)
+    readonly columns: string;
+    // (undocumented)
+    readonly measure: PretablePivotMeasure;
+    // (undocumented)
+    readonly rows: string;
+}
+
+// @public
+export interface PretablePivotDetailPage {
+    // (undocumented)
+    close(): void;
+    // (undocumented)
+    next?(): PretablePivotRequest<PretablePivotDetailResult>;
+    // (undocumented)
+    previous?(): PretablePivotRequest<PretablePivotDetailResult>;
+    // (undocumented)
+    readonly records: readonly PretablePivotRecord[];
+    // (undocumented)
+    readonly start: number;
+    // (undocumented)
+    readonly status: "ready";
+    // (undocumented)
+    readonly valid: boolean;
+}
+
+// @public (undocumented)
+export type PretablePivotDetailResult = PretablePivotDetailPage | PretablePivotFailure;
+
+// @public (undocumented)
+export interface PretablePivotFailure {
+    // (undocumented)
+    readonly reason: "cancelled" | "stale" | "unavailable" | "invalid-config" | "columns" | "pairs" | "memory" | "unsupported-value" | "accessor";
+    // (undocumented)
+    readonly status: "cancelled" | "stale" | "unavailable" | "error";
+}
+
+// @public (undocumented)
+export type PretablePivotMeasure = {
+    readonly kind: "count";
+} | {
+    readonly kind: "sum" | "avg" | "min" | "max";
+    readonly field: string;
+};
+
+// @public
+export interface PretablePivotMessages {
+    // (undocumented)
+    all: (field: string) => string;
+    // (undocumented)
+    and: string;
+    // (undocumented)
+    apply: string;
+    // (undocumented)
+    avg: string;
+    // (undocumented)
+    axes: (rows: string, columns: string) => string;
+    // (undocumented)
+    blank: string;
+    // (undocumented)
+    cancel: string;
+    // (undocumented)
+    choose: string;
+    // (undocumented)
+    close: string;
+    // (undocumented)
+    columns: string;
+    // (undocumented)
+    contribution: string;
+    // (undocumented)
+    count: string;
+    // (undocumented)
+    counts: (matches: number, contributors: number) => string;
+    // (undocumented)
+    details: string;
+    // (undocumented)
+    different: string;
+    // (undocumented)
+    empty: string;
+    // (undocumented)
+    failure: (reason: PretablePivotFailure["reason"]) => string;
+    // (undocumented)
+    field: string;
+    // (undocumented)
+    filter: (label: string, operator: string, value: unknown) => string;
+    // (undocumented)
+    filters: string;
+    // (undocumented)
+    grand: string;
+    // (undocumented)
+    included: string;
+    // (undocumented)
+    indeterminate: string;
+    // (undocumented)
+    layout: string;
+    // (undocumented)
+    max: string;
+    // (undocumented)
+    measure: string;
+    // (undocumented)
+    min: string;
+    // (undocumented)
+    missing: string;
+    // (undocumented)
+    nan: string;
+    // (undocumented)
+    next: string;
+    // (undocumented)
+    noMatch: string;
+    // (undocumented)
+    nonNumeric: string;
+    // (undocumented)
+    noNumbers: string;
+    // (undocumented)
+    or: string;
+    // (undocumented)
+    pending: string;
+    // (undocumented)
+    pivot: string;
+    // (undocumented)
+    preparing: string;
+    // (undocumented)
+    previous: string;
+    // (undocumented)
+    quantity: (measure: string, field: string) => string;
+    // (undocumented)
+    reopen: string;
+    // (undocumented)
+    rows: string;
+    // (undocumented)
+    settings: string;
+    // (undocumented)
+    setup: string;
+    // (undocumented)
+    stale: string;
+    // (undocumented)
+    sum: string;
+    // (undocumented)
+    swap: string;
+    // (undocumented)
+    table: string;
+    // (undocumented)
+    typed: (label: string, type: string) => string;
+    // (undocumented)
+    unfiltered: string;
+    // (undocumented)
+    values: string;
+    // (undocumented)
+    vanished: string;
+}
+
+// @public
+export interface PretablePivotOptions {
+    readonly config?: PretablePivotConfig;
+    // (undocumented)
+    readonly messages?: Partial<PretablePivotMessages>;
+    // (undocumented)
+    readonly scope: PretablePivotScope;
+}
+
+// @public (undocumented)
+export interface PretablePivotRecord {
+    // (undocumented)
+    readonly contributes: boolean;
+    // (undocumented)
+    readonly reason: "missing" | "nan" | "non-numeric" | null;
+    // (undocumented)
+    readonly rowId?: PretableRowId;
+    // (undocumented)
+    readonly values: Readonly<Record<string, PretableGroupKey>>;
+}
+
+// @public
+export interface PretablePivotReport {
+    // (undocumented)
+    readonly columns: readonly PretablePivotAxis[];
+    // (undocumented)
+    readonly config: PretablePivotConfig;
+    details(row: string | null, column: string | null, pageSize?: number): PretablePivotRequest<PretablePivotDetailResult>;
+    lookup(row: string | null, column: string | null): PretablePivotCell | undefined;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly rows: readonly PretablePivotAxis[];
+    // (undocumented)
+    readonly status: "ready";
+    // (undocumented)
+    readonly valid: boolean;
+}
+
+// @public (undocumented)
+export interface PretablePivotRequest<TResult> {
+    // (undocumented)
+    cancel(): void;
+    // (undocumented)
+    readonly finished: Promise<TResult>;
+}
+
+// @public (undocumented)
+export type PretablePivotResult = PretablePivotReport | PretablePivotFailure;
+
+// @public
+export interface PretablePivotScope {
+    // (undocumented)
+    getSnapshot(): PretablePivotScopeSnapshot;
+    // (undocumented)
+    subscribe(listener: () => void): () => void;
+}
+
+// @public
+export interface PretablePivotScopeSnapshot {
+    // (undocumented)
+    readonly canInspect: boolean;
+    // (undocumented)
+    readonly coverage: "complete" | "partial";
+    // (undocumented)
+    readonly detailFields: readonly string[];
+    readonly generation: number;
+    readonly includeRowIds?: boolean;
+    // (undocumented)
+    readonly pivotFields: readonly string[];
+    // (undocumented)
+    readonly sourceId: string;
+}
+
+// @public (undocumented)
+export interface PretablePivotSession {
+    build(config: PretablePivotConfig): PretablePivotRequest<PretablePivotResult>;
+    // (undocumented)
+    dispose(): void;
+}
+
 // @public
 export type PretablePresentationColumns<TColumns, TRowId extends string | number> = TColumns extends readonly (infer TColumn)[] ? readonly (TColumn extends {
     readonly id: infer TId extends string;
@@ -2025,9 +2281,11 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
     };
     acquireSummaryScopes?(scopes: readonly PretableSummaryScope[]): () => void;
     applyTransaction(transaction: PretableTransaction<TRow, TRowId>): PretableMutationResult<TRowId>;
+    canPivot?(): boolean;
     changesSince(revision: number): PretableChangeSequence<TRowId>;
     // (undocumented)
     collapseAll(): PretableMutationResult<TRowId>;
+    createPivot?(scope: PretablePivotScope): PretablePivotSession;
     // (undocumented)
     dispose(): void;
     // (undocumented)
@@ -2773,6 +3031,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     onTelemetryChange?: (telemetry: PretableTelemetry<TRowId>) => void;
     // (undocumented)
     overscan?: number;
+    pivot?: PretablePivotOptions;
     processing?: PretableProcessingOptions;
     // (undocumented)
     renderBodyCell?: (input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>) => ReactNode;
@@ -3049,7 +3308,7 @@ export interface SerializeRangesArgs<TRow extends PretableRow, TRowId extends Pr
 export function toCsvBlob(file: PretableCsvFile): Blob;
 
 // @public
-export type ToolPanelSectionId = "columns" | "filters" | "grouping";
+export type ToolPanelSectionId = "columns" | "filters" | "grouping" | "pivot";
 
 // @public
 export function useDisposeOnUnmount(disposable: PretableDisposable | null | undefined): void;

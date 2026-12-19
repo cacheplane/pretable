@@ -89,6 +89,7 @@ export function Rail({
             aria-label={section.label}
             tabIndex={section.id === tabStopId ? 0 : -1}
             data-pretable-tool-tab=""
+            data-pretable-pending={section.pending ? "" : undefined}
             data-pretable-section={section.id}
             onClick={() => {
               onActiveSectionChange(selected ? null : section.id);

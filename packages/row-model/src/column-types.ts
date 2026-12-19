@@ -1,3 +1,5 @@
+import { directAccessor } from "./direct-accessor";
+
 /**
  * Expand mapped/intersection types into readable editor hovers.
  * @public
@@ -411,7 +413,7 @@ export function createColumnHelper<
       const isFunctionAccessor = typeof accessorOrOptions === "function";
       const accessor = isFunctionAccessor
         ? accessorOrOptions
-        : (row: TRow) => (row as Record<string, unknown>)[id];
+        : directAccessor<TRow>(id);
       const options = isFunctionAccessor ? maybeOptions : accessorOrOptions;
 
       return {
