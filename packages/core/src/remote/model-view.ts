@@ -1,7 +1,8 @@
 import { canonicalRemoteRoute, remoteGroupId } from "./query";
 import { rangeAddress } from "./validate-response";
 import { readRemoteSummary } from "./summaries";
-import type { RemoteSessionSnapshot } from "./session";
+import type { RemoteSessionSnapshot, RemoteSessionView } from "./session";
+import type { SparseIndex } from "./sparse-index";
 import type { ModelRetention } from "./model-retention";
 import type { PretableRemoteModelSnapshot } from "./model-types";
 import type {
@@ -27,22 +28,11 @@ export function alignedModelBlock(
   const end = start + Math.min(blockSize, Number.MAX_SAFE_INTEGER - start);
   return { route, start, end };
 }
-export function createModelView<TRow extends object, TColumns>(
-  state: RemoteSessionSnapshot<TRow>,
-  retention: ModelRetention<TRow>,
-  query: PretableRemoteQuery<TColumns> | undefined,
-  capabilities: PretableRemoteCapabilities,
-  pending: ReadonlySet<string>,
-  summaryPending: ReadonlySet<string>,
-  blockSize: number,
-): PretableRemoteModelSnapshot<TRow> {
-  const view = state.view;
-  const groups = retention.groups;
-  const index = view
-    ? retention.index(view.session.rootCount, groups)
-    : undefined;
-  const ranges = view?.ranges ?? [];
-  const loading = new Set(pending);
+
+function projectResidents<TRow extends object>(
+  ranges: RemoteSessionView<TRow>["ranges"],
+  index: SparseIndex | undefined,
+) {
   const entries = new Map<string, Map<number, PretableRemoteSlot<TRow>>>();
   const loaded: {
     index: number;
@@ -66,6 +56,74 @@ export function createModelView<TRow extends object, TColumns>(
   }
   loaded.sort((a, b) => a.index - b.index);
   Object.freeze(loaded);
+  return { entries, loaded, leaves, groupCount };
+}
+
+/** A single projection per model. No snapshot, pending state or history is
+ * cached. Summary admission may copy the array of immutable range objects. */
+export class ModelViewCache<TRow extends object> {
+  private current:
+    | {
+        generation: number;
+        session: RemoteSessionView<TRow>["session"];
+        groups: ModelRetention<TRow>["groups"];
+        index: SparseIndex | undefined;
+        ranges: RemoteSessionView<TRow>["ranges"];
+        residents: ReturnType<typeof projectResidents<TRow>>;
+      }
+    | undefined;
+
+  project(
+    { generation, view }: RemoteSessionSnapshot<TRow>,
+    groups: ModelRetention<TRow>["groups"],
+    index: SparseIndex | undefined,
+  ) {
+    if (!view) {
+      this.current = undefined;
+      return projectResidents<TRow>([], undefined);
+    }
+    const { session, ranges } = view;
+    const previous = this.current;
+    if (
+      previous &&
+      previous.generation === generation &&
+      previous.session === session &&
+      previous.groups === groups &&
+      previous.index === index &&
+      (previous.ranges === ranges ||
+        (previous.ranges.length === ranges.length &&
+          ranges.every((range, i) => range === previous.ranges[i])))
+    ) {
+      previous.ranges = ranges;
+      return previous.residents;
+    }
+    const residents = projectResidents(ranges, index);
+    this.current = { generation, session, groups, index, ranges, residents };
+    return residents;
+  }
+}
+
+export function createModelView<TRow extends object, TColumns>(
+  state: RemoteSessionSnapshot<TRow>,
+  retention: ModelRetention<TRow>,
+  query: PretableRemoteQuery<TColumns> | undefined,
+  capabilities: PretableRemoteCapabilities,
+  pending: ReadonlySet<string>,
+  summaryPending: ReadonlySet<string>,
+  blockSize: number,
+  cache = new ModelViewCache<TRow>(),
+): PretableRemoteModelSnapshot<TRow> {
+  const view = state.view;
+  const groups = retention.groups;
+  const index = view
+    ? retention.index(view.session.rootCount, groups)
+    : undefined;
+  const { entries, loaded, leaves, groupCount } = cache.project(
+    state,
+    groups,
+    index,
+  );
+  const loading = new Set(pending);
   let status: PretableRemoteStatus;
   if (view && (state.state === "ready" || state.state === "stale"))
     status = Object.freeze({ state: state.state, session: view.session });

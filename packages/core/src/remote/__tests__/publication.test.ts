@@ -4,6 +4,7 @@ import { SparseIndex } from "../sparse-index";
 import {
   capabilities,
   groupedQuery,
+  range,
   session,
   type Row,
   type Columns,
@@ -49,7 +50,20 @@ async function ready(rootCount = 1) {
         };
       },
       async release() {},
-      async summary() {
+      async summary(accepted, scope) {
+        if (scope === "filtered")
+          return {
+            ok: true as const,
+            value: {
+              ...accepted,
+              scope,
+              registryVersion: "1",
+              aggregateIds: [],
+              authority: "server" as const,
+              completeness: "complete" as const,
+              values: {},
+            },
+          };
         return {
           ok: false as const,
           error: { code: "invalid-response" as const },
@@ -61,6 +75,80 @@ async function ready(rootCount = 1) {
   await model.setQuery({ ...groupedQuery, aggregates: [] });
   return { model, id };
 }
+it("projects residents once per admitted block while publishing loading and completion", async () => {
+  const { model } = await ready(2);
+  const before = model.getSnapshot();
+  const publications: (typeof before)[] = [];
+  model.subscribe(() => publications.push(model.getSnapshot()));
+  const rank = vi.spyOn(SparseIndex.prototype, "rank");
+  await model.demandViewport({ start: 0, end: 2 });
+  expect(publications.map((view) => view.readSlot(1)?.kind)).toEqual([
+    "loading",
+    "loaded",
+    "loaded",
+  ]);
+  expect(before.readSlot(1)?.kind).toBe("unloaded");
+  expect(rank.mock.calls).toEqual([
+    [null, 0],
+    [null, 1],
+  ]);
+  expect(publications[0]!.readSlot(0)).toBe(before.readSlot(0));
+  expect(publications[2]!.readSlot(1)).toBe(publications[1]!.readSlot(1));
+  expect([...publications[2]!.loadedEntries()][1]).toBe(
+    [...publications[1]!.loadedEntries()][1],
+  );
+  model.dispose();
+});
+
+it("updates summary status and provenance without reprojecting residents", async () => {
+  const { model } = await ready();
+  const before = model.getSnapshot();
+  const rank = vi.spyOn(SparseIndex.prototype, "rank");
+  const filtered = model.requestSummary("filtered");
+  const loading = model.getSnapshot();
+  await filtered;
+  await model.requestSummary("all");
+  const after = model.getSnapshot();
+  expect(before.getSummary("filtered").state).toBe("unavailable");
+  expect(loading.getSummary("filtered").state).toBe("loading");
+  expect(after.getSummary("filtered")).toMatchObject({
+    state: "ready",
+    summary: { scope: "filtered", resultToken: session.resultToken },
+  });
+  expect(after.getSummary("all").state).toBe("error");
+  expect(rank).not.toHaveBeenCalled();
+  expect(after.readSlot(0)).toBe(before.readSlot(0));
+  model.dispose();
+});
+
+it("invalidates reused slots on equal-size range replacement, generation and session changes", async () => {
+  const { ModelViewCache } = await import("../model-view");
+  const cache = new ModelViewCache<Row>();
+  const index = new SparseIndex(session.rootCount);
+  const groups = new Map();
+  const first = range(0, 1);
+  const second = range(1, 2);
+  function project(resident = first, generation = 1, accepted = session) {
+    return cache.project(
+      {
+        state: "ready",
+        generation,
+        view: { session: accepted, ranges: [resident], summaries: [] },
+      },
+      groups,
+      index,
+    );
+  }
+  const before = project();
+  expect(project()).toBe(before);
+  const replaced = project(second);
+  expect(replaced.loaded.map((entry) => entry.index)).toEqual([1]);
+  expect(before.loaded.map((entry) => entry.index)).toEqual([0]);
+  const next = project(second, 2);
+  expect(next).not.toBe(replaced);
+  expect(project(second, 2, { ...session, sessionId: "new" })).not.toBe(next);
+});
+
 it("publishes resident expansion and collapse without rebuilding accepted topology", async () => {
   const { model, id } = await ready(2);
   await model.demandViewport({ start: 0, end: 2 });

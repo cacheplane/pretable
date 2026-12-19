@@ -12,6 +12,7 @@ import { ModelRetention, wireBytes } from "./model-retention";
 import {
   alignedModelBlock,
   createModelView,
+  ModelViewCache,
   type ModelBlock,
 } from "./model-view";
 import {
@@ -442,6 +443,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       }
     },
   });
+  const viewCache = new ModelViewCache<TRow>();
   let snapshot = createModelView(
     sessionController.getSnapshot(),
     retention,
@@ -450,6 +452,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     new Set(),
     new Set(),
     blockSize,
+    viewCache,
   );
   function publish() {
     if (disposed) return;
@@ -465,6 +468,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       new Set(pending.keys()),
       new Set(summaryPending.keys()),
       blockSize,
+      viewCache,
     );
     const expected = snapshot;
     for (const listener of [...listeners]) {
@@ -948,6 +952,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         new Set(),
         new Set(),
         blockSize,
+        viewCache,
       );
     },
   };
