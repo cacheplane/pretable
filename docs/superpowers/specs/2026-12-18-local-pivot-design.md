@@ -41,9 +41,11 @@ would report four. Both views keep the original filter.
 
 ## How the reader uses it
 
-1. Open **Pivot** from the local grid. Pick a row field, a different column
-   field and a measure. Numeric measures also need a value field. Validate
-   the choice and build on **Apply**. **Cancel** leaves the previous view intact.
+1. Switch from **Table** to **Pivot**. The right sidebar opens to **Pivot
+   settings**. Choose a row field and a different column field under **Layout**,
+   then choose a measure under **Values**. Numeric measures also need a value
+   field. Use **Swap** to exchange rows and columns in one step. **Apply**
+   builds the report. **Cancel** discards the draft and closes the sidebar.
 2. Display the active filter and measure above the result. Keep the row labels at
    the leading edge and the **All quarters** total at the trailing edge. Keep
    **All regions** below the data viewport using the existing summary layout.
@@ -66,6 +68,61 @@ detail action. When matches exist but none contribute, show “No numeric values
 and allow inspection. Provide localized labels and visible focus throughout.
 A completely empty population shows an empty state and a way to change filters.
 It has no synthetic zero or actionable grand total.
+
+## Pivot settings in the right sidebar
+
+Use the [existing React tool panel](../../../packages/react/src/tool-panel/ToolPanel.tsx).
+The report and the settings share one horizontal layout. The pane docks on the
+right in left-to-right layouts and mirrors with the existing rail in right-to-left
+layouts. Opening and resizing it remeasures the grid viewport. Keep the report
+interactive, including drill-through, while the pane is open.
+
+Expose **Pivot settings** as an opt-in section for eligible local pivots. Reuse
+the host's section ordering, controlled active section and pane width, keyboard
+navigation, resize handle and localized messages. Only one section opens at a
+time. Respect explicit section lists and a disabled panel. Hosts that supply
+their own controls can use the same headless configuration. Preserve the table's
+existing sections, including custom sections, when returning to **Table**.
+Enabling a tool panel alone never enables pivoting.
+
+### Editing and applying
+
+- Keep the active measure and axes above the matrix. Keep the source filter in
+  the toolbar so its scope is visible even with the pane closed. With no applied
+  report, show a setup prompt and a way to open settings.
+- Populate the controls from approved fields. **Swap** preserves the measure
+  and filter. Hide **Field** for **Count rows**. Show validation beside the
+  relevant control and enable **Apply** only for a valid changed configuration.
+- Keep a draft for the current pivot session outside the mounted section.
+  Collapsing the pane, visiting another section or inspecting records retains
+  the draft. Mark pending changes on the rail and in its accessible name.
+  The visible report and drill-through always use the applied configuration.
+- Keep **Cancel** and **Apply** together at the bottom of the pane. On success
+  replace the report atomically, announce the new measure and axes, and leave
+  the docked pane open for comparison. On failure keep the draft editable and
+  explain how to recover. Retain the prior report only if still valid.
+  **Cancel** also cancels a pending configuration build. Returning to **Table**
+  discards pending edits. Clear draft fields and pending work on source,
+  schema or permission changes before notifying observers.
+- In the docked pane, Escape returns focus to the rail tab and preserves the
+  draft. Escape during resize cancels the gesture. Escape in drill-through
+  closes only that dialog and restores focus to its originating cell.
+
+### Layout and small screens
+
+Use an 8 px spacing grid with 16 px section insets and 8 px between controls.
+Align the report title, row headers and footer to one leading edge. Align column
+headers, tabular figures and totals on the same trailing edges. Use a quiet
+background for margins and stronger emphasis for the grand total. Align the
+report footer with the settings action bar. Keep field labels visible alongside
+their values, stacking them when width or text size requires it.
+
+When docking would crowd out the row label and a usable data column, collapse
+to the rail. **Pivot settings** then opens the same controls in a temporary
+drawer from the trailing edge. Confine focus to the drawer while open.
+Dismissal or Escape preserves the draft. **Cancel** discards it. Successful
+**Apply** closes the drawer. Return focus to the rail and preserve the report's
+scroll position. A container resize must never apply or discard a draft.
 
 ## Source and result contract
 
@@ -221,6 +278,14 @@ message must contain no old field names, values or counts.
    restoration of the original table. Run existing summary, grouping, history,
    windowing and eviction regressions. A collapsed local group still contributes.
    A partial source has no pivot action. Opening a pivot issues no remote reads.
+5. **Sidebar and layout.** Exercise Swap, measure changes, invalid drafts,
+   cancellation during preparation, section switching, permission withdrawal,
+   controlled panes and custom section lists. Inspect the applied report with
+   pending settings. Check focus, keyboard and pointer resizing, mirrored layout,
+   long labels, zoom and crossing the drawer threshold in both directions.
+   Verify alignment of numeric headers, cells and totals with the pane open,
+   collapsed and resized. Confirm that resizing only changes the viewport and
+   leaves aggregation, history and the original table state intact.
 
 ## Deferred decisions
 
