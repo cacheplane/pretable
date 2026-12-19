@@ -510,20 +510,30 @@ test("an unreadable live scope fails closed even before its notification arrives
   );
 });
 
-function narrowPanel() {
+function narrowPanel(width = 370) {
+  let notify = () => {};
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
+      constructor(private readonly callback: () => void) {}
+      observe(element: Element) {
+        if (element.hasAttribute("data-pretable-tool-layout"))
+          notify = this.callback;
+      }
       disconnect() {}
       unobserve() {}
     },
   );
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
     function (this: HTMLElement) {
-      return this.hasAttribute("data-pretable-tool-layout") ? 370 : 0;
+      return this.hasAttribute("data-pretable-tool-layout") ? width : 0;
     },
   );
+  return (next: number) =>
+    act(() => {
+      width = next;
+      notify();
+    });
 }
 test("a source filter recovers an over-limit automatic rebuild without losing the draft", async () => {
   const many = Array.from({ length: 101 }, (_, id) => ({
@@ -627,4 +637,97 @@ test("closing stale details after all matches disappear focuses the visible empt
   click("Close");
   expect(empty).toHaveFocus();
   expect(screen.getByText(/no longer in the report/)).toBeInTheDocument();
+});
+test("narrowing during inspection leaves a single dialog and a retained draft on the rail", async () => {
+  const resize = narrowPanel(900);
+  render(<Pretable {...props} pivot={{ scope: store(), config }} />);
+  click("Pivot");
+  await cell(/West.*Q2/);
+  click("Swap");
+  fireEvent.click(await cell(/West.*Q2/));
+  resize(370);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveAccessibleName(/West.*Q2/);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await cell(/West.*Q2/)).toHaveFocus();
+  fireEvent.click(tab());
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("quarter");
+});
+test("End and drag keep the pivot pane docked and releasing the pane retires a captured drag", () => {
+  const resize = narrowPanel(800);
+  const onPaneWidthChange = vi.fn();
+  render(
+    <Pretable
+      {...props}
+      pivot={{ scope: store() }}
+      toolPanel={{
+        sections: ["pivot"],
+        defaultPaneWidthPx: 264,
+        onPaneWidthChange,
+      }}
+    />,
+  );
+  click("Pivot");
+  const handle = screen.getByRole("separator", { name: "Resize tool panel" });
+  fireEvent.keyDown(handle, { key: "End" });
+  expect(handle).toHaveAttribute("aria-valuenow", "444");
+  fireEvent.keyDown(handle, { key: "Enter" });
+  const release = vi.fn();
+  Object.assign(handle, {
+    setPointerCapture: vi.fn(),
+    releasePointerCapture: release,
+  });
+  fireEvent.pointerDown(handle, { button: 0, pointerId: 5, clientX: 500 });
+  fireEvent.pointerMove(handle, { pointerId: 5, clientX: 300 });
+  expect(handle).toHaveAttribute("aria-valuenow", "444");
+  resize(370);
+  expect(handle).not.toBeInTheDocument();
+  expect(release).toHaveBeenCalledWith(5);
+  onPaneWidthChange.mockClear();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(onPaneWidthChange).not.toHaveBeenCalled();
+});
+test("typed hints and truncated axes stay distinct without expanding long keys into every cell", async () => {
+  type Mixed = { id: number; key: string | number | null; group: string };
+  const column = createColumnHelper<Mixed>();
+  const schema = [
+    column.accessor("key", { type: "text" }),
+    column.accessor("group", { type: "text" }),
+  ] as const;
+  const long = "A".repeat(100_000);
+  const data = [
+    1,
+    "1 (number)",
+    null,
+    "Blank (null)",
+    long + "A",
+    long + "B",
+  ].map((key, id) => ({ id, key, group: "Q" + id }));
+  const scope = store();
+  scope.publish({ pivotFields: ["key", "group"], detailFields: ["group"] });
+  render(
+    <Pretable
+      rows={data}
+      columns={schema}
+      ariaLabel="Mixed"
+      pivot={{
+        scope,
+        config: { rows: "key", columns: "group", measure: { kind: "count" } },
+      }}
+    />,
+  );
+  click("Pivot");
+  await cell(/^1 \(number\), Q0, Count rows/);
+  const labels = screen
+    .getAllByRole("rowheader")
+    .map((node) => node.textContent);
+  expect(new Set(labels).size).toBe(labels.length);
+  const names = screen
+    .getAllByRole("gridcell")
+    .map((node) => node.getAttribute("aria-label")!);
+  expect(names.every((name) => name.length < 512)).toBe(true);
+  expect(new Set(names).size).toBe(names.length);
+  fireEvent.click(await cell(/^#6 "AAA.*Q5, Count rows, 1,/));
+  await within(screen.getByRole("dialog")).findByText("Q5");
 });

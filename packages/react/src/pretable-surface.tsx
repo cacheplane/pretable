@@ -2332,6 +2332,10 @@ export function PretableSurface<
     observer.observe(el);
     toolLayoutObserverRef.current = observer;
   }, []);
+  const pivotSettings =
+    !!pivot &&
+    activeToolSection === "pivot" &&
+    (!toolPanelConfig?.sections || toolPanelConfig.sections.includes("pivot"));
   const paneBounds = useMemo(() => {
     if (toolLayoutWidth === null) {
       return { min: PANE_MIN_WIDTH_PX, max: null };
@@ -2341,11 +2345,20 @@ export function PretableSurface<
     // room for one 40px-minimum column beside a pinned selection column with
     // the scrollbar's gutter, a UX floor rather than a contract. `max` never
     // drops below `min`, or a small container would make the clamp oscillate.
-    const max = Math.max(PANE_MIN_WIDTH_PX, toolLayoutWidth - 36 - 160);
+    // The pivot needs both a label and a usable measure. An ongoing
+    // resize must not push its own handle into the temporary drawer.
+    const max = Math.max(
+      PANE_MIN_WIDTH_PX,
+      toolLayoutWidth - 36 - (pivotSettings ? 320 : 160),
+    );
     return { min: PANE_MIN_WIDTH_PX, max };
-  }, [toolLayoutWidth]);
+  }, [toolLayoutWidth, pivotSettings]);
   const appliedPaneWidth =
-    rawPaneWidth === null ? null : clampPaneWidth(rawPaneWidth, paneBounds);
+    rawPaneWidth === null
+      ? pivotSettings && paneBounds.max !== null && paneBounds.max < 264
+        ? paneBounds.max
+        : null
+      : clampPaneWidth(rawPaneWidth, paneBounds);
   // Clamp-and-report (spec A4): an incoming controlled/default width outside
   // bounds renders clamped, and the clamped value is reported back so a
   // persisted layout converges on what is actually drawn. The callback rides
@@ -8241,8 +8254,8 @@ export function PretableSurface<
             railLabel={effectiveMessages.toolPanelLabel()}
             resizeLabel={effectiveMessages.toolPanelResizeLabel()}
             sections={toolPanelSections}
-            activeSection={pivotView.drawer ? null : activeToolSection}
-            onActiveSectionChange={selectSection}
+            activeSection={pivotView.overlay ? null : activeToolSection}
+            onActiveSectionChange={pivotView.selectSection}
             paneWidthPx={appliedPaneWidth}
             paneBounds={paneBounds}
             // Every write path clamps then reports — the shell hands over raw

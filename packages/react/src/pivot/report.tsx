@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactElement,
 } from "react";
 import type {
   PretablePivotAxis,
@@ -20,7 +21,8 @@ import type { PretableLocale } from "../locale";
 
 interface Props {
   pivot: Pivot;
-  drawer: boolean;
+  drawer: ReactElement | null;
+  onInspectionClose: () => void;
   m: PretablePivotMessages;
   label: (id: string) => string;
   numeric: ReadonlySet<string>;
@@ -42,11 +44,25 @@ function axisTitle(
 ) {
   if (!axis) return total;
   const v = axis.value;
+  // Bound text before trimming, quoting or joining. Put the differentiating
+  // rank first so it remains visible even in a narrow numeric column.
+  const text = typeof v === "string" ? v : String(v);
+  if (text.length > 64) {
+    const prefix = text.slice(0, 48);
+    const hint =
+      typeof v === "string"
+        ? JSON.stringify(prefix)
+        : m.typed(prefix, typeof v);
+    return "#" + (axis.index + 1) + " " + hint + "…";
+  }
   if (v == null || v === "")
     return m.typed(m.blank, v === null ? "null" : typeof v);
-  if (typeof v === "string")
-    return v.trim() !== v || v === total ? JSON.stringify(v) : v;
-  return m.typed(String(v), typeof v);
+  if (typeof v !== "string") return m.typed(text, typeof v);
+  // Reserve quotes and generated hints for display, even if a raw value
+  // looks exactly like a typed key ("1 (number)") or a blank label.
+  return v.trim() !== v || v === total || /[()"…]/.test(v) || /\s{2,}/.test(v)
+    ? JSON.stringify(v)
+    : v;
 }
 function display(
   cell: PretablePivotCell,
@@ -80,6 +96,7 @@ function locate(report: PretablePivotReport, target: Target) {
 export function Report({
   pivot,
   drawer,
+  onInspectionClose,
   m,
   label,
   numeric,
@@ -279,7 +296,7 @@ export function Report({
   };
   const visible = [];
   for (let r = first; r < end; r++)
-    visible.push(<Row key={rows[r]?.key} {...rowProps} r={r} />);
+    visible.push(<Row key={r} {...rowProps} r={r} />);
   return (
     <div data-pretable-pivot="report">
       <div role="status" className="pt-pivot-caption">
@@ -338,14 +355,10 @@ export function Report({
               className="pt-pivot-row pt-pivot-header"
             >
               <div role="columnheader">{rowLabel}</div>
-              {[...cols, undefined].map((col) => {
+              {[...cols, undefined].map((col, c) => {
                 const title = axisTitle(col, allCols, m);
                 return (
-                  <div
-                    key={col?.key ?? "total"}
-                    role="columnheader"
-                    title={title}
-                  >
+                  <div key={c} role="columnheader" title={title}>
                     {title}
                   </div>
                 );
@@ -373,7 +386,7 @@ export function Report({
           )}
         </div>
       )}
-      {inspection && (
+      {inspection ? (
         <Details
           inspection={inspection}
           current={report}
@@ -391,6 +404,7 @@ export function Report({
           m={m}
           dismiss={() => {
             restore.current = true;
+            onInspectionClose();
             setInspection(undefined);
           }}
           reopen={() => {
@@ -407,6 +421,8 @@ export function Report({
             });
           }}
         />
+      ) : (
+        drawer
       )}
     </div>
   );
@@ -447,7 +463,6 @@ function Row({
   const rowName = axisTitle(row, allRows, m);
   return (
     <div
-      key={row?.key ?? "footer"}
       role="row"
       aria-rowindex={r + 2}
       className={row ? "pt-pivot-row" : "pt-pivot-row pt-pivot-footer"}
@@ -460,28 +475,32 @@ function Row({
         if (!cell) return null;
         const name = describe(row, col, cell);
         const selected = tabRow === r && cursor.c === c;
-        const address = {
-          r,
-          c,
-          row: row?.key ?? null,
-          column: col?.key ?? null,
-          address: cell.address,
-        };
+        // Only the active target keeps a full structural address. React's
+        // sibling keys are compact viewport coordinates, never source keys.
+        function activate(open: boolean) {
+          const rowKey = row?.key ?? null;
+          const column = col?.key ?? null;
+          const found = report?.lookup(rowKey, column);
+          if (!found) return;
+          const target = { r, c, row: rowKey, column, address: found.address };
+          if (open) inspect(target, name);
+          else select(target);
+        }
         return (
           <div
-            key={cell.address}
+            key={c}
             role="gridcell"
             aria-label={name}
             title={name}
             tabIndex={selected ? 0 : -1}
             data-populated={cell.matchCount > 0 ? "" : undefined}
-            onFocus={() => select(address)}
+            onFocus={() => activate(false)}
             onClick={(event) => {
               event.currentTarget.focus();
-              inspect(address, name);
+              activate(true);
             }}
             onKeyDown={(event) =>
-              navigate(event, { r, c }, () => inspect(address, name))
+              navigate(event, { r, c }, () => activate(true))
             }
           >
             {cell.matchCount ? display(cell, m, format) : "—"}

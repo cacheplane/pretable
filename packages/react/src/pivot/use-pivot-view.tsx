@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ReactElement,
   type HTMLAttributes,
 } from "react";
@@ -70,12 +71,21 @@ export function usePivotView({
   const prior = useRef<string | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
 
-  const drawer =
+  const overlay =
     visible &&
     settings &&
     active === "pivot" &&
     width !== null &&
     width - (paneWidth ?? 264) - 36 < 320;
+  // Closing inspection at a newly cramped width must leave focus in the
+  // report. Keep the drawer deferred even if a controlled host delays closing.
+  const [deferred, setDeferred] = useState(false);
+  if (deferred && !overlay) setDeferred(false);
+  const drawer = overlay && !deferred;
+  function selectSection(section: string | null) {
+    setDeferred(false);
+    select(section);
+  }
   const restoreRail = useRef(false);
   function dismiss() {
     restoreRail.current = true;
@@ -185,7 +195,7 @@ export function usePivotView({
                     beforeEnter();
                     pivot.enter();
                   }
-                  if (settings) select("pivot");
+                  if (settings) selectSection("pivot");
                 }}
               >
                 <PivotIcon />
@@ -209,14 +219,26 @@ export function usePivotView({
         {visible && (
           <div style={{ height: viewportHeight }}>
             <Report
-              drawer={drawer}
+              drawer={
+                drawer ? (
+                  <Modal name={m.settings} dismiss={dismiss} drawer>
+                    {content}
+                  </Modal>
+                ) : null
+              }
+              onInspectionClose={() => {
+                if (drawer) {
+                  setDeferred(true);
+                  select(null);
+                }
+              }}
               pivot={pivot}
               m={m}
               label={label}
               numeric={numeric}
               filter={filter}
               locale={locale}
-              openSettings={settings ? () => select("pivot") : undefined}
+              openSettings={settings ? () => selectSection("pivot") : undefined}
               openFilters={
                 panel && sections.some((s) => s.id === "filters")
                   ? () => select("filters")
@@ -225,13 +247,8 @@ export function usePivotView({
             />
           </div>
         )}
-        {drawer && (
-          <Modal name={m.settings} dismiss={dismiss} drawer>
-            {content}
-          </Modal>
-        )}
       </>
     );
   }
-  return { area, sections, visible, drawer };
+  return { area, sections, visible, overlay, selectSection };
 }
