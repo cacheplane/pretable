@@ -109,7 +109,18 @@ export function pivotPlan<TRow>(
   };
 }
 
+// Avoid constructing decimal strings (or negating an unbounded input) to
+// measure a bigint. Bound a single conversion to 4,096 digits plus its sign.
+const BIGINT_DIGITS = 4096;
+const BIGINT_LIMIT = BigInt(10) ** BigInt(BIGINT_DIGITS);
+const BIGINT_MIN = -BIGINT_LIMIT;
+const SMALL_BIGINT = BigInt(10) ** BigInt(20);
 function scalar(value: unknown): PretableGroupKey {
+  if (
+    typeof value === "bigint" &&
+    (value <= BIGINT_MIN || value >= BIGINT_LIMIT)
+  )
+    throw new PivotError("memory");
   if (
     value == null ||
     typeof value === "boolean" ||
@@ -121,11 +132,11 @@ function scalar(value: unknown): PretableGroupKey {
   throw new PivotError("unsupported-value");
 }
 function textBytes(value: PretableGroupKey) {
-  return typeof value === "string"
-    ? 2 * value.length
-    : typeof value === "bigint"
-      ? 2 * String(value).length
-      : 0;
+  if (typeof value === "string") return 2 * value.length;
+  if (typeof value !== "bigint") return 0;
+  const digits =
+    value > -SMALL_BIGINT && value < SMALL_BIGINT ? 20 : BIGINT_DIGITS;
+  return 2 * (digits + 1);
 }
 function exclusion<TRow>(
   plan: Plan<TRow>,

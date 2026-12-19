@@ -183,19 +183,19 @@ export function createPivotSession<
     }
     pending?.stop(reason);
   }
-  function retire() {
+  function detachReport() {
     if (accepted) {
       accepted.link.current = undefined;
       accepted.budget.close();
       accepted = undefined;
     }
-    close("stale");
   }
   function invalidate() {
     epoch++;
     const pending = building;
     building = undefined;
-    retire();
+    detachReport();
+    close("stale");
     pending?.stop("stale");
   }
   function revoke() {
@@ -374,8 +374,11 @@ export function createPivotSession<
         scan: project(root, plan, allocation, check),
         valid,
         publish(report) {
-          retire();
-          if (!valid()) throw new PivotError("stale");
+          // Scheduler cleanup may cancel this build or start another drill-through.
+          // Finish all callbacks before the atomic report swap.
+          close("stale");
+          if (!valid() || inspecting || page) throw new PivotError("stale");
+          detachReport();
           building = undefined;
           return publish(report, allocation);
         },

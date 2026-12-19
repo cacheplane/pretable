@@ -741,3 +741,76 @@ test("a synchronous scheduler cannot move scans into a caller's render or naviga
   expect(ready(await detail.finished).records).toHaveLength(4);
   model.dispose();
 });
+
+test("detail cleanup can cancel a replacement without retiring the valid report", async () => {
+  const queue: (() => void)[] = [];
+  let onCancel = () => {};
+  const model = createLocalRowModel({
+    rows: orders,
+    columns,
+    transitionClock: () => 0,
+    transitionScheduler: {
+      schedule(task) {
+        queue.push(task);
+        return () => onCancel();
+      },
+    },
+  });
+  const session = model.createPivot!(scopeStore());
+  const initial = session.build(config);
+  queue.shift()!();
+  const first = ready(await initial.finished);
+  const total = first.lookup(null, null);
+  const details = first.details(null, null);
+  const replacement = session.build({ ...config, measure: { kind: "count" } });
+  onCancel = () => replacement.cancel();
+  queue.pop()!();
+  expect((await replacement.finished).status).toBe("cancelled");
+  expect((await details.finished).status).toBe("stale");
+  expect(first.valid).toBe(true);
+  expect(first.lookup(null, null)).toEqual(total);
+  queue.shift()!();
+  const retry = session.build(config);
+  queue.shift()!();
+  expect(ready(await retry.finished).valid).toBe(true);
+  expect(first.valid).toBe(false);
+  model.dispose();
+});
+
+test.each([1, -1])(
+  "bounds bigint conversion on axes and detail fields before formatting (sign %i)",
+  async (sign) => {
+    const limit = BigInt(10) ** BigInt(4096);
+    const boundary = BigInt(sign) * (limit - BigInt(1));
+    const oversized = BigInt(sign) * limit;
+    const row = (region: bigint) => ({
+      ...orders[0]!,
+      region: region as unknown as string,
+    });
+    const model = createLocalRowModel({ rows: [row(boundary)], columns });
+    const session = model.createPivot!(
+      scopeStore({ detailFields: ["region"] }),
+    );
+    const report = ready(await session.build(config).finished);
+    expect(report.rows[0]!.value).toBe(boundary);
+    expect(
+      ready(await report.details(report.rows[0]!.key, null).finished).records[0]
+        ?.values.region,
+    ).toBe(boundary);
+    model.setRows([row(oversized)]);
+    expect(await session.build(config).finished).toMatchObject({
+      reason: "memory",
+    });
+    const detailOnly = ready(
+      await session.build({
+        ...config,
+        rows: "amount",
+        measure: { kind: "count" },
+      }).finished,
+    );
+    expect(await detailOnly.details(null, null).finished).toMatchObject({
+      reason: "memory",
+    });
+    model.dispose();
+  },
+);
