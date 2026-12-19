@@ -450,8 +450,17 @@ interface CachedEvaluation {
 
 const internals = Symbol("compiled-query-internals");
 
+export function hasLocalAuthority<TColumns>(
+  query: CompiledQuery<TColumns>,
+): boolean {
+  return (query as unknown as InternalCompiledQuery)[
+    internals
+  ].hasLocalAuthority();
+}
+
 interface InternalCompiledQuery {
   readonly [internals]: {
+    hasLocalAuthority(): boolean;
     semanticallyMatches(
       derivations: readonly RuntimeColumn[],
       query: RuntimeQuery,
@@ -1644,6 +1653,8 @@ class CompiledQueryPlan<TColumns>
    * would leave suppression latched at whatever it was on the first compile.
    */
   readonly [internals] = {
+    hasLocalAuthority: () =>
+      this.#filterAuthority === "engine" && this.#sortAuthority === "engine",
     semanticallyMatches: (
       derivations: readonly RuntimeColumn[],
       query: RuntimeQuery,

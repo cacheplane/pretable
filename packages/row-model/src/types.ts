@@ -1,3 +1,4 @@
+import type { PretablePivotScope, PretablePivotSession } from "./pivot-types";
 import type {
   PretableEngineSummary,
   PretableSummaryScope,
@@ -456,6 +457,8 @@ export interface PretableRowModel<
    * always returns an empty `changes` sequence.
    */
   changesSince(revision: number): PretableChangeSequence<TRowId>;
+  /** Starts a local pivot session, replacing any previous session on this model. */
+  createPivot?(scope: PretablePivotScope): PretablePivotSession;
   distinctValues<TColumnId extends PretableDistinctColumnIdOf<TColumns>>(
     columnId: TColumnId,
     options?: PretableDistinctValueOptions,
