@@ -13,6 +13,27 @@ import { stageCell, vetoChange, type HistoryCell } from "./patch";
 type GateResult =
   { value: unknown } | { reason: "not-editable" | "invalid"; message?: string };
 
+// Only the predicate result may cross the async boundary for an unsupported
+// display value. Never keep its input in a suspended validation frame.
+async function checkDisplayPermission<
+  Row extends PretableRow,
+  Id extends PretableRowId,
+>(
+  lease: PretableHistoryLease<Row, Id>,
+  history: HistorySource,
+  permission: boolean | Promise<boolean>,
+): Promise<GateResult | undefined> {
+  try {
+    const allowed = await waitForLease(history, lease, permission);
+    if (!lease.reserve(0)) return;
+    if (!allowed) return { reason: "not-editable" };
+    lease.cancel("unsupported");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (lease.reserve(24, message)) return { reason: "invalid", message };
+  }
+}
+
 async function gate<Row extends PretableRow, Id extends PretableRowId>(
   lease: PretableHistoryLease<Row, Id>,
   input: PretableEditInput<Row>,
@@ -32,12 +53,13 @@ async function gate<Row extends PretableRow, Id extends PretableRowId>(
       ((typeof currentValue === "object" && currentValue !== null) ||
         typeof currentValue === "function" ||
         typeof currentValue === "symbol");
-    if (!deferValue && !lease.reserve(0, currentValue)) return;
+    if (deferValue)
+      return checkDisplayPermission(lease, history, editable(input));
+    if (!lease.reserve(0, currentValue)) return;
     if (typeof editable === "function") {
       const allowed = await waitForLease(history, lease, editable(input));
       if (!lease.reserve(0)) return;
       if (!allowed) return { reason: "not-editable" };
-      if (deferValue && !lease.reserve(0, currentValue)) return;
     }
     let value: unknown;
     if (column.parseEditValue) value = column.parseEditValue(raw, input);

@@ -32,10 +32,11 @@ const props = {
   viewportHeight: 200,
   toolPanel: false,
 } as const;
-function app(getVersion?: (row: Row) => number) {
+function app(getVersion?: (row: Row) => number, generation?: () => number) {
   let current = initial;
   const history = createRowsHistory<Row, number>({
     ...config,
+    policy: generation ? { generation, authorize: () => true } : config.policy,
     getVersion,
     getRowId: (row) => row.id,
     getRow: () => current,
@@ -443,40 +444,133 @@ test.each([
   }
   expect(screen.queryByRole("textbox")).toBeNull();
 });
-test("releases the retry lease when a history subscriber closes the editor during begin", async () => {
-  const { history, row } = app();
-  let cancel!: () => void;
-  const validate = vi.fn(() => "invalid");
-  const schema = [
-    column.accessor("name", { type: "text", editable: true, validate }),
-  ] as const;
+test.each(["before", "during", "token only", "policy only"])(
+  "rejects stale retry validation (%s)",
+  async (when) => {
+    let version = 1;
+    let policy = 1;
+    const { history, row, replace } = app(
+      () => version,
+      () => policy,
+    );
+    const replacement = { ...initial, name: "new", active: true };
+    const update = () => {
+      replace(replacement);
+      version++;
+    };
+    const validate = vi.fn(async (value: unknown) => {
+      if (value === "secret") return "invalid";
+      if (when === "during") update();
+      return true as const;
+    });
+    const setValue = vi.fn(() => ({ name: "corrected" }));
+    const schema = [
+      column.accessor("name", {
+        type: "text",
+        editable: ({ row }: { row: Row }) => !row.active,
+        validate,
+        setValue,
+      }),
+    ] as const;
+    render(
+      <PretableSurface
+        {...props}
+        rows={[initial]}
+        columns={schema}
+        history={history}
+      />,
+    );
+    await act(async () => {
+      fireEvent.doubleClick(screen.getByRole("gridcell"));
+    });
+    const editor = screen.getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "secret" } });
+    await act(async () => {
+      fireEvent.keyDown(editor, { key: "Enter" });
+    });
+    expect(editor).toHaveAttribute("aria-invalid", "true");
+    if (when === "before") update();
+    if (when === "token only") version++;
+    if (when === "policy only") policy++;
+    await act(async () => {
+      fireEvent.change(editor, { target: { value: "corrected" } });
+      fireEvent.keyDown(editor, { key: "Enter" });
+    });
+    expect(history.getSnapshot().lastRefusal).toBe("stale");
+    expect(validate).toHaveBeenCalledTimes(when === "during" ? 2 : 1);
+    expect(setValue).not.toHaveBeenCalled();
+    expect(row()).toBe(
+      when === "before" || when === "during" ? replacement : initial,
+    );
+    expect(history.getSnapshot().undoCount).toBe(0);
+  },
+);
+test("reserves the original value again on every retry of an oversized edit", async () => {
+  const { history, row, replace } = app();
+  const large = { ...initial, name: "x".repeat(300000) };
+  replace(large);
   render(
     <PretableSurface
       {...props}
-      rows={[initial]}
-      columns={schema}
+      rows={[large]}
+      columns={columns}
       history={history}
-      onGridReady={(grid) => {
-        cancel = () => grid.cancelEdit();
-      }}
     />,
   );
   await edit();
-  const editor = screen.getByRole("textbox");
-  expect(editor).toHaveAttribute("aria-invalid", "true");
-  expect(history.getSnapshot().pending).toBeUndefined();
-  const unsubscribe = history.subscribe(() => {
-    if (history.getSnapshot().pending === "edit") cancel();
-  });
+  expect(history.getSnapshot().lastRefusal).toBe("limit");
+  const first = history.getSnapshot().lastResult!;
   await act(async () => {
-    fireEvent.keyDown(editor, { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
   });
-  unsubscribe();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(history.getSnapshot().pending).toBeUndefined();
-  expect(validate).toHaveBeenCalledOnce();
-  expect(row()).toBe(initial);
+  expect(history.getSnapshot().lastRefusal).toBe("limit");
+  expect(history.getSnapshot().lastResult?.requestId).toBeGreaterThan(
+    first.requestId,
+  );
+  expect(history.getSnapshot().lastResult?.pendingBytes).toBe(
+    first.pendingBytes,
+  );
+  expect(row()).toBe(large);
 });
+test.each(["grid", "history"])(
+  "releases the retry lease when a subscriber cancels via %s during begin",
+  async (source) => {
+    const { history, row } = app();
+    let cancel!: () => void;
+    const validate = vi.fn(() => "invalid");
+    const schema = [
+      column.accessor("name", { type: "text", editable: true, validate }),
+    ] as const;
+    render(
+      <PretableSurface
+        {...props}
+        rows={[initial]}
+        columns={schema}
+        history={history}
+        onGridReady={(grid) => {
+          cancel = () => grid.cancelEdit();
+        }}
+      />,
+    );
+    await edit();
+    const editor = screen.getByRole("textbox");
+    expect(editor).toHaveAttribute("aria-invalid", "true");
+    expect(history.getSnapshot().pending).toBeUndefined();
+    const unsubscribe = history.subscribe(() => {
+      if (history.getSnapshot().pending !== "edit") return;
+      if (source === "grid") cancel();
+      else history.cancelPending();
+    });
+    await act(async () => {
+      fireEvent.keyDown(editor, { key: "Enter" });
+    });
+    unsubscribe();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(history.getSnapshot().pending).toBeUndefined();
+    expect(validate).toHaveBeenCalledOnce();
+    expect(row()).toBe(initial);
+  },
+);
 test("retains the originating setter across a rerender during validation", async () => {
   let resolve!: (result: true) => void;
   const original = vi.fn(() => ({ name: "first" }));

@@ -22,6 +22,7 @@ import type { PretableLocale } from "../locale";
 interface Props {
   pivot: Pivot;
   drawer: ReactElement | null;
+  liveRegion: ReactElement | null;
   onInspectionClose: () => void;
   m: PretablePivotMessages;
   label: (id: string) => string;
@@ -96,6 +97,7 @@ function locate(report: PretablePivotReport, target: Target) {
 export function Report({
   pivot,
   drawer,
+  liveRegion,
   onInspectionClose,
   m,
   label,
@@ -388,6 +390,7 @@ export function Report({
       )}
       {inspection ? (
         <Details
+          liveRegion={liveRegion}
           inspection={inspection}
           current={report}
           fields={pivot.authority!.detailFields}
@@ -422,7 +425,8 @@ export function Report({
           }}
         />
       ) : (
-        drawer
+        // Native dialogs make all outside live regions inert.
+        (drawer ?? liveRegion)
       )}
     </div>
   );

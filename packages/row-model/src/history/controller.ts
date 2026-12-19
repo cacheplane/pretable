@@ -18,6 +18,7 @@ import {
 import type {
   PretableHistoryField,
   PretableHistoryLabel,
+  PretableHistoryLease,
   PretableHistoryController,
   PretableRowsHistoryOptions,
   PretableHistoryResult,
@@ -207,7 +208,9 @@ export function createHistory<
     const token = version(row, id);
     if (
       token === undefined ||
-      (expected !== undefined && !Object.is(version(expected, id), token)) ||
+      // A live version lookup can return today's token even for a stale row.
+      // Require the same displayed record before trusting the captured token.
+      (expected !== undefined && !Object.is(expected, row)) ||
       (req.rows.has(id) && !Object.is(req.versions.get(id), token))
     )
       throw new Refusal("stale");
@@ -524,7 +527,17 @@ export function createHistory<
           return false;
         }
       }
-      return {
+      // Keep only the original token and policy generation on the editor.
+      // A retry starts a new request, and getVersion may read a live store
+      // even when passed the old immutable row.
+      type EditGuard = { version: unknown; generation: Request["generation"] };
+      const lease: PretableHistoryLease<Row, Id> & {
+        ɵcaptureEdit(
+          id: Id,
+          row: Row,
+          guard?: EditGuard,
+        ): EditGuard | undefined;
+      } = {
         get remainingBytes() {
           return req === active ? req.budget.remaining : 0;
         },
@@ -545,15 +558,24 @@ export function createHistory<
         cancel(why) {
           cancel(req, why);
         },
-        capture(id, expected) {
-          if (active !== req || req.submitted) return false;
-          try {
-            capture(req, id, expected);
-            return true;
-          } catch (error) {
-            finish(req, refused(reason(error)));
-            return false;
-          }
+        capture: (id, expected) => reserve(() => capture(req, id, expected)),
+        ɵcaptureEdit(id, row, guard) {
+          const ok = reserve(() => {
+            capture(req, id, row);
+            if (
+              guard &&
+              (!Object.is(guard.version, req.versions.get(id)) ||
+                !Object.is(guard.generation, req.generation))
+            )
+              throw new Refusal("stale");
+          });
+          if (!ok) return;
+          return (
+            guard ?? {
+              version: req.versions.get(id),
+              generation: req.generation,
+            }
+          );
         },
         submit(
           cells,
@@ -597,6 +619,7 @@ export function createHistory<
           return req.promise;
         },
       };
+      return lease;
     },
     undo: () => replay("undo"),
     redo: () => replay("redo"),

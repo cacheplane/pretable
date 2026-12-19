@@ -1,5 +1,6 @@
 import {
   createElement,
+  type ReactElement,
   Fragment,
   useLayoutEffect,
   useRef,
@@ -26,6 +27,7 @@ export interface Inspection extends Target {
   name: string;
 }
 interface DetailsProps {
+  liveRegion: ReactElement | null;
   inspection: Inspection;
   current: PretablePivotReport | undefined;
   fields: readonly string[];
@@ -41,6 +43,7 @@ interface DetailsProps {
 }
 
 export function Details({
+  liveRegion,
   inspection,
   current,
   fields,
@@ -96,6 +99,7 @@ export function Details({
           )}
         </>
       )}
+      {liveRegion}
     </Modal>
   );
 }

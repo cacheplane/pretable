@@ -169,7 +169,7 @@ export interface PretableHistoryLease<
   reserve(bytes: number, ...values: unknown[]): boolean;
   /** Cancel only this lease. Safe after unmount or supersession. */
   cancel(reason?: PretableHistoryRefusal): void;
-  /** Capture the authoritative row. An optional expected row must have the same version. */
+  /** Capture the authoritative row. An optional expected row must be the same record. */
   capture(rowId: Id, row?: Row): boolean;
   /** Submit all accepted cells once, in target order. Include skipped counts separately. */
   submit(

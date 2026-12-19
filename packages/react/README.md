@@ -120,8 +120,10 @@ veto applies only to original gestures. Supply a direction-aware
 ### Application-owned rows
 
 Reuse the imports, rows and columns above. Keep all authoritative records,
-including those hidden by a filter. In this simple store, immutable row identity
-is the version. Verify every row before swapping any, then publish to React
+including those hidden by a filter. Return the same immutable records from
+`getRow` that you pass to React. The grid rejects an edit or paste if the
+displayed record has already been replaced. A custom `getVersion` can also
+detect changes during asynchronous validation. Verify every row before swapping any, then publish to React
 only after synchronous confirmation succeeds.
 
 ```tsx

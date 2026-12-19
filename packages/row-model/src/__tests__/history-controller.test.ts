@@ -875,3 +875,21 @@ it("checks paste counts against the rectangle and the actual submission", async 
     clipped: 7,
   });
 });
+
+it.each(["edit", "paste"] as const)(
+  "refuses a stale source at first %s capture with live version tokens",
+  (gesture) => {
+    let version = 0;
+    const { history, rows } = store({ getVersion: () => version });
+    const displayed = rows.get(1)!;
+    history.subscribe(() => {
+      if (history.getSnapshot().pending === gesture) {
+        rows.set(1, { ...displayed, locked: true });
+        version++;
+      }
+    });
+    const lease = history.begin(gesture)!;
+    expect(lease.capture(1, displayed)).toBe(false);
+    expect(history.getSnapshot().lastRefusal).toBe("stale");
+  },
+);

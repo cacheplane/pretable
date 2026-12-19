@@ -6369,6 +6369,17 @@ export function PretableSurface<
   // on `click` because a pointerdown does not always produce one.
   const pointerFocusRef = useRef(false);
 
+  const liveRegion = (
+    <div
+      aria-atomic="true"
+      aria-live="polite"
+      className="pt-sr-only"
+      data-pretable-live-region=""
+      role="status"
+    >
+      {history ? <span key={historySequence}>{liveMessage}</span> : liveMessage}
+    </div>
+  );
   const scrollViewport = (
     <div
       aria-colcount={drawnColumns.length}
@@ -6847,19 +6858,7 @@ export function PretableSurface<
         ),
       }}
     >
-      <div
-        aria-atomic="true"
-        aria-live="polite"
-        className="pt-sr-only"
-        data-pretable-live-region=""
-        role="status"
-      >
-        {history ? (
-          <span key={historySequence}>{liveMessage}</span>
-        ) : (
-          liveMessage
-        )}
-      </div>
+      {history && pivotView.visible ? null : liveRegion}
       <div
         aria-rowindex={1}
         data-pretable-header-row=""
@@ -8503,7 +8502,7 @@ export function PretableSurface<
     return (
       <PretableComponentsProvider value={resolvedComponents}>
         {controls}
-        {pivotView.area(verticalStack)}
+        {pivotView.area(verticalStack, history ? liveRegion : null)}
       </PretableComponentsProvider>
     );
   }
@@ -8528,7 +8527,7 @@ export function PretableSurface<
           data-pretable-tool-grid-area=""
           style={getToolPanelGridAreaStyle()}
         >
-          {pivotView.area(verticalStack)}
+          {pivotView.area(verticalStack, history ? liveRegion : null)}
         </div>
         {toolPanelSections.length > 0 && (
           <ToolPanel

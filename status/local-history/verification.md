@@ -1,5 +1,29 @@
 # Local history verification
 
+## Pre-merge confirmation · December 19
+
+At 05:30 Pacific, the unchanged probes on `100d877b` passed the 8 ms wall
+p95 limit. Each fresh process ran 20 warmups followed by 60 measured
+256-cell pastes on Node 24.20.0.
+
+|      Rows | Layout  | History p95 ms | Thread CPU p95 ms | Ordinary p95 ms |
+| --------: | ------- | -------------: | ----------------: | --------------: |
+| 1,000,000 | Flat    |          1.686 |             1.693 |           3.253 |
+|    10,000 | Grouped |          4.014 |             3.996 |           3.609 |
+| 1,000,000 | Grouped |          3.018 |             3.021 |           7.033 |
+
+All three cases recorded 60 revisions and zero evictions. Each operation
+evaluated 256 rows and copied zero order nodes. The four browser gate
+fixtures (20k and 100k rows, flat and grouped) passed with seed 505.
+Across fixtures, commit p95 reached 5.3 ms, the longest rebuild slice
+was 4.5 ms, and frame p95 reached 16.8 ms against a measured 16.95 ms
+budget. No long tasks, scroll drift or visible-row drift were observed.
+All 18 focused history, manual-window and eviction browser cases passed.
+
+These measurements precede the merge with the pivot release and the
+subsequent edit and paste validation fixes. The history timing interval
+starts after capture and validation.
+
 ## Quiet-host grouped paste rerun · December 18
 
 Both grouped 256-cell cases passed the unchanged **8 ms history commit wall

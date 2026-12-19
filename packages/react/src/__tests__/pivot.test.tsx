@@ -915,6 +915,11 @@ test("undo and redo refresh an open pivot and require reopening its detail recor
     await act(async () => {
       await history[direction]();
     });
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        direction === "undo" ? "Undid edit" : "Redid edit",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent(/changed/i);
     fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
     await waitFor(() =>
@@ -929,8 +934,10 @@ test("undo and redo refresh an open pivot and require reopening its detail recor
 test("switching to a pivot cancels a pending history paste from that surface", async () => {
   const editable = [
     { ...columns[0], editable: () => new Promise<boolean>(() => {}) },
-    ...columns.slice(1),
-  ];
+    columns[1],
+    columns[2],
+    columns[3],
+  ] as const;
   const model = createLocalRowModel({ rows, columns: editable });
   const history = createModelHistory(model, {
     owner: "orders",
