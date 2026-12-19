@@ -160,6 +160,8 @@ export function createPivotSession<
   const budget = new PivotBudget();
   let authority: PretablePivotScopeSnapshot | undefined;
   let generation = -1;
+  let latest: PretablePivotScopeSnapshot | undefined;
+  let observingNotification = false;
   let reading = false;
   let disposed = false;
   let unsubscribe: (() => void) | undefined;
@@ -203,6 +205,19 @@ export function createPivotSession<
     invalidate();
   }
 
+  // Record every observed generation, including revocations for which the
+  // host never requests a report. Only the original snapshot for the highest
+  // generation may authorize work.
+  function observe() {
+    const snapshot = scope.getSnapshot();
+    const version = snapshot?.generation;
+    if (Number.isSafeInteger(version) && version > generation) {
+      generation = version;
+      latest = snapshot;
+    }
+    return snapshot === latest ? snapshot : undefined;
+  }
+
   // Snapshot identity is the constant-time authorization check. Changed
   // generations require a fresh build even when source revision is unchanged.
   function current(fresh = false) {
@@ -210,18 +225,11 @@ export function createPivotSession<
     const before = epoch;
     reading = true;
     try {
-      const snapshot = scope.getSnapshot();
+      const snapshot = observe();
       if (before !== epoch || disposed) return;
       if (snapshot !== authority) {
         revoke();
-        if (
-          !fresh ||
-          !snapshot ||
-          !Number.isSafeInteger(snapshot.generation) ||
-          snapshot.generation <= generation
-        )
-          return;
-        generation = snapshot.generation;
+        if (!fresh || !snapshot || snapshot !== latest || disposed) return;
         if (
           typeof snapshot.sourceId !== "string" ||
           !snapshot.sourceId ||
@@ -412,15 +420,32 @@ export function createPivotSession<
       invalidate,
       scopeChanged() {
         // An earlier subscriber may already have started work for this generation.
-        if (reading) revoke();
-        else current();
+        if (!reading && unsubscribe) {
+          current();
+          return;
+        }
+        // getSnapshot or subscribe may itself synchronously notify. Capture
+        // the newer policy without permitting nested reads or unbounded recursion.
+        if (observingNotification) return;
+        observingNotification = true;
+        try {
+          observe();
+        } catch {
+          /* An unreadable store still expires all work. */
+        } finally {
+          revoke();
+          observingNotification = false;
+        }
       },
     },
   };
   const handle = sessionHandle(controller);
   try {
     const stop = scope.subscribe(handle.scopeChanged);
-    if (typeof stop === "function") unsubscribe = stop;
+    if (typeof stop === "function") {
+      unsubscribe = stop;
+      current();
+    }
   } catch {
     dispose();
   }

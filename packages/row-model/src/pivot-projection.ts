@@ -86,12 +86,27 @@ export function pivotPlan<TRow>(
       scope.detailFields.length * 64 +
       4 * (rows.length + cols.length + (value?.id.length ?? 0)),
   );
-  const details = scope.detailFields.map((id) => {
-    const column = columns.find((c) => c.id === id);
+  // Resolve each approved field once, in allowlist order. Consuming entries
+  // also rejects duplicates. Array iteration by index never skips holes.
+  const indexBytes = 96 * columns.length;
+  budget.reserve(indexBytes);
+  const byId = new Map<string, Column<TRow>>();
+  for (const column of columns) byId.set(column.id, column);
+  const details: Column<TRow>[] = [];
+  for (let i = 0; i < scope.detailFields.length; i++) {
+    const id = scope.detailFields[i];
+    if (
+      !Object.prototype.hasOwnProperty.call(scope.detailFields, i) ||
+      typeof id !== "string"
+    )
+      throw new PivotError("unavailable");
+    const column = byId.get(id);
     if (!column) throw new PivotError("unavailable");
+    byId.delete(id);
     budget.reserve(2 * id.length);
-    return column;
-  });
+    details.push(column);
+  }
+  budget.release(indexBytes);
   const config = Object.freeze({
     rows,
     columns: cols,
@@ -360,6 +375,7 @@ export function* inspect<
           check();
           budget.reserve(textBytes(value));
           values[field.id] = value;
+          yield;
         }
         if (plan.includeRowIds) budget.reserve(textBytes(rowId));
         records.push(

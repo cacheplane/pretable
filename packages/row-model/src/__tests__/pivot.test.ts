@@ -814,3 +814,95 @@ test.each([1, -1])(
     model.dispose();
   },
 );
+
+test.each(["notification", "read", "reentry"] as const)(
+  "retains the highest scope generation observed by %s before a fresh build",
+  async (mode) => {
+    const model = modelFor();
+    const scope = scopeStore({ generation: 2 });
+    let reenter = false;
+    const session = model.createPivot!({
+      ...scope,
+      getSnapshot() {
+        const snapshot = scope.getSnapshot();
+        if (reenter) {
+          reenter = false;
+          scope.change({ generation: 5, canInspect: false });
+        }
+        return snapshot;
+      },
+    });
+    const first = ready(await session.build(config).finished);
+    if (mode === "reentry") reenter = true;
+    else
+      scope.change(
+        { generation: 5, canInspect: false },
+        mode === "notification",
+      );
+    expect(first.valid).toBe(false);
+    await Promise.resolve();
+    for (const generation of [4, 5]) {
+      scope.change({ generation, canInspect: true });
+      expect((await session.build(config).finished).status).toBe("unavailable");
+    }
+    scope.change({ generation: 6, canInspect: true });
+    const recovered = ready(await session.build(config).finished);
+    expect(recovered.valid).toBe(true);
+    scope.change({ generation: 6, canInspect: true });
+    expect(recovered.valid).toBe(false);
+    expect((await session.build(config).finished).status).toBe("unavailable");
+    model.dispose();
+  },
+);
+
+test.each([
+  { name: "sparse", ids: new Array<string>(1) },
+  { name: "duplicated", ids: ["amount", "amount"] },
+  { name: "non-string", ids: [null as unknown as string] },
+])("rejects a $name detail allowlist before scheduling", async ({ ids }) => {
+  const model = modelFor();
+  const session = model.createPivot!(scopeStore({ detailFields: ids }));
+  expect((await session.build(config).finished).status).toBe("unavailable");
+  model.dispose();
+});
+
+test("a wide detail record yields between field accessors", async () => {
+  const queue: (() => void)[] = [];
+  let reads = 0;
+  const extra = Array.from({ length: 200 }, (_, i) => ({
+    ...columns[0],
+    id: "extra" + i,
+    accessor: (order: Order) => {
+      reads++;
+      return order.region;
+    },
+  }));
+  const model = createLocalRowModel({
+    rows: [orders[0]!],
+    columns: [...columns, ...extra] as const,
+    transitionScheduler: {
+      schedule(task) {
+        queue.push(task);
+        return () => {};
+      },
+    },
+    transitionMaxUnitsPerSlice: 1,
+  });
+  const session = model.createPivot!(
+    scopeStore({ detailFields: extra.map((field) => field.id) }),
+  );
+  const build = session.build(config);
+  while (queue.length) queue.shift()!();
+  const report = ready(await build.finished);
+  reads = 0;
+  const details = report.details(null, null);
+  queue.shift()!();
+  expect(reads).toBeLessThan(extra.length);
+  while (queue.length) queue.shift()!();
+  const page = ready(await details.finished);
+  expect(Object.keys(page.records[0]!.values)).toEqual(
+    extra.map((field) => field.id),
+  );
+  expect(reads).toBe(extra.length);
+  model.dispose();
+});
