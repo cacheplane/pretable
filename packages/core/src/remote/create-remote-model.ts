@@ -239,7 +239,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       return admitted;
     },
     prepareSession(session, generation) {
-      const epoch = retention.cache.snapshot().epoch;
+      const epoch = retention.cache.currentEpoch;
       const record: CacheRecord = {
         scope: generation,
         key: "session",
@@ -265,7 +265,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         if (!cost.ok || !input.current()) return;
         estimatedBytes = cost.value;
       }
-      const epoch = retention.cache.snapshot().epoch;
+      const epoch = retention.cache.currentEpoch;
       const expectedCommand = command;
       const refuseSummary = () => {
         if (!disposed && input.current() && "scope" in input.value)
@@ -294,7 +294,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         return;
       }
       if (disposed || command !== expectedCommand) return;
-      if (retention.cache.snapshot().epoch !== epoch) {
+      if (retention.cache.currentEpoch !== epoch) {
         retention.capacity = "stale-plan";
         refuseSummary();
         return;
@@ -303,7 +303,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       // its candidate workspace. The operation deadline bounds retries; no
       // historical candidate or extra provider request is retained.
       while (!disposed && input.current()) {
-        const attemptEpoch = retention.cache.snapshot().epoch;
+        const attemptEpoch = retention.cache.currentEpoch;
         const staged = await prepareCooperatively(
           retention.prepareSteps({
             additions: [record],
@@ -329,7 +329,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
           throw error;
         }
         if (!plan) {
-          if (retention.cache.snapshot().epoch !== attemptEpoch) continue;
+          if (retention.cache.currentEpoch !== attemptEpoch) continue;
           refuseSummary();
           return;
         }
@@ -360,19 +360,13 @@ export function createRemoteModel<TRow extends object, TColumns>(
             plan.discard();
             return;
           }
-          if (
-            !indexed.value ||
-            retention.cache.snapshot().epoch !== attemptEpoch
-          ) {
+          if (!indexed.value || retention.cache.currentEpoch !== attemptEpoch) {
             plan.discard();
             continue;
           }
         } catch {
           plan.discard();
-          if (
-            input.current() &&
-            retention.cache.snapshot().epoch !== attemptEpoch
-          )
+          if (input.current() && retention.cache.currentEpoch !== attemptEpoch)
             continue;
           if (input.current()) retention.capacity = "intent-capacity";
           refuseSummary();
@@ -382,8 +376,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
           evictions: plan.evictions,
           discard: () => plan.discard(),
           retry: () =>
-            input.current() &&
-            retention.cache.snapshot().epoch !== attemptEpoch,
+            input.current() && retention.cache.currentEpoch !== attemptEpoch,
           commit: () => {
             if (disposed || !input.current() || !plan.commit()) return false;
             if (input.root) viewQuery = query;

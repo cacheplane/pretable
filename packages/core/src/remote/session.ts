@@ -608,8 +608,9 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     if (!active(c) || c.frozen || !c.session || !c.validator) return;
     let request: PretableRemoteRangeRequest;
     try {
-      canonicalRemoteRoute(route);
       if (
+        !Array.isArray(route) ||
+        route.length > c.query.rowGroups.length ||
         !Number.isSafeInteger(start) ||
         !Number.isSafeInteger(end) ||
         start < 0 ||
@@ -617,17 +618,22 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         end - start > provider.capabilities.maxRangeSize
       )
         throw 0;
-      request = snapshotWire({ ...c.session, route, start, end });
+      // Reject non-scalar child keys before the validator snapshots their contents.
+      if (route.length) canonicalRemoteRoute(route);
+      const checked = c.validator.validateRequest({
+        ...c.session,
+        route,
+        start,
+        end,
+      });
+      if (!checked.ok) throw 0;
+      request = checked.value;
     } catch {
       handleError(c, { code: "invalid-query" });
       return;
     }
-    const checked = c.validator.validateRequest(request);
-    if (!checked.ok) {
-      handleError(c, { code: "invalid-query" });
-      return;
-    }
-    const key = rangeAddress(route, start, end),
+    if (!active(c) || c.frozen) return;
+    const key = rangeAddress(request.route, request.start, request.end),
       owner = ownerFor(c, key);
     if (!owns(c, key, owner)) return;
     c.requests.set(key, request);

@@ -858,3 +858,27 @@ it("starts the atomic response commit in a fresh task after preparation", async 
     vi.useRealTimers();
   }
 });
+
+it("checks metadata admission epochs without scanning resident diagnostics", async () => {
+  const { ModelRetention } = await import("../model-retention");
+  const retention = new ModelRetention<Row>({});
+  retention.begin(1);
+  const before = retention.cache.snapshot().epoch;
+  const snapshot = vi.spyOn(retention.cache, "snapshot");
+  const input = {
+    additions: [
+      {
+        scope: -1,
+        key: "request",
+        kind: "external" as const,
+        value: undefined,
+      },
+    ],
+  };
+  expect(retention.prepare(input)?.commit()).toBe(true);
+  expect(
+    retention.prepare({ ...input, expectedEpoch: before }),
+  ).toBeUndefined();
+  expect(retention.capacity).toBe("stale-plan");
+  expect(snapshot).not.toHaveBeenCalled();
+});
