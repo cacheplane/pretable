@@ -55,5 +55,5 @@ if (session) {
 
 ### Delivery
 
-- [ ] Run `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm api:check` and targeted browser/performance gates. Review the complete diff against main. Address failures at their source. Preserve all existing performance thresholds.
+- [x] Run `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm api:check` and targeted browser/performance gates. Review the complete diff against main. Address failures at their source. Preserve all existing performance thresholds.
 - [ ] Push the feature branch, open the PR against main and inspect each required check on its exact head. Merge only after successful validation and green CI. Verify the merge commit, production deployment, public example and release workflow. Report release PR separately if publishing requires another merge.
