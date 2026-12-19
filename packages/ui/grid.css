@@ -3053,6 +3053,9 @@
     font-size: var(--pretable-font-size-header);
     color: var(--pretable-text-dim);
   }
+  :where([data-pretable-pivot="details"] p) {
+    margin-block: 16px;
+  }
   :where([data-pretable-pivot="details"] h3) {
     font-size: 1.15em;
     margin: 0;

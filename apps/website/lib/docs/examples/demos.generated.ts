@@ -47,6 +47,7 @@ import kitSelectDemo from "../../../content/examples/kit-select/demo";
 import kitTextInputDemo from "../../../content/examples/kit-text-input/demo";
 import kitTextareaDemo from "../../../content/examples/kit-textarea/demo";
 import liveEventsGridDemo from "../../../content/examples/live-events-grid/demo";
+import localPivotDemo from "../../../content/examples/local-pivot/demo";
 import multiColumnSortDemo from "../../../content/examples/multi-column-sort/demo";
 import numberFormattingDemo from "../../../content/examples/number-formatting/demo";
 import overviewGridDemo from "../../../content/examples/overview-grid/demo";
@@ -115,6 +116,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "kit-text-input": kitTextInputDemo,
   "kit-textarea": kitTextareaDemo,
   "live-events-grid": liveEventsGridDemo,
+  "local-pivot": localPivotDemo,
   "multi-column-sort": multiColumnSortDemo,
   "number-formatting": numberFormattingDemo,
   "overview-grid": overviewGridDemo,

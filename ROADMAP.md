@@ -54,6 +54,14 @@ Preserve existing correctness, 60 Hz, zero-gap, and interaction-continuity gates
 while completing validation and release review. Package changelogs remain the
 source of truth for when the feature ships.
 
+## P5 — pivot tables and drill-through
+
+The [local pivot design](docs/superpowers/specs/2026-12-18-local-pivot-design.md)
+covers one row field, one column field and one measure over complete,
+authorized local data. This branch adds totals, paged read-only drill-through
+and React settings. Remote aggregation and inspection require a separate
+server authorization and revision contract.
+
 ## Next — saved views and local history
 
 1. Ship saved-view persistence: a versioned portable view document, migrations,
@@ -72,8 +80,8 @@ track. Applications continue to own domain schemas and policy.
    partial/stale/error state, and ordered resynchronization.
 2. Add revisioned mutations with command IDs, base revisions, optimistic and
    pessimistic execution, conflicts, rollback, retries, and resync.
-3. Develop domain-neutral analytical and manipulation features: pivot,
-   drill-through, context actions, export, range editing, fill, and row
+3. Develop domain-neutral analytical and manipulation features: remote pivots,
+   server drill-through, context actions, export, range editing, fill, and row
    creation/reordering. Applications own formulas and scenario semantics.
 4. Add provider-backed durable audit/version history, history UI,
    revert-as-new-command, redaction, retention hooks, and collaborative updates.

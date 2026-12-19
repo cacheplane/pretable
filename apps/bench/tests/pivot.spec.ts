@@ -1,0 +1,103 @@
+import { expect, test } from "@playwright/test";
+import {
+  collectFrameCadence,
+  deriveFrameCadence,
+  ROW_MODEL_GATE_CONTEXT,
+} from "../../../scripts/frame-cadence.mjs";
+
+test.use({ ...ROW_MODEL_GATE_CONTEXT });
+
+// The shared CI correctness job runs several workers. Reserve frame timing
+// for an idle local browser or the dedicated single-worker performance gate.
+const measure =
+  !process.env.CI || process.env.PRETABLE_BENCH_ROW_MODEL_GATE === "1";
+
+test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
+  page,
+  browser,
+}) => {
+  const cadence = measure
+    ? deriveFrameCadence(await collectFrameCadence())
+    : null;
+  await page.goto("/?pivot=1");
+  const pivot = page.getByRole("button", { name: "Pivot", exact: true });
+  await expect(pivot).toBeVisible();
+  await pivot.click();
+  const grid = page.getByRole("grid", { name: /Pivot/ });
+  await expect(grid).toHaveAttribute("aria-rowcount", "10002");
+  await expect(grid).toHaveAttribute("aria-colcount", "52");
+  await expect(grid.getByRole("gridcell", { name: /Grand total/ })).toHaveText(
+    "10,000",
+  );
+  await expect(
+    grid.getByRole("gridcell", { name: /^All regions, Q0,/ }),
+  ).toHaveText("200");
+  await expect(grid.getByRole("gridcell", { name: /^R0, Q1,/ })).toHaveText(
+    "—",
+  );
+
+  const result = await grid.evaluate(async (el) => {
+    const intervals: number[] = [];
+    const tick = () =>
+      new Promise<number>((resolve) => requestAnimationFrame(resolve));
+    const header = el.querySelector('[aria-rowindex="1"]')!;
+    const footer = el.querySelector('[aria-rowindex="10002"]')!;
+    const height = header.getBoundingClientRect().height;
+    const step = height / 2;
+    let previous = await tick();
+    let gaps = 0;
+    let drift = 0;
+    // Warm up the same vertical and horizontal scroll path for 30 frames.
+    for (let frame = 1; frame <= 150; frame++) {
+      el.scrollTop = frame * step;
+      el.scrollLeft = frame * step;
+      const now = await tick();
+      if (frame > 30) intervals.push(now - previous);
+      previous = now;
+      if (el.scrollTop !== frame * step || el.scrollLeft !== frame * step)
+        drift++;
+      const first = Math.floor(el.scrollTop / height);
+      const last =
+        Math.ceil(
+          (el.scrollTop + el.clientHeight - height - footer.clientHeight) /
+            height,
+        ) - 1;
+      if (
+        !el.querySelector('[aria-rowindex="' + (first + 2) + '"]') ||
+        !el.querySelector('[aria-rowindex="' + (last + 2) + '"]')
+      )
+        gaps++;
+    }
+    intervals.sort((a, b) => a - b);
+    return {
+      frames: intervals.length,
+      p95Ms: intervals[Math.ceil(0.95 * intervals.length) - 1],
+      gaps,
+      drift,
+      mounted: el.querySelectorAll('[role="row"]').length,
+    };
+  });
+  console.log(
+    JSON.stringify({
+      browser: browser.version(),
+      idleMs: cadence?.medianMs,
+      budgetMs: cadence?.budgetMs,
+      ...result,
+    }),
+  );
+  expect(result.frames).toBe(120);
+  expect(result.gaps).toBe(0);
+  expect(result.drift).toBe(0);
+  expect(result.mounted).toBeLessThan(32);
+  await grid.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    el.scrollTop = el.scrollHeight;
+  });
+  const last = grid.getByRole("gridcell", { name: /^R9999, Q49,/ });
+  await expect(last).toBeInViewport();
+  await expect(last).toHaveText("1");
+  const right = grid.getByRole("gridcell", { name: /^All regions, Q49,/ });
+  await expect(right).toHaveText("200");
+  expect((await right.boundingBox())!.x).toBe((await last.boundingBox())!.x);
+  if (cadence) expect(result.p95Ms).toBeLessThanOrEqual(cadence.budgetMs);
+});
