@@ -58,7 +58,20 @@ allowance. After 30 warm-up frames, 120 diagonal scroll frames had a p95
 of **16.80 ms**, zero missing viewport edges and zero offset drift.
 The report mounted 19 rows including header and totals. Jumping to the
 bottom right revealed R9999 × Q49 = 1, aligned with a column count of 200.
-The shared CI correctness job omits timing under concurrent load.
+
+Only the dedicated single-worker command above calibrates and enforces
+frame cadence. The full CI suite also uses one worker and checks scrolling
+correctness without timing. A repeat against the existing local preview
+returned the same timings. With each of `PRETABLE_BENCH_ADAPTER`,
+`PRETABLE_BENCH_SCENARIO`, `PRETABLE_BENCH_SCALE`, `PRETABLE_BENCH_SCRIPT`
+and `PRETABLE_BENCH_ROW_MODEL_GATE` set individually, Playwright skipped
+the fixture. Both checks below passed with zero gaps and zero drift and
+reported no timing metrics.
+
+```sh
+CI=1 pnpm bench:e2e -- --workers=1 --grep "scrolls a sparse"
+pnpm bench:e2e -- apps/bench/tests/pivot.spec.ts --workers=2
+```
 
 ## Website example
 

@@ -7,15 +7,32 @@ import {
 
 test.use({ ...ROW_MODEL_GATE_CONTEXT });
 
-// The shared CI correctness job runs several workers. Reserve frame timing
-// for an idle local browser or the dedicated single-worker performance gate.
-const measure =
-  !process.env.CI || process.env.PRETABLE_BENCH_ROW_MODEL_GATE === "1";
+// This fixture always mounts Pretable with its own dataset. A matrix
+// selection or the row-model gate must never collect its measurements.
+const selected = [
+  "PRETABLE_BENCH_ADAPTER",
+  "PRETABLE_BENCH_SCENARIO",
+  "PRETABLE_BENCH_SCALE",
+  "PRETABLE_BENCH_SCRIPT",
+  "PRETABLE_BENCH_ROW_MODEL_GATE",
+].filter((name) => process.env[name] !== undefined);
+test.skip(
+  selected.length > 0,
+  `Pivot fixture is independent of ${selected.join(", ")}.`,
+);
 
 test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
   page,
   browser,
-}) => {
+}, { config }) => {
+  // CI runs the whole suite with one worker. Only the dedicated pivot
+  // command opts into calibration and the frame budget. FullConfig.argv
+  // captures the runner's command line, unlike the worker's process.argv.
+  const files = config.argv.slice(3).filter((arg) => !arg.startsWith("-"));
+  const measure =
+    config.workers === 1 &&
+    files.length === 1 &&
+    files[0] === "apps/bench/tests/pivot.spec.ts";
   const cadence = measure
     ? deriveFrameCadence(await collectFrameCadence())
     : null;
@@ -36,7 +53,7 @@ test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
     "—",
   );
 
-  const result = await grid.evaluate(async (el) => {
+  const result = await grid.evaluate(async (el, measure) => {
     const intervals: number[] = [];
     const tick = () =>
       new Promise<number>((resolve) => requestAnimationFrame(resolve));
@@ -52,7 +69,7 @@ test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
       el.scrollTop = frame * step;
       el.scrollLeft = frame * step;
       const now = await tick();
-      if (frame > 30) intervals.push(now - previous);
+      if (measure && frame > 30) intervals.push(now - previous);
       previous = now;
       if (el.scrollTop !== frame * step || el.scrollLeft !== frame * step)
         drift++;
@@ -70,13 +87,17 @@ test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
     }
     intervals.sort((a, b) => a - b);
     return {
-      frames: intervals.length,
-      p95Ms: intervals[Math.ceil(0.95 * intervals.length) - 1],
+      ...(measure
+        ? {
+            frames: intervals.length,
+            p95Ms: intervals[Math.ceil(0.95 * intervals.length) - 1],
+          }
+        : {}),
       gaps,
       drift,
       mounted: el.querySelectorAll('[role="row"]').length,
     };
-  });
+  }, measure);
   console.log(
     JSON.stringify({
       browser: browser.version(),
@@ -85,7 +106,6 @@ test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
       ...result,
     }),
   );
-  expect(result.frames).toBe(120);
   expect(result.gaps).toBe(0);
   expect(result.drift).toBe(0);
   expect(result.mounted).toBeLessThan(32);
@@ -99,5 +119,8 @@ test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
   const right = grid.getByRole("gridcell", { name: /^All regions, Q49,/ });
   await expect(right).toHaveText("200");
   expect((await right.boundingBox())!.x).toBe((await last.boundingBox())!.x);
-  if (cadence) expect(result.p95Ms).toBeLessThanOrEqual(cadence.budgetMs);
+  if (cadence) {
+    expect(result.frames).toBe(120);
+    expect(result.p95Ms).toBeLessThanOrEqual(cadence.budgetMs);
+  }
 });
