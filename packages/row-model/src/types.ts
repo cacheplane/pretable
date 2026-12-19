@@ -457,6 +457,8 @@ export interface PretableRowModel<
    * always returns an empty `changes` sequence.
    */
   changesSince(revision: number): PretableChangeSequence<TRowId>;
+  /** Local processing authority only. A complete, authorized scope is also required. */
+  canPivot?(): boolean;
   /** Starts a local pivot session, replacing any previous session on this model. */
   createPivot?(scope: PretablePivotScope): PretablePivotSession;
   distinctValues<TColumnId extends PretableDistinctColumnIdOf<TColumns>>(

@@ -778,6 +778,11 @@ export function createLocalRowModel<
     maxUnitsPerSlice: options.transitionMaxUnitsPerSlice,
     instrumentation,
   });
+  const canPivot = () =>
+    !disposed &&
+    filterAuthority === "engine" &&
+    sortAuthority === "engine" &&
+    hasLocalAuthority(root.queryPlan);
   let pivot: ReturnType<typeof createPivotSession> | undefined;
   const distinctValues = createDistinctValueManager({
     getRoot: () => root,
@@ -1839,6 +1844,7 @@ export function createLocalRowModel<
       assertCommandAllowed("changes-since");
       return changeJournal.changesSince(revision, root.revision);
     },
+    canPivot,
     createPivot(scope: PretablePivotScope) {
       const previous = pivot;
       pivot = undefined;
@@ -1848,11 +1854,7 @@ export function createLocalRowModel<
           runtime: transitionRuntime,
           root: () => root,
           columns: () => derivations,
-          local: () =>
-            !disposed &&
-            filterAuthority === "engine" &&
-            sortAuthority === "engine" &&
-            hasLocalAuthority(root.queryPlan),
+          local: canPivot,
         },
         scope,
       );

@@ -1233,6 +1233,7 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
     };
     acquireSummaryScopes?(scopes: readonly PretableSummaryScope[]): () => void;
     applyTransaction(transaction: PretableTransaction<TRow, TRowId>): PretableMutationResult<TRowId>;
+    canPivot?(): boolean;
     changesSince(revision: number): PretableChangeSequence<TRowId>;
     // (undocumented)
     collapseAll(): PretableMutationResult<TRowId>;

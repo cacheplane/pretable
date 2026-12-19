@@ -906,3 +906,17 @@ test("a wide detail record yields between field accessors", async () => {
   expect(reads).toBe(extra.length);
   model.dispose();
 });
+
+test("reports local authority without starting a pivot session", () => {
+  const model = modelFor();
+  expect(model.canPivot?.()).toBe(true);
+  model.dispose();
+  expect(model.canPivot?.()).toBe(false);
+  const manual = createLocalRowModel({
+    rows: orders,
+    columns,
+    ɵsortAuthority: "external",
+  });
+  expect(manual.canPivot?.()).toBe(false);
+  manual.dispose();
+});
