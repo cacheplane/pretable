@@ -1,0 +1,277 @@
+import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import type {
+  PretablePivotScope,
+  PretablePivotScopeSnapshot,
+  PretablePivotSession,
+  PretablePivotReport,
+  PretablePivotConfig,
+  PretablePivotRequest,
+  PretablePivotResult,
+  PretablePivotFailure,
+} from "@pretable/core";
+
+interface Source {
+  canPivot?(): boolean;
+  createPivot?(scope: PretablePivotScope): PretablePivotSession;
+  getColumns(): readonly { id: string }[];
+  subscribe(listener: () => void): () => void;
+}
+
+interface State {
+  authority?: PretablePivotScopeSnapshot;
+  active?: boolean;
+  applied?: PretablePivotConfig;
+  report?: PretablePivotReport;
+  draft?: PretablePivotConfig;
+  pending?: "apply" | "refresh";
+  failure?: PretablePivotFailure["reason"];
+}
+const unavailable: State = {};
+const blank: PretablePivotConfig = {
+  rows: "",
+  columns: "",
+  measure: { kind: "count" },
+};
+
+function equal(
+  a: PretablePivotConfig | undefined,
+  b: PretablePivotConfig | undefined,
+) {
+  if (!a || !b) return a === b;
+  return (
+    a.rows === b.rows &&
+    a.columns === b.columns &&
+    a.measure.kind === b.measure.kind &&
+    (a.measure.kind === "count" ||
+      (b.measure.kind !== "count" && a.measure.field === b.measure.field))
+  );
+}
+
+// A model notification can invalidate a handle even without advancing the revision.
+// Keep one session and let the handle, not the revision number, decide what survives.
+function createStore(source: Source, scope: PretablePivotScope | undefined) {
+  let state: State = {};
+  let highest: PretablePivotScopeSnapshot | undefined;
+  let session: PretablePivotSession | undefined;
+  let request: PretablePivotRequest<PretablePivotResult> | undefined;
+  let notify: (() => void) | undefined;
+  let supplied: PretablePivotConfig | undefined;
+  let reading = false;
+  function publish(next: State) {
+    state = next;
+    notify?.();
+  }
+  function cancel() {
+    const old = request;
+    request = undefined;
+    old?.cancel();
+  }
+  function reset(next: State) {
+    cancel();
+    session?.dispose();
+    session = undefined;
+    publish(next);
+  }
+  function authority() {
+    if (!scope || !source.createPivot) return;
+    try {
+      const next = scope.getSnapshot();
+      if (
+        Number.isSafeInteger(next?.generation) &&
+        next.generation > (highest?.generation ?? -1)
+      )
+        highest = next;
+      if (
+        !next ||
+        next !== highest ||
+        !source.canPivot?.() ||
+        typeof next.sourceId !== "string" ||
+        !next.sourceId ||
+        next.coverage !== "complete" ||
+        next.canInspect !== true ||
+        !Array.isArray(next.detailFields) ||
+        !Array.isArray(next.pivotFields) ||
+        !next.detailFields.length
+      )
+        return;
+      if (state.authority === next) return next;
+      const schema = source.getColumns();
+      const allowed = new Set(next.detailFields);
+      const axes = new Set(next.pivotFields);
+      if (
+        allowed.size !== next.detailFields.length ||
+        schema.filter((c) => allowed.has(c.id)).length !== allowed.size ||
+        schema.filter((c) => axes.has(c.id)).length < 2
+      )
+        return;
+      return next;
+    } catch {
+      return;
+    }
+  }
+  function refresh() {
+    if (reading || !notify) return;
+    reading = true;
+    try {
+      const current = authority();
+      if (current !== state.authority) {
+        reset(current ? { authority: current } : {});
+        return;
+      }
+      if (!state.report || state.report.valid) return;
+      state = { ...state, report: undefined };
+      if (!request && state.applied) build(state.applied, "refresh");
+      else notify();
+    } finally {
+      reading = false;
+    }
+  }
+  function build(config: PretablePivotConfig, kind: "refresh" | "apply") {
+    if (!session || !state.active) return;
+    cancel();
+    const previous = { ...state, failure: undefined };
+    const owner = session;
+    const candidate = owner.build(config);
+    if (session !== owner) {
+      candidate.cancel();
+      return;
+    }
+    request = candidate;
+    publish({
+      ...previous,
+      pending: kind,
+      ...(kind === "apply" ? { draft: config } : {}),
+    });
+    void candidate.finished.then((result) => {
+      if (request !== candidate) return;
+      refresh();
+      if (request !== candidate) return;
+      request = undefined;
+      const report = state.report;
+      const rest = { ...state, report: undefined, pending: undefined };
+      if (result.status === "ready" && result.valid) {
+        publish({ ...rest, report: result, applied: result.config });
+      } else if (result.status === "stale" || result.status === "ready") {
+        // Invalidation during a cooperative scan: restart only the latest intent.
+        build(config, kind);
+      } else {
+        publish({
+          ...rest,
+          ...(report?.valid ? { report } : {}),
+          failure: result.reason,
+        });
+      }
+    });
+  }
+  function enter() {
+    refresh();
+    if (!scope || !state.authority || !source.createPivot || state.active)
+      return;
+    const expected = state.authority;
+    const candidate = source.createPivot(scope);
+    if (state.authority !== expected) {
+      candidate.dispose();
+      return;
+    }
+    session = candidate;
+    publish({ authority: expected, active: true });
+    if (supplied) build(supplied, "apply");
+  }
+  function exit() {
+    reset(state.authority ? { authority: state.authority } : {});
+  }
+  function discard() {
+    const { pending } = state;
+    const rest = {
+      ...state,
+      pending: undefined,
+      draft: undefined,
+      failure: undefined,
+    };
+    if (pending === "apply") cancel();
+    publish({
+      ...rest,
+      ...(pending === "refresh" ? { pending } : {}),
+      ...(state.applied ? { draft: state.applied } : {}),
+    });
+    if (!request && !state.report && state.applied)
+      build(state.applied, "refresh");
+  }
+  return {
+    // Mask cached UI state during a render that races a host publication.
+    // Cleanup belongs to the subscription or the next layout effect.
+    getSnapshot() {
+      if (!state.authority) return state;
+      try {
+        if (scope?.getSnapshot() === state.authority) return state;
+      } catch {
+        // Unreadable authority is never authorization.
+      }
+      return unavailable;
+    },
+    refresh,
+    subscribe(listener: () => void) {
+      if (!scope || !source.createPivot) return () => {};
+      notify = listener;
+      let detach: () => void;
+      try {
+        detach = scope.subscribe(refresh);
+        if (typeof detach !== "function") throw new Error();
+      } catch {
+        notify = undefined;
+        state = {};
+        return () => {};
+      }
+      const stop = source.subscribe(refresh);
+      refresh();
+      return () => {
+        notify = undefined;
+        stop();
+        detach();
+        reset({});
+      };
+    },
+    configure(config: PretablePivotConfig | undefined, enabled: boolean) {
+      const changed = !equal(supplied, config);
+      supplied = config;
+      if (!enabled && state.active) exit();
+      else if (changed && config && state.active) build(config, "apply");
+    },
+    enter,
+    exit,
+    discard,
+    change(draft: PretablePivotConfig) {
+      publish({ ...state, failure: undefined, draft });
+    },
+    apply() {
+      if (state.draft) build(state.draft, "apply");
+    },
+  };
+}
+
+export function usePivot(
+  source: Source,
+  scope: PretablePivotScope | undefined,
+  config: PretablePivotConfig | undefined,
+  enabled: boolean,
+) {
+  const store = useMemo(() => createStore(source, scope), [source, scope]);
+  const state = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+  );
+  useLayoutEffect(() => {
+    if (state === unavailable) store.refresh();
+    store.configure(config, enabled);
+  }, [store, config, enabled, state]);
+  const draft = state.draft ?? blank;
+  return {
+    ...store,
+    ...state,
+    draft,
+    eligible: enabled && !!state.authority,
+    dirty: !equal(draft, state.applied ?? blank),
+  };
+}
+export type Pivot = ReturnType<typeof usePivot>;

@@ -169,14 +169,6 @@ export function ToolPanel({
   // handle's own keydown below covers the focused-on-the-handle case and
   // stops propagation so the pane's Escape-to-rail-tab courtesy stays out
   // of a mere gesture cancel; this listener covers focus OUTSIDE the pane.
-  // The one gap is focus on a pane control mid-drag: the pane's React
-  // handler runs before this document listener (React attaches at the root
-  // container, an ancestor document reaches later) and its stopPropagation
-  // starves this catch-all — that Escape yanks focus to the rail tab and
-  // the drag survives until release. Tolerated rather than fixed: reaching
-  // it takes pressing a pointer on the seam and then focusing a pane
-  // control by other means mid-hold, and the row drags share the exact
-  // ordering (their register documents the same characteristic).
   useEffect(() => {
     if (!dragActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -270,7 +262,10 @@ export function ToolPanel({
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.defaultPrevented) {
               event.stopPropagation();
-              focusTab(railRef.current, tabId(active.id));
+              if (dragRef.current) {
+                event.preventDefault();
+                cancelDrag();
+              } else focusTab(railRef.current, tabId(active.id));
             }
           }}
         >

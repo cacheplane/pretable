@@ -51,6 +51,8 @@ import {
   useResolvedComponents,
   type PretableComponents,
 } from "./components/context";
+import type { PretablePivotOptions } from "./pivot/messages";
+import { usePivotView } from "./pivot/use-pivot-view";
 import { SummaryRows } from "./summary-rows";
 import { useSummary } from "./use-summary";
 import type { PretableSummaries } from "./summary";
@@ -132,11 +134,7 @@ import {
   getSeamStyle,
   getViewportStyle,
 } from "./styles";
-import {
-  ColumnsSection,
-  ToolPanel,
-  resolveToolPanelRoster,
-} from "./tool-panel";
+import { ColumnsSection, ToolPanel } from "./tool-panel";
 import { PANE_MIN_WIDTH_PX, clampPaneWidth } from "./tool-panel/pane-resize";
 import { FiltersSection } from "./tool-panel/filters";
 import type { FilterRowColumn } from "./tool-panel/filters";
@@ -1358,6 +1356,8 @@ export interface PretableSurfaceSharedProps<
    * height rule — enabling it never reflows the surrounding layout.
    */
   toolPanel?: boolean | PretableToolPanelConfig;
+  /** Complete local sources only. One pivot session per model. */
+  pivot?: PretablePivotOptions;
   onGridReady?: (grid: PretableSurfaceGrid<TRow, TRowId, TColumns>) => void;
   renderBodyCell?: (
     input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>,
@@ -1925,6 +1925,7 @@ export function PretableSurface<
   selectFocusedRowOnArrowKey = false,
   tabBehavior = "exit",
   toolPanel = true,
+  pivot,
   viewportStyle,
   viewportHeight,
   copyWithHeaders,
@@ -4430,19 +4431,6 @@ export function PretableSurface<
       setFilterTree,
     ],
   );
-  // The RESOLVED roster the shell renders (SP4): `toolPanel.sections` selects,
-  // orders, and interleaves; absent, the resolver returns the built-ins as the
-  // SAME array (identity matters — the descriptor stability pin watches it).
-  // Validation lives here, so the throw escapes the render, per the config
-  // field's TSDoc.
-  const toolPanelSections = useMemo<readonly ToolPanelSectionDescriptor[]>(
-    () =>
-      resolveToolPanelRoster(
-        toolPanelConfig?.sections,
-        builtinToolPanelSections,
-      ),
-    [toolPanelConfig?.sections, builtinToolPanelSections],
-  );
   // Shared by the data-row and group-row cell refs: the focus-follow effect
   // looks a cell up by `rowId::columnId`, and a group cell that never
   // registered would leave DOM focus stranded on an unmounted data cell.
@@ -5142,9 +5130,12 @@ export function PretableSurface<
     // on one page never handle each other's paste.
     const node = viewportRef.current;
     if (!node) return;
-    node.addEventListener("paste", handlePaste);
+    const onPaste = (event: ClipboardEvent) => {
+      if (!node.closest("[hidden]")) handlePaste(event);
+    };
+    node.addEventListener("paste", onPaste);
     return () => {
-      node.removeEventListener("paste", handlePaste);
+      node.removeEventListener("paste", onPaste);
       pasteTokenRef.current += 1; // unmount invalidates an in-flight gate
     };
   }, [handlePaste]);
@@ -5342,6 +5333,33 @@ export function PretableSurface<
       (resultMeta.total.atLeast ?? 0) > summarySnapshot.sourceRowCount) ||
     processing?.filter === "external" ||
     processing?.sort === "external";
+  function selectSection(next: string | null) {
+    if (controlledToolSection === undefined) setUncontrolledToolSection(next);
+    toolPanelConfig?.onActiveSectionChange?.(next);
+  }
+  const pivotView = usePivotView({
+    options: pivot,
+    source: indexed.rowModel,
+    complete: !summaryLoadedOnly && !(model === undefined && rowsWriteRejected),
+    panel: toolPanelEnabled,
+    roster: toolPanelConfig?.sections,
+    builtins: builtinToolPanelSections,
+    active: activeToolSection,
+    select: selectSection,
+    width: toolLayoutWidth,
+    paneWidth: appliedPaneWidth,
+    viewportHeight,
+    label: labelForColumn,
+    columns: authoritativeColumns,
+    filters: rowModelSnapshot.query.filters,
+    locale,
+    beforeEnter: () => {
+      cancelControllerEdit();
+      closePopover();
+      pasteTokenRef.current += 1;
+    },
+  });
+  const toolPanelSections = pivotView.sections;
   const resolvedSummaries = useSummary({
     model: indexed.rowModel,
     snapshot: summarySnapshot,
@@ -6155,7 +6173,7 @@ export function PretableSurface<
       onCompositionStartCapture={composition.onCompositionStart}
       onCompositionEndCapture={composition.onCompositionEnd}
       onKeyDown={(event) => {
-        if (composition.isComposing(event)) return;
+        if (pivotView.visible || composition.isComposing(event)) return;
         // Esc during reorder drag cancels without engine mutation.
         if (
           (event.key === "Escape" || event.key === "Esc") &&
@@ -8185,10 +8203,14 @@ export function PretableSurface<
   // a portal — so the filter dialog and the column menus, which
   // `OverlayPortal` mounts into document.body, read the same resolved map as
   // the inline chrome.
-  if (!toolPanelEnabled || toolPanelSections.length === 0) {
+  if (
+    !toolPanelEnabled ||
+    (toolPanelSections.length === 0 &&
+      !toolPanelConfig?.sections?.includes("pivot"))
+  ) {
     return (
       <PretableComponentsProvider value={resolvedComponents}>
-        {verticalStack}
+        {pivotView.area(verticalStack)}
       </PretableComponentsProvider>
     );
   }
@@ -8212,48 +8234,45 @@ export function PretableSurface<
           data-pretable-tool-grid-area=""
           style={getToolPanelGridAreaStyle()}
         >
-          {verticalStack}
+          {pivotView.area(verticalStack)}
         </div>
-        <ToolPanel
-          railLabel={effectiveMessages.toolPanelLabel()}
-          resizeLabel={effectiveMessages.toolPanelResizeLabel()}
-          sections={toolPanelSections}
-          activeSection={activeToolSection}
-          onActiveSectionChange={(next) => {
-            if (controlledToolSection === undefined) {
-              setUncontrolledToolSection(next);
-            }
-            toolPanelConfig?.onActiveSectionChange?.(next);
-          }}
-          paneWidthPx={appliedPaneWidth}
-          paneBounds={paneBounds}
-          // Every write path clamps then reports — the shell hands over raw
-          // gesture output, and this is the one place the bounds are applied
-          // so the controlled and uncontrolled forms cannot drift.
-          onPaneWidthChange={(next) => {
-            const clamped =
-              next === null ? null : clampPaneWidth(next, paneBounds);
-            if (controlledPaneWidth === undefined) {
-              setUncontrolledPaneWidth(clamped);
-            }
-            toolPanelConfig?.onPaneWidthChange?.(clamped);
-          }}
-          // Reset (double-click / Enter on the handle): back to
-          // `defaultPaneWidthPx` when the consumer gave one, else to `null` —
-          // the untouched state, which clears the inline style and restores the
-          // stylesheet width (spec A5).
-          onPaneWidthReset={() => {
-            const fallback = toolPanelConfig?.defaultPaneWidthPx;
-            const next =
-              fallback === undefined
-                ? null
-                : clampPaneWidth(fallback, paneBounds);
-            if (controlledPaneWidth === undefined) {
-              setUncontrolledPaneWidth(next);
-            }
-            toolPanelConfig?.onPaneWidthChange?.(next);
-          }}
-        />
+        {toolPanelSections.length > 0 && (
+          <ToolPanel
+            railLabel={effectiveMessages.toolPanelLabel()}
+            resizeLabel={effectiveMessages.toolPanelResizeLabel()}
+            sections={toolPanelSections}
+            activeSection={pivotView.drawer ? null : activeToolSection}
+            onActiveSectionChange={selectSection}
+            paneWidthPx={appliedPaneWidth}
+            paneBounds={paneBounds}
+            // Every write path clamps then reports — the shell hands over raw
+            // gesture output, and this is the one place the bounds are applied
+            // so the controlled and uncontrolled forms cannot drift.
+            onPaneWidthChange={(next) => {
+              const clamped =
+                next === null ? null : clampPaneWidth(next, paneBounds);
+              if (controlledPaneWidth === undefined) {
+                setUncontrolledPaneWidth(clamped);
+              }
+              toolPanelConfig?.onPaneWidthChange?.(clamped);
+            }}
+            // Reset (double-click / Enter on the handle): back to
+            // `defaultPaneWidthPx` when the consumer gave one, else to `null` —
+            // the untouched state, which clears the inline style and restores the
+            // stylesheet width (spec A5).
+            onPaneWidthReset={() => {
+              const fallback = toolPanelConfig?.defaultPaneWidthPx;
+              const next =
+                fallback === undefined
+                  ? null
+                  : clampPaneWidth(fallback, paneBounds);
+              if (controlledPaneWidth === undefined) {
+                setUncontrolledPaneWidth(next);
+              }
+              toolPanelConfig?.onPaneWidthChange?.(next);
+            }}
+          />
+        )}
       </div>
     </PretableComponentsProvider>
   );
