@@ -51,6 +51,8 @@ import {
   useResolvedComponents,
   type PretableComponents,
 } from "./components/context";
+import type { PretablePivotOptions } from "./pivot/messages";
+import { usePivotView } from "./pivot/use-pivot-view";
 import { SummaryRows } from "./summary-rows";
 import { useSummary } from "./use-summary";
 import type { PretableSummaries } from "./summary";
@@ -132,11 +134,7 @@ import {
   getSeamStyle,
   getViewportStyle,
 } from "./styles";
-import {
-  ColumnsSection,
-  ToolPanel,
-  resolveToolPanelRoster,
-} from "./tool-panel";
+import { ColumnsSection, ToolPanel } from "./tool-panel";
 import { PANE_MIN_WIDTH_PX, clampPaneWidth } from "./tool-panel/pane-resize";
 import { FiltersSection } from "./tool-panel/filters";
 import type { FilterRowColumn } from "./tool-panel/filters";
@@ -1358,6 +1356,8 @@ export interface PretableSurfaceSharedProps<
    * height rule — enabling it never reflows the surrounding layout.
    */
   toolPanel?: boolean | PretableToolPanelConfig;
+  /** Complete local sources only. One pivot session per model. */
+  pivot?: PretablePivotOptions;
   onGridReady?: (grid: PretableSurfaceGrid<TRow, TRowId, TColumns>) => void;
   renderBodyCell?: (
     input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>,
@@ -1925,6 +1925,7 @@ export function PretableSurface<
   selectFocusedRowOnArrowKey = false,
   tabBehavior = "exit",
   toolPanel = true,
+  pivot,
   viewportStyle,
   viewportHeight,
   copyWithHeaders,
@@ -2331,6 +2332,10 @@ export function PretableSurface<
     observer.observe(el);
     toolLayoutObserverRef.current = observer;
   }, []);
+  const pivotSettings =
+    !!pivot &&
+    activeToolSection === "pivot" &&
+    (!toolPanelConfig?.sections || toolPanelConfig.sections.includes("pivot"));
   const paneBounds = useMemo(() => {
     if (toolLayoutWidth === null) {
       return { min: PANE_MIN_WIDTH_PX, max: null };
@@ -2340,11 +2345,20 @@ export function PretableSurface<
     // room for one 40px-minimum column beside a pinned selection column with
     // the scrollbar's gutter, a UX floor rather than a contract. `max` never
     // drops below `min`, or a small container would make the clamp oscillate.
-    const max = Math.max(PANE_MIN_WIDTH_PX, toolLayoutWidth - 36 - 160);
+    // The pivot needs both a label and a usable measure. An ongoing
+    // resize must not push its own handle into the temporary drawer.
+    const max = Math.max(
+      PANE_MIN_WIDTH_PX,
+      toolLayoutWidth - 36 - (pivotSettings ? 320 : 160),
+    );
     return { min: PANE_MIN_WIDTH_PX, max };
-  }, [toolLayoutWidth]);
+  }, [toolLayoutWidth, pivotSettings]);
   const appliedPaneWidth =
-    rawPaneWidth === null ? null : clampPaneWidth(rawPaneWidth, paneBounds);
+    rawPaneWidth === null
+      ? pivotSettings && paneBounds.max !== null && paneBounds.max < 264
+        ? paneBounds.max
+        : null
+      : clampPaneWidth(rawPaneWidth, paneBounds);
   // Clamp-and-report (spec A4): an incoming controlled/default width outside
   // bounds renders clamped, and the clamped value is reported back so a
   // persisted layout converges on what is actually drawn. The callback rides
@@ -2509,6 +2523,22 @@ export function PretableSurface<
   const rowSelectEnabled = rowSelectionColumn?.enabled ?? false;
   const rowSelectWidth = rowSelectionColumn?.width;
   const rowSelectPinned = rowSelectionColumn?.pinned;
+  // A new accessor invalidates a live report. Retain synthesized property
+  // readers across presentation changes, bounded by the current column set.
+  const [beginReaders] = useState(() => {
+    let readers = new Map<string, (row: TRow) => unknown>();
+    return () => {
+      const previous = readers;
+      readers = new Map();
+      return (id: string) => {
+        const read =
+          previous.get(id) ??
+          ((row: TRow) => (row as Record<string, unknown>)[id]);
+        readers.set(id, read);
+        return read;
+      };
+    };
+  });
   const authoritativeColumns = useMemo<PretableColumn<TRow>[]>(() => {
     if (model !== undefined) {
       // A model's columns are SCHEMA columns (they carry `accessor`/`value`),
@@ -2524,6 +2554,7 @@ export function PretableSurface<
             columns,
           ) as unknown as PretableColumn<TRow>[]);
     }
+    const propertyReader = beginReaders();
     return columns.map((source) => {
       const current = source as PretableColumn<TRow> & {
         readonly accessor?: (row: TRow) => unknown;
@@ -2531,9 +2562,7 @@ export function PretableSurface<
         readonly value?: (row: TRow) => unknown;
       };
       if (current.accessor !== undefined) return current;
-      const accessor =
-        current.value ??
-        ((row: TRow) => (row as Record<string, unknown>)[current.id]);
+      const accessor = current.value ?? propertyReader(current.id);
       return {
         ...current,
         // PROP-ONLY BY DESIGN. This infers a column TYPE from the DECLARED
@@ -2551,7 +2580,7 @@ export function PretableSurface<
         value: accessor,
       } as PretableColumn<TRow>;
     });
-  }, [columns, model]);
+  }, [columns, model, beginReaders]);
   const [valueFormatterCache] = useState(createValueFormatterCache);
   const valueFormatters = useMemo(
     () => valueFormatterCache.resolve(authoritativeColumns, locale),
@@ -4430,19 +4459,6 @@ export function PretableSurface<
       setFilterTree,
     ],
   );
-  // The RESOLVED roster the shell renders (SP4): `toolPanel.sections` selects,
-  // orders, and interleaves; absent, the resolver returns the built-ins as the
-  // SAME array (identity matters — the descriptor stability pin watches it).
-  // Validation lives here, so the throw escapes the render, per the config
-  // field's TSDoc.
-  const toolPanelSections = useMemo<readonly ToolPanelSectionDescriptor[]>(
-    () =>
-      resolveToolPanelRoster(
-        toolPanelConfig?.sections,
-        builtinToolPanelSections,
-      ),
-    [toolPanelConfig?.sections, builtinToolPanelSections],
-  );
   // Shared by the data-row and group-row cell refs: the focus-follow effect
   // looks a cell up by `rowId::columnId`, and a group cell that never
   // registered would leave DOM focus stranded on an unmounted data cell.
@@ -5142,9 +5158,12 @@ export function PretableSurface<
     // on one page never handle each other's paste.
     const node = viewportRef.current;
     if (!node) return;
-    node.addEventListener("paste", handlePaste);
+    const onPaste = (event: ClipboardEvent) => {
+      if (!node.closest("[hidden]")) handlePaste(event);
+    };
+    node.addEventListener("paste", onPaste);
     return () => {
-      node.removeEventListener("paste", handlePaste);
+      node.removeEventListener("paste", onPaste);
       pasteTokenRef.current += 1; // unmount invalidates an in-flight gate
     };
   }, [handlePaste]);
@@ -5342,6 +5361,77 @@ export function PretableSurface<
       (resultMeta.total.atLeast ?? 0) > summarySnapshot.sourceRowCount) ||
     processing?.filter === "external" ||
     processing?.sort === "external";
+  function selectSection(next: string | null) {
+    if (controlledToolSection === undefined) setUncontrolledToolSection(next);
+    toolPanelConfig?.onActiveSectionChange?.(next);
+  }
+  // Capture the DOM offsets before hiding the table. Its last native scroll
+  // event may still be queued, and a display:none scrollport reports zeros.
+  const tableScroll = useRef<{
+    model: typeof indexed.rowModel;
+    top: number;
+    left: number;
+  } | null>(null);
+  const pivotView = usePivotView({
+    options: pivot,
+    source: indexed.rowModel,
+    // Rows mode can extend or shrink the original column tuple through
+    // setDerivations. Only explicit models own their schema independently.
+    schema: pivot && model ? model.getColumns() : authoritativeColumns,
+    complete:
+      !summaryLoadedOnly &&
+      !(model === undefined && rowsWriteRejected) &&
+      indexed.rejectedWrites.derivations === null,
+    panel: toolPanelEnabled,
+    roster: toolPanelConfig?.sections,
+    builtins: builtinToolPanelSections,
+    active: activeToolSection,
+    select: selectSection,
+    width: toolLayoutWidth,
+    paneWidth: appliedPaneWidth,
+    viewportHeight,
+    label: labelForColumn,
+    columns: authoritativeColumns,
+    filters: rowModelSnapshot.query.filters,
+    locale,
+    beforeEnter: () => {
+      const el = viewportRef.current;
+      if (el)
+        tableScroll.current = {
+          model: indexed.rowModel,
+          top: el.scrollTop,
+          left: el.scrollLeft,
+        };
+      cancelControllerEdit();
+      closePopover();
+      pasteTokenRef.current += 1;
+    },
+  });
+  useLayoutEffect(() => {
+    if (pivotView.visible) return;
+    const saved = tableScroll.current;
+    tableScroll.current = null;
+    const el = viewportRef.current;
+    if (!saved || saved.model !== indexed.rowModel || !el) return;
+    // Immediately after display:none, Chromium may still substitute the
+    // viewport's intrinsic box for its scroll content under content-visibility:
+    // auto. Resolve the real extent for this write, then restore host styling.
+    const visibility = el.style.contentVisibility;
+    if (visibility === "auto") el.style.contentVisibility = "visible";
+    el.scrollTop = saved.top;
+    el.scrollLeft = saved.left;
+    // The browser clamps to the latest source size and the restored pane.
+    // Keep the virtualizer in sync even when no new scroll event is fired.
+    const viewport = {
+      scrollTop: el.scrollTop,
+      scrollLeft: el.scrollLeft,
+      height: bodyViewportHeight,
+      width: el.clientWidth,
+    };
+    if (visibility === "auto") el.style.contentVisibility = visibility;
+    grid.setViewport(viewport);
+  }, [pivotView.visible, indexed.rowModel, grid, bodyViewportHeight]);
+  const toolPanelSections = pivotView.sections;
   const resolvedSummaries = useSummary({
     model: indexed.rowModel,
     snapshot: summarySnapshot,
@@ -5591,6 +5681,7 @@ export function PretableSurface<
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      if (tableScroll.current) return;
       setViewportWidth((prev) =>
         prev === el.clientWidth ? prev : el.clientWidth,
       );
@@ -6155,7 +6246,7 @@ export function PretableSurface<
       onCompositionStartCapture={composition.onCompositionStart}
       onCompositionEndCapture={composition.onCompositionEnd}
       onKeyDown={(event) => {
-        if (composition.isComposing(event)) return;
+        if (pivotView.visible || composition.isComposing(event)) return;
         // Esc during reorder drag cancels without engine mutation.
         if (
           (event.key === "Escape" || event.key === "Esc") &&
@@ -6512,6 +6603,7 @@ export function PretableSurface<
         }
       }}
       onScroll={(event) => {
+        if (pivotView.visible) return;
         const el = event.currentTarget;
         setScrolled(el.scrollTop > 0);
         grid.setViewport({
@@ -8185,10 +8277,14 @@ export function PretableSurface<
   // a portal — so the filter dialog and the column menus, which
   // `OverlayPortal` mounts into document.body, read the same resolved map as
   // the inline chrome.
-  if (!toolPanelEnabled || toolPanelSections.length === 0) {
+  if (
+    !toolPanelEnabled ||
+    (toolPanelSections.length === 0 &&
+      !toolPanelConfig?.sections?.includes("pivot"))
+  ) {
     return (
       <PretableComponentsProvider value={resolvedComponents}>
-        {verticalStack}
+        {pivotView.area(verticalStack)}
       </PretableComponentsProvider>
     );
   }
@@ -8212,48 +8308,45 @@ export function PretableSurface<
           data-pretable-tool-grid-area=""
           style={getToolPanelGridAreaStyle()}
         >
-          {verticalStack}
+          {pivotView.area(verticalStack)}
         </div>
-        <ToolPanel
-          railLabel={effectiveMessages.toolPanelLabel()}
-          resizeLabel={effectiveMessages.toolPanelResizeLabel()}
-          sections={toolPanelSections}
-          activeSection={activeToolSection}
-          onActiveSectionChange={(next) => {
-            if (controlledToolSection === undefined) {
-              setUncontrolledToolSection(next);
-            }
-            toolPanelConfig?.onActiveSectionChange?.(next);
-          }}
-          paneWidthPx={appliedPaneWidth}
-          paneBounds={paneBounds}
-          // Every write path clamps then reports — the shell hands over raw
-          // gesture output, and this is the one place the bounds are applied
-          // so the controlled and uncontrolled forms cannot drift.
-          onPaneWidthChange={(next) => {
-            const clamped =
-              next === null ? null : clampPaneWidth(next, paneBounds);
-            if (controlledPaneWidth === undefined) {
-              setUncontrolledPaneWidth(clamped);
-            }
-            toolPanelConfig?.onPaneWidthChange?.(clamped);
-          }}
-          // Reset (double-click / Enter on the handle): back to
-          // `defaultPaneWidthPx` when the consumer gave one, else to `null` —
-          // the untouched state, which clears the inline style and restores the
-          // stylesheet width (spec A5).
-          onPaneWidthReset={() => {
-            const fallback = toolPanelConfig?.defaultPaneWidthPx;
-            const next =
-              fallback === undefined
-                ? null
-                : clampPaneWidth(fallback, paneBounds);
-            if (controlledPaneWidth === undefined) {
-              setUncontrolledPaneWidth(next);
-            }
-            toolPanelConfig?.onPaneWidthChange?.(next);
-          }}
-        />
+        {toolPanelSections.length > 0 && (
+          <ToolPanel
+            railLabel={effectiveMessages.toolPanelLabel()}
+            resizeLabel={effectiveMessages.toolPanelResizeLabel()}
+            sections={toolPanelSections}
+            activeSection={pivotView.overlay ? null : activeToolSection}
+            onActiveSectionChange={pivotView.selectSection}
+            paneWidthPx={appliedPaneWidth}
+            paneBounds={paneBounds}
+            // Every write path clamps then reports — the shell hands over raw
+            // gesture output, and this is the one place the bounds are applied
+            // so the controlled and uncontrolled forms cannot drift.
+            onPaneWidthChange={(next) => {
+              const clamped =
+                next === null ? null : clampPaneWidth(next, paneBounds);
+              if (controlledPaneWidth === undefined) {
+                setUncontrolledPaneWidth(clamped);
+              }
+              toolPanelConfig?.onPaneWidthChange?.(clamped);
+            }}
+            // Reset (double-click / Enter on the handle): back to
+            // `defaultPaneWidthPx` when the consumer gave one, else to `null` —
+            // the untouched state, which clears the inline style and restores the
+            // stylesheet width (spec A5).
+            onPaneWidthReset={() => {
+              const fallback = toolPanelConfig?.defaultPaneWidthPx;
+              const next =
+                fallback === undefined
+                  ? null
+                  : clampPaneWidth(fallback, paneBounds);
+              if (controlledPaneWidth === undefined) {
+                setUncontrolledPaneWidth(next);
+              }
+              toolPanelConfig?.onPaneWidthChange?.(next);
+            }}
+          />
+        )}
       </div>
     </PretableComponentsProvider>
   );

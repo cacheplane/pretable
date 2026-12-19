@@ -21,7 +21,7 @@ import type { ComponentType, ReactNode } from "react";
  *
  * @public
  */
-export type ToolPanelSectionId = "columns" | "filters" | "grouping";
+export type ToolPanelSectionId = "columns" | "filters" | "grouping" | "pivot";
 
 /**
  * A section id nameable in the tool panel's active-section fields: a
@@ -69,6 +69,7 @@ export interface PretableToolPanelSection {
  * through the same seam as built-ins.
  */
 export interface ToolPanelSectionDescriptor {
+  readonly pending?: boolean;
   readonly id: string;
   readonly icon: ComponentType<{ className?: string }>;
   readonly label: string;

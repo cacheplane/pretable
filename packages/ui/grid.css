@@ -2737,3 +2737,374 @@
     box-shadow: none;
   }
 }
+
+@layer pretable {
+  /* The pivot shares the rail, pane and theme with the source table. */
+  :where([data-pretable-pivot]) {
+    box-sizing: border-box;
+    font-family: var(--pretable-font-sans);
+    font-size: var(--pretable-font-size-cell);
+    color: var(--pretable-text-cell);
+  }
+  :where([data-pretable-pivot] button, [data-pretable-pivot] select) {
+    font: inherit;
+    color: inherit;
+    padding: 0 8px;
+    min-height: 32px;
+    border: 1px solid var(--pretable-rule);
+    border-radius: var(--pretable-radius-control, 6px);
+    background: var(--pretable-bg-grid);
+  }
+  :where([data-pretable-pivot] button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  :where([data-pretable-pivot] button:enabled:hover) {
+    background: var(--pretable-bg-hover);
+  }
+  :where([data-pretable-pivot] button:disabled) {
+    opacity: 0.55;
+    cursor: default;
+  }
+  :where(
+    [data-pretable-pivot] :focus-visible,
+    .pt-pivot-row [role="gridcell"]:focus
+  ) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: -2px;
+  }
+  :where(
+    [data-pretable-pivot="toolbar"],
+    .pt-pivot-caption,
+    .pt-pivot-actions,
+    .pt-pivot-line
+  ) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  :where([data-pretable-pivot="toolbar"], .pt-pivot-caption) {
+    min-height: 48px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--pretable-rule);
+    color: var(--pretable-text-dim);
+    background: var(--pretable-bg-grid);
+  }
+  :where([data-pretable-pivot="toolbar"]) {
+    flex-wrap: wrap;
+    font-size: var(--pretable-font-size-header);
+  }
+  :where([data-pretable-pivot="toolbar"] > span, .pt-pivot-row > div) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :where(.pt-pivot-buttons) {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--pretable-bg-toolbar);
+    padding: 4px;
+    border-radius: var(--pretable-radius);
+  }
+  :where(.pt-pivot-buttons button[aria-pressed="false"]) {
+    border-color: transparent;
+    background: transparent;
+  }
+  :where(
+    .pt-pivot-buttons button[aria-pressed="true"],
+    .pt-pivot-caption strong
+  ) {
+    color: var(--pretable-text-cell);
+    font-weight: 600;
+  }
+  :where([data-pretable-pivot="report"], [data-pretable-pivot="settings"]) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--pretable-bg-grid);
+  }
+  :where(.pt-pivot-caption) {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    overflow-y: auto;
+    max-height: 35%;
+  }
+  :where(.pt-pivot-caption strong) {
+    font-size: 1.14em;
+  }
+  :where(.pt-pivot-empty) {
+    margin: auto;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 16px;
+    padding: 16px;
+  }
+  :where(.pt-pivot-grid) {
+    container-type: inline-size;
+    flex: 1;
+    overflow: auto;
+    overflow-anchor: none;
+    scroll-padding-block: 40px 56px;
+    scroll-padding-inline: 144px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.pt-pivot-sheet) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  :where(.pt-pivot-row) {
+    display: flex;
+    height: 40px;
+    flex: none;
+    background: var(--pretable-bg-grid);
+  }
+  :where(.pt-pivot-row > div) {
+    flex: 1 1 128px;
+    box-sizing: border-box;
+    text-align: end;
+    padding-inline: 16px;
+    line-height: 40px;
+    border-bottom: 1px solid var(--pretable-rule);
+    background: inherit;
+  }
+  :where(.pt-pivot-row > div:first-child) {
+    position: sticky;
+    inset-inline-start: 0;
+    text-align: start;
+    flex: 0 0 144px;
+    z-index: 1;
+  }
+  :where(.pt-pivot-row > div:last-child, .pt-pivot-header, .pt-pivot-footer) {
+    background: var(--pretable-bg-header);
+    font-weight: 600;
+  }
+  @container (min-width: 416px) {
+    :where(.pt-pivot-row > div:last-child) {
+      position: sticky;
+      inset-inline-end: 0;
+    }
+    :where(.pt-pivot-row > div) {
+      scroll-margin-inline-end: 128px;
+    }
+  }
+  :where(.pt-pivot-row [data-populated]) {
+    cursor: pointer;
+  }
+  :where(.pt-pivot-row [data-populated]:hover) {
+    background: var(--pretable-bg-selected);
+    color: var(--pretable-text-selected);
+  }
+  :where(.pt-pivot-header, .pt-pivot-footer) {
+    position: sticky;
+    z-index: 2;
+  }
+  :where(.pt-pivot-header) {
+    top: 0;
+    color: var(--pretable-text-dim);
+    font-size: var(--pretable-font-size-header);
+  }
+  :where(.pt-pivot-footer) {
+    margin-top: auto;
+    height: 56px;
+    bottom: 0;
+    box-shadow: 0 -1px var(--pretable-rule-header);
+  }
+  :where(.pt-pivot-footer > div) {
+    line-height: 56px;
+    border: 0;
+  }
+  :where(.pt-pivot-footer > div:last-child) {
+    font-weight: 700;
+    color: var(--pretable-text-selected);
+    background: var(--pretable-bg-selected);
+  }
+  :where([data-pretable-tool-section]:has(> [data-pretable-pivot="settings"])) {
+    padding: 0;
+  }
+  :where([data-pretable-pivot="settings"]) {
+    container-type: inline-size;
+    background: var(--pretable-bg-toolbar);
+    font-size: var(--pretable-font-size-header);
+  }
+  :where(.pt-pivot-controls) {
+    flex: 1;
+    overflow: auto;
+  }
+  :where(.pt-pivot-controls fieldset) {
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    border: 0;
+    margin: 0;
+    min-inline-size: 0;
+    border-bottom: 1px solid var(--pretable-rule);
+    gap: 8px;
+  }
+  :where(.pt-pivot-controls label) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  :where(.pt-pivot-controls label span) {
+    flex: 0 1 5em;
+    overflow-wrap: anywhere;
+  }
+  :where(.pt-pivot-controls select) {
+    flex: 1 1 8em;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :where(.pt-pivot-drawer-error) {
+    padding: 8px 16px;
+    overflow: auto;
+    max-height: 30%;
+  }
+  :where(.pt-pivot-actions) {
+    box-sizing: border-box;
+    min-height: 56px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--pretable-rule-header);
+    padding: 8px 16px;
+  }
+  :where(.pt-pivot-actions [data-primary]) {
+    border-color: var(--pretable-focus-ring);
+    background: var(--pretable-focus-ring);
+    color: var(--pretable-bg-grid);
+  }
+  :where([data-pretable-pivot] [role="alert"]) {
+    color: var(--pretable-text-error);
+  }
+  :where(dialog[data-pretable-pivot]) {
+    background: var(--pretable-bg-grid);
+    border: 1px solid var(--pretable-rule);
+    border-radius: var(--pretable-radius);
+    padding: 16px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+  }
+  :where(dialog[data-pretable-pivot])::backdrop {
+    background: rgb(0 0 0 / 30%);
+  }
+  :where(dialog[data-pretable-pivot="drawer"]) {
+    margin: 0;
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    width: 320px;
+    height: 100dvh;
+    max-height: none;
+    padding: 0;
+    border-radius: 0;
+  }
+  :where([data-pretable-pivot="settings"] > .pt-pivot-line) {
+    padding: 8px 16px;
+  }
+  :where(.pt-pivot-records) {
+    overflow: auto;
+    max-height: 50dvh;
+    margin-bottom: 16px;
+  }
+  :where(.pt-pivot-records table) {
+    border-collapse: collapse;
+    width: 100%;
+    text-align: start;
+  }
+  :where(.pt-pivot-records th, .pt-pivot-records td) {
+    padding: 8px 16px;
+    text-align: start;
+    border-bottom: 1px solid var(--pretable-rule);
+  }
+  :where(.pt-pivot-records th) {
+    position: sticky;
+    top: 0;
+    background: var(--pretable-bg-header);
+  }
+  :where([data-pretable-tool-tab][data-pretable-pending]) {
+    position: relative;
+  }
+  :where([data-pretable-tool-tab][data-pretable-pending])::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    inset-inline-end: 3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pretable-focus-ring);
+  }
+  :where(.pt-pivot-heading, .pt-pivot-result > div) {
+    display: grid;
+    gap: 4px;
+  }
+  :where(
+    .pt-pivot-heading span,
+    .pt-pivot-result span,
+    [data-pretable-pivot="details"] p
+  ) {
+    font-size: var(--pretable-font-size-header);
+    color: var(--pretable-text-dim);
+  }
+  :where([data-pretable-pivot="details"] p) {
+    margin-block: 16px;
+  }
+  :where([data-pretable-pivot="details"] h3) {
+    font-size: 1.15em;
+    margin: 0;
+  }
+  :where(.pt-pivot-result) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 16px;
+    background: var(--pretable-bg-toolbar);
+    padding: 16px;
+    border-radius: var(--pretable-radius-control, 6px);
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.pt-pivot-result strong) {
+    font-size: 1.5em;
+  }
+  :where(.pt-pivot-records [data-number]) {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-pretable-pivot="details"]) {
+    width: 520px;
+  }
+  :where([data-pretable-pivot] button) {
+    min-width: 32px;
+  }
+  @container (max-width: 415px) {
+    :where(.pt-pivot-sheet) {
+      --pt-label: 104px;
+      --pt-number: 88px;
+    }
+    :where(.pt-pivot-row > div:first-child) {
+      flex-basis: 104px;
+    }
+    :where(.pt-pivot-row > div) {
+      padding-inline-end: 8px;
+    }
+    :where(.pt-pivot-row > div:not(:first-child)) {
+      flex-basis: 88px;
+      padding-inline-start: 8px;
+    }
+  }
+  @media (pointer: coarse) {
+    :where([data-pretable-pivot] button, [data-pretable-pivot] select) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+}

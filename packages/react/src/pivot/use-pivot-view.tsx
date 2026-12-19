@@ -1,0 +1,257 @@
+import {
+  cloneElement,
+  createElement,
+  Fragment,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type HTMLAttributes,
+} from "react";
+import { asSurfaceNodes } from "../filter-tree";
+import type { PretableLocale } from "../locale";
+import type { PretableToolPanelConfig } from "../pretable-surface";
+import {
+  resolveToolPanelRoster,
+  type ToolPanelSectionDescriptor,
+} from "../tool-panel";
+import { defaults, filterLabel, type PretablePivotOptions } from "./messages";
+import { Modal } from "./modal";
+import { Report } from "./report";
+import { usePivot } from "./runtime";
+import { PivotIcon, Settings } from "./settings";
+
+interface Args {
+  options: PretablePivotOptions | undefined;
+  source: Parameters<typeof usePivot>[0];
+  complete: boolean;
+  panel: boolean;
+  roster: PretableToolPanelConfig["sections"];
+  builtins: readonly ToolPanelSectionDescriptor[];
+  active: string | null;
+  select: (section: string | null) => void;
+  width: number | null;
+  paneWidth: number | null;
+  viewportHeight: number;
+  label: (id: string) => string;
+  columns: readonly { id: string; type?: string }[];
+  schema: readonly { id: string; type?: string }[];
+  filters: readonly unknown[];
+  locale: PretableLocale | undefined;
+  beforeEnter: () => void;
+}
+
+export function usePivotView({
+  options,
+  source,
+  complete,
+  panel,
+  roster,
+  builtins,
+  active,
+  select,
+  width,
+  paneWidth,
+  viewportHeight,
+  label,
+  columns,
+  schema,
+  filters,
+  locale,
+  beforeEnter,
+}: Args) {
+  const settings = panel && (!roster || roster.includes("pivot"));
+  const pivot = usePivot(
+    source,
+    options?.scope,
+    options?.config,
+    complete && (settings || !!options?.config),
+    schema,
+  );
+  const visible = !!pivot.active && pivot.eligible;
+  const m = options?.messages ? { ...defaults, ...options.messages } : defaults;
+  const prior = useRef<string | null>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+
+  const overlay =
+    visible &&
+    settings &&
+    active === "pivot" &&
+    width !== null &&
+    width - (paneWidth ?? 264) - 36 < 320;
+  // Closing inspection at a newly cramped width must leave focus in the
+  // report. Keep the drawer deferred even if a controlled host delays closing.
+  const [deferred, setDeferred] = useState(false);
+  if (deferred && !overlay) setDeferred(false);
+  const drawer = overlay && !deferred;
+  function selectSection(section: string | null) {
+    setDeferred(false);
+    select(section);
+  }
+  const restoreRail = useRef(false);
+  function dismiss() {
+    restoreRail.current = true;
+    select(null);
+  }
+  useLayoutEffect(() => {
+    // The native modal keeps its siblings inert until it unmounts.
+    if (!restoreRail.current || drawer) return;
+    restoreRail.current = false;
+    wrapper.current
+      ?.closest("[data-pretable-tool-layout]")
+      ?.querySelector<HTMLElement>(
+        '[data-pretable-tool-tab][data-pretable-section="pivot"]',
+      )
+      ?.focus();
+  });
+  const fields = useMemo(() => {
+    if (!visible) return [];
+    const axes = new Set(pivot.authority?.pivotFields);
+    return columns
+      .filter((c) => axes.has(c.id))
+      .map((c) => ({
+        id: c.id,
+        label: label(c.id),
+        numeric: c.type === "number",
+      }));
+  }, [columns, label, pivot.authority, visible]);
+  const numeric = useMemo(
+    () =>
+      new Set(
+        visible
+          ? columns.filter((c) => c.type === "number").map((c) => c.id)
+          : [],
+      ),
+    [columns, visible],
+  );
+  const content =
+    visible && settings ? (
+      <Settings
+        m={m}
+        fields={fields}
+        pivot={pivot}
+        dismiss={dismiss}
+        drawer={drawer}
+      />
+    ) : null;
+  const tableSections = useMemo(
+    () =>
+      resolveToolPanelRoster(
+        roster?.includes("pivot")
+          ? roster.filter((item) => item !== "pivot")
+          : roster,
+        builtins,
+      ),
+    [builtins, roster],
+  );
+  const descriptor: ToolPanelSectionDescriptor | undefined = content
+    ? {
+        id: "pivot",
+        label: pivot.dirty ? m.settings + ", " + m.pending : m.settings,
+        icon: PivotIcon,
+        pending: pivot.dirty,
+        render: () => content,
+      }
+    : undefined;
+  const sections = descriptor
+    ? resolveToolPanelRoster(roster, [...builtins, descriptor])
+    : tableSections;
+  const filter = visible ? filterLabel(m, label, asSurfaceNodes(filters)) : "";
+  const applyPending = useRef(false);
+  useLayoutEffect(() => {
+    if (
+      applyPending.current &&
+      !pivot.pending &&
+      drawer &&
+      !pivot.failure &&
+      !pivot.dirty
+    )
+      dismiss();
+    applyPending.current = pivot.pending === "apply";
+  });
+  function area(table: ReactElement<HTMLAttributes<HTMLDivElement>>) {
+    return (
+      <>
+        {pivot.eligible && (
+          <div ref={wrapper} data-pretable-pivot="toolbar">
+            <div className="pt-pivot-buttons">
+              <button
+                type="button"
+                aria-pressed={!visible}
+                onClick={() => {
+                  if (visible) {
+                    pivot.exit();
+                    select(prior.current);
+                  }
+                }}
+              >
+                {m.table}
+              </button>
+              <button
+                type="button"
+                aria-pressed={visible}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!visible) {
+                    prior.current = active;
+                    beforeEnter();
+                    pivot.enter();
+                  }
+                  if (settings) selectSection("pivot");
+                }}
+              >
+                <PivotIcon />
+                {m.pivot}
+              </button>
+            </div>
+            {visible && (
+              <span title={filter}>
+                {m.filters} · {filter}
+              </span>
+            )}
+          </div>
+        )}
+        {visible
+          ? cloneElement(table, {
+              "aria-hidden": true,
+              hidden: true,
+              style: { ...table.props.style, display: "none" },
+            })
+          : table}
+        {visible && (
+          <div style={{ height: viewportHeight }}>
+            <Report
+              drawer={
+                drawer ? (
+                  <Modal name={m.settings} dismiss={dismiss} drawer>
+                    {content}
+                  </Modal>
+                ) : null
+              }
+              onInspectionClose={() => {
+                if (drawer) {
+                  setDeferred(true);
+                  select(null);
+                }
+              }}
+              pivot={pivot}
+              m={m}
+              label={label}
+              numeric={numeric}
+              filter={filter}
+              locale={locale}
+              openSettings={settings ? () => selectSection("pivot") : undefined}
+              openFilters={
+                panel && sections.some((s) => s.id === "filters")
+                  ? () => select("filters")
+                  : undefined
+              }
+            />
+          </div>
+        )}
+      </>
+    );
+  }
+  return { area, sections, visible, overlay, selectSection };
+}

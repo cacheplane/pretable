@@ -4,6 +4,7 @@ import { Nav } from "./components/Nav";
 import { BenchApp } from "./bench-app";
 import { detectBrowserVersion } from "./bench-runtime";
 import { WindowedHarness } from "./windowed-harness";
+import { PivotHarness } from "./pivot-harness";
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION as string;
 /**
@@ -21,6 +22,7 @@ if (typeof document !== "undefined" && BENCH_BUILD_ID) {
 
 export function App() {
   const search = window.location.search;
+  if (new URLSearchParams(search).get("pivot") === "1") return <PivotHarness />;
 
   // `?windowed=1` bypasses the whole scripted P0a measurement apparatus for a
   // minimal, telemetry-free harness — see windowed-harness.tsx for why.

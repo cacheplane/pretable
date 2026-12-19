@@ -716,8 +716,11 @@ describe("indexed PretableSurface", () => {
 
     const view = render(<Harness />);
     await commitQuantity(view, "45");
-    await waitFor(() => expect(view.queryByRole("textbox")).toBeNull());
-    expect(quantityCell(view)).toHaveTextContent("45");
+    // Reconciliation can close the editor before the measured row renders the new value.
+    await waitFor(() => {
+      expect(view.queryByRole("textbox")).toBeNull();
+      expect(quantityCell(view)).toHaveTextContent("45");
+    });
   });
 
   test("rows-mode rejection restores the draft with an error and no revision", async () => {

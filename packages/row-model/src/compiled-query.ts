@@ -12,6 +12,7 @@ import type {
   PretableRowId,
 } from "./column-types";
 import { lowerCalendarDateAggregate } from "./calendar-date-aggregates";
+import { sameAccessor } from "./direct-accessor";
 import { PretableRowModelError } from "./errors";
 import type { AggregateTreeLeaf } from "./persistent/aggregate-tree";
 import {
@@ -450,8 +451,17 @@ interface CachedEvaluation {
 
 const internals = Symbol("compiled-query-internals");
 
+export function hasLocalAuthority<TColumns>(
+  query: CompiledQuery<TColumns>,
+): boolean {
+  return (query as unknown as InternalCompiledQuery)[
+    internals
+  ].hasLocalAuthority();
+}
+
 interface InternalCompiledQuery {
   readonly [internals]: {
+    hasLocalAuthority(): boolean;
     semanticallyMatches(
       derivations: readonly RuntimeColumn[],
       query: RuntimeQuery,
@@ -1124,7 +1134,10 @@ function derivationsEqualForPlan(
     if (column.id !== other.id || column.type !== other.type) return false;
     if (!semanticValueEqual(column.aggregate, other.aggregate)) return false;
     if (column.aggregate !== undefined) accessorIds.add(column.id);
-    if (accessorIds.has(column.id) && column.accessor !== other.accessor)
+    if (
+      accessorIds.has(column.id) &&
+      !sameAccessor(column.accessor, other.accessor)
+    )
       return false;
     if (comparatorIds.has(column.id) && column.compare !== other.compare)
       return false;
@@ -1644,6 +1657,8 @@ class CompiledQueryPlan<TColumns>
    * would leave suppression latched at whatever it was on the first compile.
    */
   readonly [internals] = {
+    hasLocalAuthority: () =>
+      this.#filterAuthority === "engine" && this.#sortAuthority === "engine",
     semanticallyMatches: (
       derivations: readonly RuntimeColumn[],
       query: RuntimeQuery,

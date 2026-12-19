@@ -79,6 +79,7 @@ The modes are mutually exclusive: do not pass `rows` or `getRowId` with `model`.
 | Editing            | rows mode: `onRowChange`; model mode: `beforeRowChange`; shared: `onPaste`                 |
 | Clipboard          | `onCopy`, `copyToClipboard`, `copyWithHeaders`, `messages`                                 |
 | Grouping           | `groupPanel`, `groupColumn`, `hideGroupedColumns`, `initialExpansion`                      |
+| Local analysis     | `pivot` — [local pivots and drill-through](#local-pivots-and-drill-through)                |
 | Tool panel         | `toolPanel` — on by default; see [Tool panel](/docs/grid/tool-panel)                       |
 | Observation        | `onGridReady`, `onTelemetryChange`, `onRejectedWriteChange`                                |
 
@@ -99,6 +100,129 @@ For common semantic presentations, `PretableBadge`, `PretableDelta`, `PretableEn
 The rows-mode `query`/`onQueryChange` pair owns filters, sort, and grouping together. The `state` prop controls UI interaction and column-layout slices. In explicit-model mode, application code sends query and row mutations to `rowModel`; an `onGridReady` handle remains UI-only.
 
 See [Row grouping and aggregation](/docs/grid/grouping) for typed grouping, aggregate, expansion, and group-panel contracts. The optional `summaries` prop enables independent filtered/all-input totals with engine or server authority; see [summary rows](/docs/grid/grouping#grand-totals-and-summary-rows).
+
+## Local pivots and drill-through
+
+Choose **Pivot** to see the average amount of five fulfilled orders. The sixth
+order, worth 900, is cancelled. Open **West × Q2** to see 20, 30 and 40.
+West's total includes a Q1 order worth 10, so its average is 100 ÷ 4 = **25**.
+The East Q1 order worth zero brings the grand average to 100 ÷ 5 = **20**.
+Every total uses the underlying orders.
+
+<Example id="local-pivot" />
+
+**Add missing amount** adds a fourth West Q2 match. Only three amounts
+contribute, so the average stays 30. Open the cell to see why or switch to
+**Count rows** and apply to see four. **Load 201 orders** puts every order
+in West Q2 so you can page through three sets of records.
+
+### Set up a report
+
+Both `<Pretable>` and `<PretableSurface>` accept `pivot`. Pass a stable scope
+store and optionally a configuration to apply on entry or whenever its values
+change. Omit `config` to start with an empty setup form. Use `messages` inside
+`pivot` to localize the controls and announcements.
+
+```tsx
+<PretableSurface
+  ariaLabel="Orders"
+  rows={orders}
+  columns={columns}
+  viewportHeight={400}
+  pivot={{
+    scope,
+    config: {
+      rows: "region",
+      columns: "quarter",
+      measure: { kind: "avg", field: "amount" },
+    },
+    messages: { avg: "Average order" },
+  }}
+/>
+```
+
+Choose two different column IDs for the axes. Use `{ kind: "count" }` for
+matches or supply a `field` of type `"number"` for `"sum"`, `"avg"`, `"min"`
+or `"max"`. The active filters define membership. Selection, sort, collapsed
+groups and the visible viewport have no effect on it. Keys appear in first
+matching source order. Use deterministic scalar accessors, such as a quarter
+string derived from a date. Numeric 1 and text "1" stay separate.
+
+[Pivot settings](/docs/grid/tool-panel#pivot-settings) opens alongside the
+report or in a drawer on narrow screens. **Swap** previews an axis change in
+the form. The grid and its details use the applied settings until **Apply**
+succeeds. To provide your own settings with the panel disabled or an explicit
+section list that omits `"pivot"`, supply `config`.
+
+Use the arrow keys to move, **End** for a row total and **Ctrl+End** for the
+grand total. Click or press **Enter** on a populated cell to inspect matches.
+A dash means no matches. Zero is a real value. **No numeric values** means
+matches exist but none contributed. **Escape** closes details and returns focus
+to the cell when available. **Table** discards drafts and restores the table.
+
+### Authorize the source
+
+Only pass rows and columns the reader can already access. The scope controls
+pivoting and inspection only. The underlying table still has its source data.
+A virtualized local table can pivot a complete population. Partial pages,
+remote processing and evicting windows are ineligible.
+
+Implement `PretablePivotScope` with `getSnapshot()` and `subscribe(listener)`
+returning an unsubscribe function. See **scope.ts** in the example. Keep the
+same immutable snapshot until a change. Supply a nonempty `sourceId`,
+`coverage: "complete"`, `canInspect: true`, approved `pivotFields` for axes
+and measures, and at least one approved `detailFields` entry. Details expose
+those values in allowlist order. Set `includeRowIds: true` only when the
+underlying identifiers may also be disclosed.
+
+Increase the nonnegative integer `generation` and synchronously notify
+subscribers on source, schema, coverage or permission changes, including
+logout. Release your own cached data. A new generation clears the report and
+requires a fresh request. For ordinary data changes, commit new rows to the
+model. React refreshes the report, marks open details stale and offers
+**Reopen** only for the same populated cell.
+
+### Headless access and limits
+
+Use `model.createPivot?.(scope)` on a local row model from `@pretable/core`.
+A model has one session. Creating another replaces it, so avoid a second
+session alongside a React report on that model.
+
+```ts
+const session = model.createPivot?.(scope);
+if (session) {
+  try {
+    const request = session.build(config);
+    const report = await request.finished;
+    if (report.status === "ready" && report.valid) {
+      const grand = report.lookup(null, null);
+      if (grand?.matchCount) {
+        const page = await report.details(null, null).finished;
+        if (page.status === "ready") {
+          console.log(page.records.length);
+          page.close();
+        }
+      }
+    }
+  } finally {
+    session.dispose();
+  }
+}
+```
+
+Pass a key from `report.rows` or `report.columns` for a specific axis, or
+`null` for its total. Each lookup reports `value`, `matchCount` and
+`contributorCount`. Build and detail requests expose `cancel()` and
+`finished`. Check the result status and handle validity after asynchronous
+work. A new detail request or `next()` / `previous()` retires the old page.
+
+The limits are 100 data columns plus a total, 50,000 populated pairs, 32 MiB
+of estimated working storage including current and pending projections, 4,096
+decimal digits per bigint key or detail value, and 100 records per page.
+Narrow the filter or choose fields with fewer distinct values if a build
+exceeds a limit. Reports are read-only and support one measure. Nested axes,
+custom aggregators, server pivots, saved reports and pivot exports are outside
+this API.
 
 ## Server-applied filtering and sorting
 
