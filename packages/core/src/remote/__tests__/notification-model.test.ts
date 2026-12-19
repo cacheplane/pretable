@@ -11,6 +11,7 @@ import {
   type Columns,
 } from "./fixtures/responses";
 import type {
+  PretableRemoteExportAdapter,
   PretableRemoteProvider,
   PretableRemoteNotice,
   PretableRemoteResult,
@@ -33,6 +34,7 @@ function setup(
   rootCount = 2,
   ingressBytes?: number,
   blockSize = 100,
+  exportAdapter?: PretableRemoteExportAdapter,
 ) {
   let opens = 0;
   const watched: PretableRemoteWatchRequest[] = [];
@@ -131,6 +133,7 @@ function setup(
   };
   const model = createRemoteModel(provider, {
     notifications: true,
+    exportAdapter,
     blockSize,
     ...(ingressBytes ? { limits: { ingressBytes } } : {}),
   });
@@ -508,5 +511,182 @@ it("charges constant subscription metadata and publishes one status per burst", 
   expect(model.getDiagnostics()).toMatchObject({
     metadataBytes: 0,
     ingressBytes: 0,
+  });
+});
+
+describe("export from a watched result", () => {
+  const options = {
+    columns: ["value"],
+    registryVersion: "1",
+    idempotencyKey: "csv",
+  };
+  async function exporting(ignoreAbort = false) {
+    const create = vi.fn<PretableRemoteExportAdapter["create"]>(
+      async ({ session }) => ({
+        ok: true as const,
+        value: {
+          state: "ready" as const,
+          jobId: "job-" + session.resultToken,
+          createdAt: Date.now(),
+          queryKey: session.queryKey,
+          resultToken: session.resultToken,
+          filename: session.resultToken + ".csv",
+          format: "csv" as const,
+          recordCount: 3,
+          expiresAt: Date.now() + 60_000,
+        },
+      }),
+    );
+    const download = vi
+      .fn<PretableRemoteExportAdapter["download"]>()
+      .mockResolvedValue({ ok: true, value: undefined });
+    const f = setup(undefined, ignoreAbort, 2, undefined, 100, {
+      create,
+      download,
+      status: vi.fn(),
+      cancel: vi.fn(),
+    });
+    await f.model.setQuery(query);
+    await flush();
+    const job = f.model.exportJob!;
+    await job.start(options);
+    return { ...f, job, create, download };
+  }
+
+  it("keeps the original CSV through a notice and Refresh without exposing a feed cursor", async () => {
+    const { model, job, sends, create, download, reads } = await exporting();
+    try {
+      const original = job.getSnapshot();
+      expect(create.mock.calls[0]![0].session).not.toHaveProperty("changes");
+      sends[0]!({
+        ok: true,
+        value: { kind: "changed", previous: "A", cursor: "B" },
+      });
+      await flush();
+      expect(model.getNotificationStatus()).toBe("updates-available");
+      await model.refresh();
+      await flush();
+      expect(model.getStatus()).toMatchObject({
+        session: { resultToken: "B" },
+      });
+      expect(job.getSnapshot()).toBe(original);
+      expect(original.job).toMatchObject({ state: "ready", resultToken: "A" });
+      await job.download();
+      expect(download).toHaveBeenCalledWith("job-A", expect.anything());
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(reads).toHaveBeenCalledTimes(2);
+    } finally {
+      model.dispose();
+    }
+  });
+  it.each(["denial", "scope change"] as const)(
+    "clears download controls before feed abort on %s",
+    async (reason) => {
+      const { model, job, watched, sends, download } = await exporting();
+      try {
+        const observed: string[] = [];
+        const feeds: string[] = [];
+        job.subscribe(() => feeds.push(model.getNotificationStatus()));
+        watched[0]!.signal.addEventListener("abort", () => {
+          observed.push(job.getSnapshot().state);
+          void job.download();
+        });
+        if (reason === "denial") {
+          sends[0]!({
+            ok: false,
+            error: { code: "unauthorized", scope: "session" },
+          });
+        } else await model.setQuery({ ...query, authScope: "other" });
+        await flush();
+        expect(observed).toEqual(["idle"]);
+        expect(feeds).toEqual(["off"]);
+        expect(download).not.toHaveBeenCalled();
+        expect(job.getSnapshot()).toEqual({ state: "idle" });
+      } finally {
+        model.dispose();
+      }
+    },
+  );
+  it("stops the matching watch on export denial but preserves a newer watch", async () => {
+    const { model, job, watched, download } = await exporting();
+    try {
+      await model.refresh();
+      await flush();
+      download.mockResolvedValue({
+        ok: false,
+        error: { code: "unauthorized", scope: "session" },
+      });
+      await job.download();
+      expect(watched[1]!.signal.aborted).toBe(false);
+      expect(model.getStatus()).toMatchObject({
+        session: { resultToken: "B" },
+      });
+      await job.start({ ...options, idempotencyKey: "second" });
+      await job.download();
+      expect(watched[1]!.signal.aborted).toBe(true);
+      expect(model.getStatus().state).toBe("error");
+      expect(model.getNotificationStatus()).toBe("off");
+      expect(job.getSnapshot().job).toBeUndefined();
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it.each(["A", "B"] as const)(
+    "applies a late feed denial for A only to its own export while tracking %s",
+    async (retained) => {
+      const { model, job, sends, watched, download } = await exporting(true);
+      try {
+        await model.refresh();
+        if (retained === "B")
+          await job.start({ ...options, idempotencyKey: "new" });
+        sends[0]!({
+          ok: false,
+          error: { code: "unauthorized", scope: "session" },
+        });
+        await flush();
+        expect(model.getStatus()).toMatchObject({
+          state: "ready",
+          session: { resultToken: "B" },
+        });
+        expect(watched[1]?.signal.aborted).toBe(false);
+        expect(job.getSnapshot().job?.resultToken).toBe(
+          retained === "A" ? undefined : "B",
+        );
+        await job.download();
+        expect(download).toHaveBeenCalledTimes(retained === "A" ? 0 : 1);
+      } finally {
+        model.dispose();
+        sends[1]?.({ ok: true, value: { kind: "gap" } });
+      }
+    },
+  );
+  it("removes an old export on late session denial from a summary read", async () => {
+    const { model, job, provider, watched } = await exporting();
+    try {
+      let deny!: () => void;
+      provider.summary = () =>
+        new Promise((resolve) => {
+          deny = () =>
+            resolve({
+              ok: false,
+              error: { code: "unauthorized", scope: "session" },
+            });
+        });
+      const reading = model.requestSummary("filtered");
+      await flush();
+      await model.refresh();
+      deny();
+      await reading;
+      await flush();
+      expect(model.getStatus()).toMatchObject({
+        state: "ready",
+        session: { resultToken: "B" },
+      });
+      expect(watched[1]?.signal.aborted).toBe(false);
+      expect(job.getSnapshot().request).toBeUndefined();
+    } finally {
+      model.dispose();
+    }
   });
 });

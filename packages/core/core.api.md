@@ -1153,6 +1153,85 @@ export type PretableRemoteError = {
     readonly scope: "range" | "session";
 };
 
+// @public
+export interface PretableRemoteExportAdapter {
+    // (undocumented)
+    cancel(jobId: string, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteExportJob>>;
+    // (undocumented)
+    create(request: PretableRemoteExportRequest, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteExportJob>>;
+    // (undocumented)
+    download(jobId: string, signal: PretableRemoteSignal): Promise<PretableRemoteResult<void>>;
+    // (undocumented)
+    status(jobId: string, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteExportJob>>;
+}
+
+// @public
+export interface PretableRemoteExportController {
+    // (undocumented)
+    cancel(): Promise<void>;
+    // (undocumented)
+    download(): Promise<void>;
+    // (undocumented)
+    getSnapshot(): PretableRemoteExportSnapshot;
+    // (undocumented)
+    retry(): Promise<void>;
+    // (undocumented)
+    start(options: PretableRemoteExportOptions): Promise<void>;
+    // (undocumented)
+    subscribe(listener: () => void): () => void;
+}
+
+// @public
+export type PretableRemoteExportJob = {
+    readonly jobId: string;
+    readonly queryKey: string;
+    readonly resultToken: string;
+    readonly createdAt: number;
+} & ({
+    readonly state: "queued" | "running" | "cancelled" | "expired";
+} | {
+    readonly state: "failed";
+    readonly error: PretableRemoteError;
+} | {
+    readonly state: "ready";
+    readonly filename: string;
+    readonly format: "csv";
+    readonly recordCount: number;
+    readonly expiresAt: number;
+});
+
+// @public
+export interface PretableRemoteExportOptions {
+    // (undocumented)
+    readonly bom?: boolean;
+    // (undocumented)
+    readonly columns: readonly string[];
+    // (undocumented)
+    readonly delimiter?: "," | ";" | "\t";
+    // (undocumented)
+    readonly idempotencyKey: string;
+    // (undocumented)
+    readonly registryVersion: string;
+}
+
+// @public
+export interface PretableRemoteExportRequest extends PretableRemoteExportOptions {
+    // (undocumented)
+    readonly session: PretableRemoteSession;
+}
+
+// @public
+export interface PretableRemoteExportSnapshot {
+    // (undocumented)
+    readonly error?: PretableRemoteError;
+    // (undocumented)
+    readonly job?: PretableRemoteExportJob;
+    // (undocumented)
+    readonly request?: PretableRemoteExportRequest;
+    // (undocumented)
+    readonly state: "idle" | "starting" | "tracking" | "error";
+}
+
 // @public (undocumented)
 export interface PretableRemoteGroup {
     // (undocumented)
@@ -1213,6 +1292,7 @@ export interface PretableRemoteModel<TRow extends object, TColumns> extends Pret
     demandViewport(viewport: PretableRemoteViewport): Promise<void>;
     // (undocumented)
     dispose(): void;
+    readonly exportJob?: PretableRemoteExportController;
     // (undocumented)
     getDiagnostics(): PretableRemoteDiagnostics;
     getNotificationStatus(): PretableRemoteNotificationStatus;
@@ -1265,6 +1345,7 @@ export interface PretableRemoteModelOptions {
     // (undocumented)
     readonly blockSize?: number;
     readonly estimateResponseBytes?: (value: unknown) => number;
+    readonly exportAdapter?: PretableRemoteExportAdapter;
     // (undocumented)
     readonly limits?: Partial<PretableRemoteModelLimits>;
     readonly notifications?: boolean;

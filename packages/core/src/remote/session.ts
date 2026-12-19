@@ -122,6 +122,8 @@ interface Options<TRow extends object, TColumns> {
   readonly rootRangeSize?: number;
   readonly now?: () => number;
   readonly onReset?: (event: RemoteLifecycleReset) => void;
+  /** A superseded result may still own an export after its view is gone. */
+  readonly onRetiredDenial?: (session: PretableRemoteSession) => void;
   readonly invoke?: RemoteInvoke;
 }
 export interface RemoteSessionView<TRow extends object> {
@@ -511,6 +513,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
       revokeVisible(c.generation);
       return true;
     }
+    if (c.session) options.onRetiredDenial?.(c.session);
     return false;
   }
   function revokeVisible(ownerGeneration: number) {
@@ -1049,6 +1052,23 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         visibleGeneration === ownerGeneration
       )
         revokeVisible(ownerGeneration);
+    },
+    // An export outlives its original read context. Only an exact match
+    // can revoke a rendered session, including a retiring stale view.
+    revokeExportSession(session: PretableRemoteSession) {
+      const visible = snapshot.view?.session;
+      if (
+        disposed ||
+        !visible ||
+        visibleGeneration === undefined ||
+        session.sessionId !== visible.sessionId ||
+        session.queryKey !== visible.queryKey ||
+        session.resultToken !== visible.resultToken
+      )
+        return;
+      if (current && current.generation === visibleGeneration) {
+        handleError(current, { code: "unauthorized", scope: "session" });
+      } else revokeVisible(visibleGeneration);
     },
     setQuery: (query: PretableRemoteQuery<TColumns>) => start(query, "query"),
     refresh: () =>

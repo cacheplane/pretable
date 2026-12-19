@@ -8,6 +8,7 @@ import {
   createRemoteSessionController,
   type RemoteInvocation,
 } from "./session";
+import { createExportController } from "./export-controller";
 import { createRemoteScheduler } from "./scheduler";
 import { ModelRetention, wireBytes } from "./model-retention";
 import {
@@ -32,6 +33,7 @@ import type {
   PretableRemoteNotificationStatus,
   PretableRemoteQuery,
   PretableRemoteResult,
+  PretableRemoteSession,
 } from "./types";
 
 /** Creates an explicitly owned headless server read model. Construction and all
@@ -64,6 +66,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   const summaryPending = new Map<string, Promise<void>>();
   const refusedSummaries = new Set<"filtered" | "all">();
   const requests = new Map<string, { physical: number; callerDone: boolean }>();
+  let invalidateExport = false;
   let queryRejected = false;
   let disposed = false,
     command = 0;
@@ -148,6 +151,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   }
   const sessionController = createRemoteSessionController(provider, {
     notifications: feed,
+    onRetiredDenial: clearMatchingExport,
     prepareResponse: createPreparationQueue(),
     responseBytes: retention.cache.limits.responseBytes,
     reserveAdmission: (input) =>
@@ -216,6 +220,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
         if (pendingViewport?.generation === event.generation)
           clearPendingViewport();
       }
+      if (
+        event.reason === "session-unauthorized" ||
+        event.reason === "range-unauthorized"
+      )
+        invalidateExport = true;
     },
     prepareQuery(generation) {
       if (!query || !queryKey || !retention.begin(generation)) {
@@ -524,13 +533,49 @@ export function createRemoteModel<TRow extends object, TColumns>(
     feedStatus = "checking";
     watcher.start(
       session,
-      (error) => sessionController.watchError(generation, error),
+      (error) => {
+        sessionController.watchError(generation, error);
+        if (error.code === "unauthorized") clearMatchingExport(session);
+      },
       () => {
         cache.releaseIngress(lease);
         retention.dropGlobal(key);
         scheduler.wake();
       },
     );
+  }
+  const exportController =
+    options.exportAdapter &&
+    createExportController(
+      options.exportAdapter,
+      () => {
+        const state = sessionController.getSnapshot();
+        return !disposed &&
+          !queryRejected &&
+          state.state === "ready" &&
+          snapshot.status.state === "ready" &&
+          snapshot.generation === state.generation &&
+          snapshot.status.session.queryKey === queryKey
+          ? snapshot.status.session
+          : undefined;
+      },
+      options.now ?? Date.now,
+      (session) => {
+        sessionController.revokeExportSession(session);
+        clearMatchingExport(session);
+      },
+    );
+  // A retired result can still own a CSV after the next view is accepted.
+  // Apply session revocation first so its visible state clears atomically.
+  function clearMatchingExport(denied: PretableRemoteSession) {
+    const captured = exportController?.handle.getSnapshot().request?.session;
+    if (
+      captured &&
+      captured.sessionId === denied.sessionId &&
+      captured.queryKey === denied.queryKey &&
+      captured.resultToken === denied.resultToken
+    )
+      exportController?.clear();
   }
   function publish() {
     if (disposed) return;
@@ -549,7 +594,12 @@ export function createRemoteModel<TRow extends object, TColumns>(
       !!query && !queryRejected,
     );
     const visible = snapshot;
-    syncWatch();
+    // Feed abort may synchronously trigger download. Stage the grid and
+    // export snapshots first, then retire the feed before notifying observers.
+    const clearExport = invalidateExport && exportController;
+    invalidateExport = false;
+    if (clearExport) clearExport.clear(syncWatch);
+    else syncWatch();
     if (visible === snapshot) notify();
   }
   function notify() {
@@ -641,6 +691,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         query = undefined;
         queryKey = undefined;
         retention.dropGlobal("configuration");
+        invalidateExport = true;
       }
       pending.clear();
       summaryPending.clear();
@@ -678,6 +729,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
     viewport = undefined;
     refusedViewport = undefined;
     retention.capacity = undefined;
+    if (scopeChanged) {
+      invalidateExport = true;
+    }
     await sessionController.setQuery(next);
   }
   async function demandViewport(
@@ -922,6 +976,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     }
   }
   return {
+    ...(exportController && { exportJob: exportController.handle }),
     getSnapshot: () => snapshot,
     getNotificationStatus: () => feedStatus,
     getStatus: () => snapshot.status,
@@ -1010,6 +1065,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       if (disposed) return;
       disposed = true;
       command++;
+      exportController?.dispose();
       listeners.clear();
       for (const key of listenerKeys.values()) retention.dropGlobal(key);
       listenerKeys.clear();
