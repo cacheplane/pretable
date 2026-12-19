@@ -2523,6 +2523,22 @@ export function PretableSurface<
   const rowSelectEnabled = rowSelectionColumn?.enabled ?? false;
   const rowSelectWidth = rowSelectionColumn?.width;
   const rowSelectPinned = rowSelectionColumn?.pinned;
+  // A new accessor invalidates a live report. Retain synthesized property
+  // readers across presentation changes, bounded by the current column set.
+  const [beginReaders] = useState(() => {
+    let readers = new Map<string, (row: TRow) => unknown>();
+    return () => {
+      const previous = readers;
+      readers = new Map();
+      return (id: string) => {
+        const read =
+          previous.get(id) ??
+          ((row: TRow) => (row as Record<string, unknown>)[id]);
+        readers.set(id, read);
+        return read;
+      };
+    };
+  });
   const authoritativeColumns = useMemo<PretableColumn<TRow>[]>(() => {
     if (model !== undefined) {
       // A model's columns are SCHEMA columns (they carry `accessor`/`value`),
@@ -2538,6 +2554,7 @@ export function PretableSurface<
             columns,
           ) as unknown as PretableColumn<TRow>[]);
     }
+    const propertyReader = beginReaders();
     return columns.map((source) => {
       const current = source as PretableColumn<TRow> & {
         readonly accessor?: (row: TRow) => unknown;
@@ -2545,9 +2562,7 @@ export function PretableSurface<
         readonly value?: (row: TRow) => unknown;
       };
       if (current.accessor !== undefined) return current;
-      const accessor =
-        current.value ??
-        ((row: TRow) => (row as Record<string, unknown>)[current.id]);
+      const accessor = current.value ?? propertyReader(current.id);
       return {
         ...current,
         // PROP-ONLY BY DESIGN. This infers a column TYPE from the DECLARED
@@ -2565,7 +2580,7 @@ export function PretableSurface<
         value: accessor,
       } as PretableColumn<TRow>;
     });
-  }, [columns, model]);
+  }, [columns, model, beginReaders]);
   const [valueFormatterCache] = useState(createValueFormatterCache);
   const valueFormatters = useMemo(
     () => valueFormatterCache.resolve(authoritativeColumns, locale),
@@ -5360,7 +5375,13 @@ export function PretableSurface<
   const pivotView = usePivotView({
     options: pivot,
     source: indexed.rowModel,
-    complete: !summaryLoadedOnly && !(model === undefined && rowsWriteRejected),
+    // Rows mode can extend or shrink the original column tuple through
+    // setDerivations. Only explicit models own their schema independently.
+    schema: pivot && model ? model.getColumns() : authoritativeColumns,
+    complete:
+      !summaryLoadedOnly &&
+      !(model === undefined && rowsWriteRejected) &&
+      indexed.rejectedWrites.derivations === null,
     panel: toolPanelEnabled,
     roster: toolPanelConfig?.sections,
     builtins: builtinToolPanelSections,

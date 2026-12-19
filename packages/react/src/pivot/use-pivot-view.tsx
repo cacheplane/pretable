@@ -36,6 +36,7 @@ interface Args {
   viewportHeight: number;
   label: (id: string) => string;
   columns: readonly { id: string; type?: string }[];
+  schema: readonly { id: string; type?: string }[];
   filters: readonly unknown[];
   locale: PretableLocale | undefined;
   beforeEnter: () => void;
@@ -55,6 +56,7 @@ export function usePivotView({
   viewportHeight,
   label,
   columns,
+  schema,
   filters,
   locale,
   beforeEnter,
@@ -65,6 +67,7 @@ export function usePivotView({
     options?.scope,
     options?.config,
     complete && (settings || !!options?.config),
+    schema,
   );
   const visible = !!pivot.active && pivot.eligible;
   const m = options?.messages ? { ...defaults, ...options.messages } : defaults;

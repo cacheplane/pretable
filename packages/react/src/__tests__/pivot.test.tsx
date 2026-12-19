@@ -753,3 +753,129 @@ test("restores both table offsets when a hidden viewport reports zero after refl
   expect(table.scrollTop).toBe(800);
   expect(table.scrollLeft).toBe(64);
 });
+
+test("rows mode checks detail access against newly committed columns and drops removed fields", async () => {
+  const scope = store();
+  const initial = [columns[0], columns[1]] as const;
+  scope.publish({
+    pivotFields: ["region", "quarter"],
+    detailFields: ["region"],
+  });
+  const view = render(
+    <PretableSurface
+      ariaLabel="Orders"
+      rows={rows}
+      columns={initial}
+      viewportHeight={320}
+      pivot={{ scope }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Pivot" })).toBeInTheDocument();
+  view.rerender(
+    <PretableSurface
+      ariaLabel="Orders"
+      rows={rows}
+      columns={columns}
+      viewportHeight={320}
+      pivot={{ scope, config }}
+    />,
+  );
+  scope.publish({
+    pivotFields: ["region", "quarter", "amount"],
+    detailFields: ["amount"],
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Pivot" }));
+  fireEvent.click(await cell(/West.*Q1.*Average/));
+  await within(screen.getByRole("dialog")).findByRole("columnheader", {
+    name: "Amount",
+  });
+  view.rerender(
+    <PretableSurface
+      ariaLabel="Orders"
+      rows={rows}
+      columns={initial}
+      viewportHeight={320}
+      pivot={{ scope }}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ detailFields: ["amount"] });
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ generation: 2, detailFields: ["region"] });
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+  scope.publish({ generation: 5, detailFields: ["region"] });
+  expect(await screen.findByRole("button", { name: "Pivot" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+test("removing a detail field from the original rows schema denies access even with unchanged scope", async () => {
+  const scope = store();
+  const view = render(<Pretable {...props} pivot={{ scope, config }} />);
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  view.rerender(
+    <Pretable
+      {...props}
+      columns={[columns[0], columns[1]]}
+      pivot={{ scope, config }}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+});
+test.each(["plain", "helper"])(
+  "label-only changes keep an open inspection and draft with %s columns",
+  async (kind) => {
+    const original =
+      kind === "plain"
+        ? columns.map(({ id, type, header }) => ({ id, type, header }))
+        : columns;
+    const scope = store();
+    const view = render(
+      <Pretable {...props} columns={original} pivot={{ scope, config }} />,
+    );
+    click("Pivot");
+    await cell(/West.*Q1/);
+    click("Swap");
+    fireEvent.click(await cell(/West.*Q1/));
+    const detail = screen.getByRole("dialog");
+    const renamed = original.map((c) => ({
+      ...c,
+      header: c.id === "amount" ? "Price" : c.header,
+    }));
+    view.rerender(
+      <Pretable {...props} columns={renamed} pivot={{ scope, config }} />,
+    );
+    expect(screen.getByRole("dialog")).toBe(detail);
+    await within(detail).findByRole("columnheader", { name: "Price" });
+    click("Close");
+    expect(tab()).toHaveAccessibleName(/unapplied/i);
+    expect(await cell(/West.*Q1.*Price/)).toBeInTheDocument();
+  },
+);
+test("explicit model uses its own schema for authorized detail-only fields", async () => {
+  const scope = store();
+  scope.publish({
+    pivotFields: ["region", "quarter"],
+    detailFields: ["amount"],
+  });
+  const model = createLocalRowModel({ rows, columns });
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope, config: { ...config, measure: { kind: "count" } } }}
+    />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  await within(screen.getByRole("dialog")).findByRole("columnheader", {
+    name: "Amount",
+  });
+  scope.publish({ detailFields: ["unknown"] });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+});

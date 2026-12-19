@@ -13,9 +13,11 @@ import type {
 interface Source {
   canPivot?(): boolean;
   createPivot?(scope: PretablePivotScope): PretablePivotSession;
-  getColumns(): readonly { id: string }[];
+  getState(): { readonly status: { readonly kind: string } };
   subscribe(listener: () => void): () => void;
 }
+
+type Schema = ReadonlyMap<string, string | undefined>;
 
 interface State {
   authority?: PretablePivotScopeSnapshot;
@@ -51,6 +53,7 @@ function equal(
 // Keep one session and let the handle, not the revision number, decide what survives.
 function createStore(source: Source, scope: PretablePivotScope | undefined) {
   let state: State = {};
+  let schema: Schema | undefined;
   let highest: PretablePivotScopeSnapshot | undefined;
   let session: PretablePivotSession | undefined;
   let request: PretablePivotRequest<PretablePivotResult> | undefined;
@@ -95,15 +98,13 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       )
         return;
       if (state.authority === next) return next;
-      const schema = source.getColumns();
+      if (!schema || source.getState().status.kind !== "ready") return;
       const allowed = new Set(next.detailFields);
-      const axes = new Set(next.pivotFields);
-      if (
-        allowed.size !== next.detailFields.length ||
-        schema.filter((c) => allowed.has(c.id)).length !== allowed.size ||
-        schema.filter((c) => axes.has(c.id)).length < 2
-      )
-        return;
+      if (allowed.size !== next.detailFields.length) return;
+      for (const id of allowed) if (!schema.has(id)) return;
+      let axes = 0;
+      for (const id of new Set(next.pivotFields)) if (schema.has(id)) axes++;
+      if (axes < 2) return;
       return next;
     } catch {
       return;
@@ -238,6 +239,22 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
         reset({});
       };
     },
+    // A schema change invalidates the projection, not the scope generation
+    // high-water mark. Labels, presentation order and object identity do not.
+    setSchema(next: Schema | undefined) {
+      if (!next || schema === next) return;
+      const previous = schema;
+      schema = next;
+      if (
+        previous?.size === next.size &&
+        Array.from(next).every(
+          ([id, type]) => previous.has(id) && previous.get(id) === type,
+        )
+      )
+        return;
+      if (state.authority) reset({});
+      refresh();
+    },
     configure(config: PretablePivotConfig | undefined, enabled: boolean) {
       const changed = !equal(supplied, config);
       supplied = config;
@@ -261,7 +278,12 @@ export function usePivot(
   scope: PretablePivotScope | undefined,
   config: PretablePivotConfig | undefined,
   enabled: boolean,
+  columns: readonly { id: string; type?: string }[],
 ) {
+  const schema = useMemo(
+    () => (scope ? new Map(columns.map((c) => [c.id, c.type])) : undefined),
+    [scope, columns],
+  );
   const store = useMemo(() => createStore(source, scope), [source, scope]);
   const state = useSyncExternalStore(
     store.subscribe,
@@ -269,9 +291,10 @@ export function usePivot(
     store.getSnapshot,
   );
   useLayoutEffect(() => {
+    store.setSchema(schema);
     if (state === unavailable) store.refresh();
     store.configure(config, enabled);
-  }, [store, config, enabled, state]);
+  }, [store, config, enabled, state, schema]);
   const draft = state.draft ?? blank;
   return {
     ...store,
