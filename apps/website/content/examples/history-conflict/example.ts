@@ -5,5 +5,5 @@ export default defineExample({
   description:
     "Change Maya to Sam, press Enter, then assign Jo to Route A. Try to undo your edit.",
   files: ["DispatchGrid.tsx"],
-  height: 330,
+  height: 360,
 });

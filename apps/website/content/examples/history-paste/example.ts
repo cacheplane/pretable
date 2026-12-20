@@ -5,5 +5,5 @@ export default defineExample({
   description:
     "Copy the two stops, click Oakland, and paste. Undo once to restore both rows.",
   files: ["DeliveryGrid.tsx"],
-  height: 350,
+  height: 390,
 });

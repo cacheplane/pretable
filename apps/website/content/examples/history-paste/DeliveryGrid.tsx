@@ -15,13 +15,15 @@ const columns = [
     header: "City",
     type: "text",
     editable: true,
-    widthPx: 180,
+    flex: 3,
+    minWidthPx: 135,
   }),
   column.accessor("crates", {
     header: "Crates",
     type: "number",
     editable: true,
-    widthPx: 110,
+    flex: 2,
+    minWidthPx: 100,
     validate: (value) =>
       (Number.isInteger(value) && value >= 0) || "Use a whole number of crates",
   }),
@@ -74,7 +76,8 @@ export function DeliveryGrid() {
             style={{
               fontFamily: "monospace",
               tabSize: 10,
-              border: "1px solid currentColor",
+              border:
+                "1px solid color-mix(in srgb, currentColor 35%, transparent)",
               borderRadius: 6,
               padding: "6px 10px",
               lineHeight: 1.5,
@@ -90,7 +93,7 @@ export function DeliveryGrid() {
         ariaLabel="Delivery stops"
         model={model}
         history={history}
-        viewportHeight={170}
+        viewportHeight={196}
         toolPanel={false}
       />
     </div>

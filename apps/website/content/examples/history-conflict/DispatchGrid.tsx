@@ -15,12 +15,18 @@ const initial: Route[] = [
 ];
 const column = createColumnHelper<Route>();
 const columns = [
-  column.accessor("id", { header: "Route", type: "text", widthPx: 140 }),
+  column.accessor("id", {
+    header: "Route",
+    type: "text",
+    flex: 2,
+    minWidthPx: 100,
+  }),
   column.accessor("driver", {
     header: "Driver",
     type: "text",
     editable: true,
-    widthPx: 150,
+    flex: 3,
+    minWidthPx: 135,
   }),
 ] as const;
 
@@ -72,7 +78,7 @@ export function DispatchGrid() {
         rows={rows}
         columns={columns}
         history={history}
-        viewportHeight={130}
+        viewportHeight={148}
         toolPanel={false}
       />
     </div>
