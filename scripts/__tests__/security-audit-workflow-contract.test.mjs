@@ -31,13 +31,13 @@ const expectedNodeVersion = "24.19.0";
 const checkoutAction =
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 const pnpmSetupAction =
-  "pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413";
+  "pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115";
 const setupNodeAction =
-  "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020";
+  "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1";
 const changesetsAction =
   "changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51";
 const checkoutActionSource = `${checkoutAction} # v7`;
-const pnpmSetupActionSource = `${pnpmSetupAction} # v6.1.0`;
+const pnpmSetupActionSource = `${pnpmSetupAction} # v6.1.1`;
 const setupNodeActionSource = `${setupNodeAction} # v7`;
 const expectedNpmrc =
   "auto-install-peers=true\nstrict-peer-dependencies=false\n";

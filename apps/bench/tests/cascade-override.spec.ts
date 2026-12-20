@@ -66,7 +66,10 @@ test("a focused pinned cell keeps its seam, and draws exactly one ring", async (
 
   const cell = page.locator("#cell");
   // The ring, drawn once, as an outline.
-  await expect(cell).toHaveCSS("outline", "rgb(4, 5, 6) solid 2px");
+  // Chromium versions serialize the outline shorthand in different orders.
+  await expect(cell).toHaveCSS("outline-color", "rgb(4, 5, 6)");
+  await expect(cell).toHaveCSS("outline-style", "solid");
+  await expect(cell).toHaveCSS("outline-width", "2px");
   // The cell's shadow slot is empty: the seam has left it, and a ring must
   // never take it (box-shadow does not stack across rules — the winner
   // replaces the slot, which is how the seam was lost the first time).
