@@ -392,13 +392,13 @@ selection. Tasks 14–17 still cover the hosted example and release checks.
 
 ### Task 14: Reference routes, export UI and working grouped example
 
-**Files:** Create `apps/website/app/api/docs/remote/route.ts`, `apps/website/app/api/docs/remote-export/route.ts`; create `apps/website/content/examples/remote-grouped/{example.ts,demo.tsx,columns.ts,RemoteGroupedGrid.tsx,provider.ts}`; create `packages/react/src/remote/export-controls.tsx` and its tests; create `apps/website/e2e/remote-data.spec.ts`.
+**Files:** Create `apps/website/app/api/docs/remote/route.ts`, `apps/website/app/api/docs/remote-export/route.ts`; create `apps/website/content/examples/remote-grouped/{example.ts,demo.tsx,columns.ts,RemoteGroupedGrid.tsx,provider.ts}`; reuse `packages/react/src/remote/remote-export.tsx` and its tests; create `apps/website/e2e/remote-data.spec.ts`.
 
-- [ ] **Step 1:** Write route validation/authorization tests and UI tests for start/status/cancel/download, stale-origin labels, indeterminate progress and expired links.
-- [ ] **Step 2:** Choose an explicit demo persistence model that survives separate requests: use a bounded durable service adapter, or a documented self-contained immutable fixture representation with verifiable session/job handles. Do not treat module globals as durable Next.js storage. Keep artifact bytes on the server/download path. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
-- [ ] **Step 3:** Wire the actual provider, full grouped grid and export adapter into one example. Show cache/request counters, filtering, sorting, expansion, summaries, explicit Refresh and failure/expiry controls. Demonstrate downloaded CSV includes unloaded/collapsed leaves; protect every job/status/download route and validate fields against trusted registries.
-- [ ] **Step 4:** Run `BASE_URL=http://127.0.0.1:3217 pnpm --filter @pretable/app-website smoke e2e/remote-data.spec.ts e2e/server-data.spec.ts`. Expected: Real browser completes grouped browsing and full CSV download; original window example remains functional. No placeholder export callback or unbounded client accumulation qualifies.
-- [ ] **Step 5:** Review the diff, stage only this task's files and commit as `feat: demonstrate grouped remote browsing and server export`.
+- [x] **Step 1:** Write route validation/authorization tests and UI tests for start/status/cancel/download, stale-origin labels, indeterminate progress and expired links.
+- [x] **Step 2:** Choose an explicit demo persistence model that survives separate requests: use a bounded durable service adapter, or a documented self-contained immutable fixture representation with verifiable session/job handles. Do not treat module globals as durable Next.js storage. Keep artifact bytes on the server/download path. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
+- [x] **Step 3:** Wire the actual provider, full grouped grid and export adapter into one example. Show cache/request counters, filtering, sorting, expansion, summaries, explicit Refresh and failure/expiry controls. Demonstrate downloaded CSV includes unloaded/collapsed leaves; protect every job/status/download route and validate fields against trusted registries.
+- [x] **Step 4:** Run `BASE_URL=http://127.0.0.1:3217 pnpm --filter @pretable/app-website smoke e2e/remote-data.spec.ts e2e/server-data.spec.ts`. Expected: Real browser completes grouped browsing and full CSV download; original window example remains functional. No placeholder export callback or unbounded client accumulation qualifies.
+- [x] **Step 5:** Review the diff, stage only this task's files and commit the routes and grouped example separately.
 
 ### Task 15: Public API, package and documentation integration
 

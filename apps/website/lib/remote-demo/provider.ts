@@ -15,12 +15,15 @@ import {
   orderTree,
   type OrderRow,
 } from "./evaluate";
-import type { OrdersColumns, OrdersQuery } from "./hosted-contract";
+import type {
+  OrdersColumns,
+  OrdersQuery,
+} from "../../content/examples/remote-grouped/contract";
 export {
   ordersQuery,
   type OrdersColumns,
   type OrdersQuery,
-} from "./hosted-contract";
+} from "../../content/examples/remote-grouped/contract";
 
 export interface OrdersProviderOptions {
   consistency?: "immutable" | "revision-fence";

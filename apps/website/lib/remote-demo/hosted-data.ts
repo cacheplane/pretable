@@ -1,7 +1,11 @@
 import { prepareRemoteQuery } from "@pretable/core";
 import { demoOrders, type DemoOrder } from "./dataset";
 import { filterOrders } from "./evaluate";
-import { hostedCapabilities, hostedQuery, regions } from "./hosted-contract";
+import {
+  hostedCapabilities,
+  hostedQuery,
+  regions,
+} from "../../content/examples/remote-grouped/contract";
 
 // One immutable fixture per deployment. The browser never imports this module.
 export const resultToken = "demo-orders@1";

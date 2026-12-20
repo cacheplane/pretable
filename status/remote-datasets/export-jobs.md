@@ -82,7 +82,7 @@ or durable materialization, a bounded worker queue, streaming storage with
 backpressure and atomic publication of complete artifacts. Recheck permissions
 on every operation including delivery, enforce per-tenant quotas and clean up
 pins, partial files, completed files and keys on expiry even after restarts.
-The fixture supplies no hosted routes. Task 14 owns the routes and React controls.
+The [hosted example](../../apps/website/lib/remote-demo/hosted.ts) uses a separate immutable dataset and signed, browser-bound receipts. It regenerates a bounded CSV on download. See [Grouped remote data](../../apps/website/content/docs/server-data/remote-grouped.mdx) for the demo limits.
 
 ## Evidence
 

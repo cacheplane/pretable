@@ -2,7 +2,12 @@ import type {
   PretableRemoteCapabilities,
   PretableRemoteQuery,
 } from "@pretable/core";
-export type { OrderRow } from "./evaluate";
+
+export type OrderRow = {
+  [Field in OrdersColumns[number] as Field["id"]]?: ReturnType<
+    Field["accessor"]
+  >;
+};
 
 export type OrdersColumns = readonly [
   { id: "id"; accessor: () => string; type: "text" },

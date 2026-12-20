@@ -18,7 +18,7 @@ import {
   hostedCapabilities,
   hostedExport,
   type OrdersQuery,
-} from "./hosted-contract";
+} from "../../content/examples/remote-grouped/contract";
 import { base, resultToken, variants } from "./hosted-data";
 
 const ownerName = "orders-browser";

@@ -8,7 +8,7 @@ import {
   hostedQuery,
   hostedCapabilities,
   hostedExport,
-} from "../hosted-contract";
+} from "../../../content/examples/remote-grouped/contract";
 
 function openBody(region = "", direction: "asc" | "desc" = "desc") {
   const query = hostedQuery(region, direction);
