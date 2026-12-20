@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRemoteModel } from "../create-remote-model";
+import type { PretableRemoteModelOptions } from "../model-types";
 import { remoteGroupId } from "../query";
 import {
   aggregate,
@@ -32,7 +33,7 @@ function setup(
   position?: PretableRemotePosition,
   ignoreAbort = false,
   rootCount = 2,
-  ingressBytes?: number,
+  limits?: PretableRemoteModelOptions["limits"],
   blockSize = 100,
   exportAdapter?: PretableRemoteExportAdapter,
 ) {
@@ -135,7 +136,7 @@ function setup(
     notifications: true,
     exportAdapter,
     blockSize,
-    ...(ingressBytes ? { limits: { ingressBytes } } : {}),
+    limits,
   });
   return { model, provider, watched, reads, released, sends };
 }
@@ -248,7 +249,9 @@ describe("watched remote model", () => {
     model.dispose();
   });
   it("rejects a watch that would starve range reads", async () => {
-    const { model, watched } = setup(undefined, false, 2, 16 * 1024 * 1024);
+    const { model, watched } = setup(undefined, false, 2, {
+      ingressBytes: 16 * 1024 * 1024,
+    });
     await model.setQuery(query);
     expect(model.getStatus().state).toBe("ready");
     expect(model.getNotificationStatus()).toBe("refresh-required");
@@ -520,7 +523,10 @@ describe("export from a watched result", () => {
     registryVersion: "1",
     idempotencyKey: "csv",
   };
-  async function exporting(ignoreAbort = false) {
+  async function exporting(
+    ignoreAbort = false,
+    limits?: PretableRemoteModelOptions["limits"],
+  ) {
     const create = vi.fn<PretableRemoteExportAdapter["create"]>(
       async ({ session }) => ({
         ok: true as const,
@@ -540,7 +546,7 @@ describe("export from a watched result", () => {
     const download = vi
       .fn<PretableRemoteExportAdapter["download"]>()
       .mockResolvedValue({ ok: true, value: undefined });
-    const f = setup(undefined, ignoreAbort, 2, undefined, 100, {
+    const f = setup(undefined, ignoreAbort, 2, limits, 100, {
       create,
       download,
       status: vi.fn(),
@@ -602,6 +608,42 @@ describe("export from a watched result", () => {
         expect(feeds).toEqual(["off"]);
         expect(download).not.toHaveBeenCalled();
         expect(job.getSnapshot()).toEqual({ state: "idle" });
+      } finally {
+        model.dispose();
+      }
+    },
+  );
+  it.each(["source", "authScope"] as const)(
+    "hides the old rows from CSV observers when %s changes after a refused query",
+    async (field) => {
+      const { model, job, download } = await exporting(false, {
+        metadataBytes: 60_000,
+      });
+      try {
+        await model.setQuery({ ...query, search: "x".repeat(60_000) });
+        expect(model.getDiagnostics().capacity).toBeDefined();
+        expect(model.getStatus().state).toBe("stale");
+        expect(model.getSnapshot().residentCount).toBe(2);
+        expect(job.getSnapshot().job?.state).toBe("ready");
+
+        const observed: ReturnType<typeof model.getSnapshot>[] = [];
+        const unsubscribe = job.subscribe(() => {
+          observed.push(model.getSnapshot());
+          void job.download();
+        });
+        const replacement = model.setQuery({ ...query, [field]: "other" });
+        unsubscribe();
+        expect(observed).toHaveLength(1);
+        expect(job.getSnapshot().state).toBe("idle");
+        expect([...observed[0]!.loadedEntries()]).toEqual([]);
+        expect(observed[0]!.status.state).toBe("loading");
+        expect(observed[0]!.readSlot(0)).toBeUndefined();
+        await replacement;
+        expect(download).not.toHaveBeenCalled();
+        expect(model.getStatus()).toMatchObject({
+          state: "ready",
+          session: { resultToken: "B" },
+        });
       } finally {
         model.dispose();
       }
