@@ -2184,12 +2184,59 @@ export interface PretableRejectedWrites {
 }
 
 // @public
+export type PretableRemoteError = {
+    readonly code: "unsupported-query" | "invalid-query" | "invalid-response" | "consistency" | "expired" | "cancelled" | "timeout";
+} | {
+    readonly code: "transient";
+    readonly retryAfterMs?: number;
+} | {
+    readonly code: "unauthorized";
+    readonly scope: "range" | "session";
+};
+
+// @public
+export type PretableRemoteNotificationStatus = "off" | "checking" | "watching" | "updates-available" | "reconnecting" | "updates-reconnecting" | "refresh-required";
+
+// @public
+export interface PretableRemoteSession {
+    // (undocumented)
+    readonly expiresAt?: number;
+    // (undocumented)
+    readonly queryKey: string;
+    // (undocumented)
+    readonly resultToken: string;
+    // (undocumented)
+    readonly rootCount: number;
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
+export type PretableRemoteStatus = {
+    readonly state: "idle" | "loading" | "disposed";
+} | {
+    readonly state: "ready" | "stale";
+    readonly session: PretableRemoteSession;
+} | {
+    readonly state: "error";
+    readonly error: PretableRemoteError;
+};
+
+// @public
 export function PretableRemoteUpdates(input: PretableRemoteUpdatesProps): ReactElement | null;
 
 // @public
 export interface PretableRemoteUpdatesProps {
-    // Warning: (ae-forgotten-export) The symbol "PretableRemoteModel" needs to be exported by the entry point index.d.mts
-    readonly model: Pick<PretableRemoteModel<object, unknown>, "subscribe" | "getSnapshot" | "getNotificationStatus" | "refresh">;
+    readonly model: {
+        subscribe(listener: () => void): () => void;
+        getNotificationStatus(): PretableRemoteNotificationStatus;
+        getSnapshot(): {
+            readonly generation: number;
+            readonly refreshState?: "pending" | "available" | "unavailable";
+            readonly status: PretableRemoteStatus;
+            readonly error?: PretableRemoteError;
+        };
+        refresh(): Promise<void>;
+    };
 }
 
 // @public

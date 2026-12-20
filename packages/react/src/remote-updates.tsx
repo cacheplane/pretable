@@ -1,4 +1,8 @@
-import type { PretableRemoteModel } from "@pretable/core";
+import type {
+  PretableRemoteError,
+  PretableRemoteNotificationStatus,
+  PretableRemoteStatus,
+} from "@pretable/core";
 import {
   createElement,
   useState,
@@ -11,10 +15,17 @@ import { PretableButton } from "./components/button";
 /** Props for {@link PretableRemoteUpdates}. @public */
 export interface PretableRemoteUpdatesProps {
   /** The application owns the model, including query changes and disposal. */
-  readonly model: Pick<
-    PretableRemoteModel<object, unknown>,
-    "subscribe" | "getSnapshot" | "getNotificationStatus" | "refresh"
-  >;
+  readonly model: {
+    subscribe(listener: () => void): () => void;
+    getNotificationStatus(): PretableRemoteNotificationStatus;
+    getSnapshot(): {
+      readonly generation: number;
+      readonly refreshState?: "pending" | "available" | "unavailable";
+      readonly status: PretableRemoteStatus;
+      readonly error?: PretableRemoteError;
+    };
+    refresh(): Promise<void>;
+  };
 }
 
 const labels = {
