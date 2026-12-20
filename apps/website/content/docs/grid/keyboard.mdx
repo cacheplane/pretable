@@ -39,7 +39,7 @@ Every key the grid above responds to:
 | `Shift + Tab` (when `tabBehavior="wrap-rows"`) | Move left, wrap to prev row at start; release at the first cell.                                                    |
 | `Cmd/Ctrl + A`                                 | Select all cells.                                                                                                   |
 | `Cmd/Ctrl + C`                                 | Copy current selection (see [Clipboard](/docs/grid/clipboard)).                                                     |
-| `Cmd/Ctrl + V`                                 | Paste clipboard TSV at the selection (see [Paste](/docs/grid/paste)); inert without an `onPaste` prop.              |
+| `Cmd/Ctrl + V`                                 | [Paste](/docs/grid/paste) at the selection when `onPaste` or `history` is supplied.                                 |
 | `Esc`                                          | Collapse selection to focused cell.                                                                                 |
 | `Enter`                                        | Select the focused row as a full-width range; fires `onRowActivate`.                                                |
 | `Space`                                        | As `Enter`, and additionally ticks the row's checkbox when [`rowSelectionColumn`](/docs/grid/selection) is enabled. |
@@ -66,6 +66,12 @@ In a multiline editor, Enter inserts a newline; Cmd/Ctrl+Enter saves. Number,
 enum, and date editors also handle their own navigation keys. IME composition
 retains browser behavior. See [Editing keyboard controls](/docs/grid/editing#keyboard)
 for those details. A custom `renderEditor` supplies its own key handlers.
+
+## Undo and redo
+
+With [local history](/docs/grid/undo-redo) enabled, press `Cmd/Ctrl+Z` to undo
+an edit or paste. Press `Cmd/Ctrl+Shift+Z` or `Ctrl+Y` to redo. Press `Escape`
+to cancel a pending paste. An active text editor retains native undo and redo.
 
 ## The column header
 

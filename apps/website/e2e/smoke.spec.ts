@@ -18,6 +18,7 @@ import {
   waitForGridReady,
   waitForStablePosition,
 } from "./helpers";
+import { routes } from "../lib/seo/routes";
 import { parseSitemapXml } from "../scripts/generate-sitemap";
 
 async function expectIconResponse(response: APIResponse) {
@@ -132,8 +133,9 @@ test.describe("crawler-visible SEO output", () => {
       /^(?:application|text)\/xml(?:;|$)/i,
     );
     const sitemapEntries = parseSitemapXml(await sitemap.text());
-    expect(sitemapEntries).toHaveLength(51);
-    expect(sitemapEntries.map((entry) => entry.lastmod)).toHaveLength(51);
+    expect(sitemapEntries.map((entry) => new URL(entry.loc).pathname)).toEqual(
+      routes.map((route) => route.path),
+    );
     expect(
       new Set(sitemapEntries.map((entry) => entry.lastmod)).size,
     ).toBeGreaterThan(1);

@@ -1,18 +1,23 @@
 ---
 title: Paste
-description: "Cmd+V paste with Excel anchor/tile/clip geometry, typed coercion, per-cell gating, and one bulk onPaste callback."
+description: "Paste tab-separated cells with typed validation, clipping, and optional undo."
 nav: Grid
 ---
 
-`Cmd/Ctrl+V` pastes clipboard TSV into the grid. Like [editing](/docs/grid/editing), paste is **controlled**: the grid never mutates your rows. It parses the clipboard, works out which cells the block lands on, coerces and gates every one of them, and then fires **one** `onPaste(payload)` — you apply `payload.cells` to your own state in a single update.
+`Cmd/Ctrl+V` pastes tab-separated text at the current selection. Choose how
+to save the accepted cells.
 
-Paste is **opt-in**. Without an `onPaste` prop the surface leaves paste events entirely alone.
+- Pass `onPaste` to receive a single payload and apply the changes yourself.
+- Pass [`history`](/docs/grid/undo-redo) to commit the accepted cells as one
+  reversible change. For application-owned rows, history replaces `onPaste`.
+
+This guide uses the callback approach unless otherwise stated.
 
 Copy the 2x2 block below, then paste it into the grid. A single cell writes it once; select **Symbol + Qty across the first 4 rows** — an exact multiple of the block — to see it tile; anchor on the last row to see the overflow clipped, reported in the status line, and appended as a new row through the `onPasteCapture` + `parseTsv` recipe under [Overflow clips and reports](#overflow-clips-and-reports):
 
 <Example id="paste-geometry" />
 
-The grid above wires a single `onPaste` callback — the shape every paste integration starts from:
+The grid above applies all accepted cells in one state update.
 
 ```tsx
 <PretableSurface
@@ -50,7 +55,7 @@ The surface stays **inert** — no `preventDefault`, no callback, the browser's 
 
 | Situation                                                      | Why                                                  |
 | -------------------------------------------------------------- | ---------------------------------------------------- |
-| no `onPaste` prop                                              | paste is opt-in, exactly like `onRowChange`          |
+| neither `onPaste` nor `history`                                | paste requires a writer                              |
 | an `input` / `textarea` inside the grid is focused or targeted | that input owns its own paste                        |
 | the clipboard's `text/plain` is empty                          | nothing to parse                                     |
 | nothing is selected **and** nothing is focused                 | there is no anchor, so the block has nowhere to land |
@@ -64,9 +69,9 @@ The surface stays **inert** — no `preventDefault`, no callback, the browser's 
   menu (`Escape`) and click a cell before pasting.
 </Callout>
 
-Everything else is handled: the surface calls `event.preventDefault()` and fires `onPaste` exactly once. That includes a paste that produces **zero** applicable cells — a block that lands entirely past the last row still calls `preventDefault` and still fires `onPaste`, so the [overflow](#overflow-clips-and-reports) is reportable rather than silent.
+In callback mode, the surface calls `event.preventDefault()` and fires `onPaste` exactly once. That includes a paste that produces **zero** applicable cells — a block that lands entirely past the last row still calls `preventDefault` and still fires `onPaste`, so the [overflow](#overflow-clips-and-reports) is reportable rather than silent.
 
-Paste never opens an editor and never fires `onRowChange`. One paste is one callback, whether it wrote 1 cell or 5,000.
+Paste never opens an editor and never fires `onRowChange`. With the callback approach, one paste fires one callback regardless of its size.
 
 ## Where the block lands
 
@@ -351,7 +356,7 @@ const matrix = parseTsv(text).filter((row) => row.some((f) => f !== ""));
 
 ## Out of scope
 
-Row creation on overflow (reported, not performed), multi-range reconstruction, cut (`Cmd/Ctrl+X`), reading the [HTML clipboard flavor](/docs/grid/clipboard#html-flavor) (copy writes it; paste only ever reads `text/plain`), and undo. `mapPasteToTargets` — the pure geometry function behind the anchor/tile/clip rules — is internal; open an issue if you want it public.
+Row creation on overflow (reported, not performed), multi-range reconstruction, cut (`Cmd/Ctrl+X`), and reading the [HTML clipboard flavor](/docs/grid/clipboard#html-flavor) remain out of scope. Paste reads only `text/plain`. `mapPasteToTargets` — the pure geometry function behind the anchor/tile/clip rules — is internal; open an issue if you want it public.
 
 ## See also
 

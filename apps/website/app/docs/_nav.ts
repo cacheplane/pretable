@@ -33,6 +33,7 @@ export const docsNav: DocsNavSection[] = [
       { title: "Clipboard", href: "/docs/grid/clipboard" },
       { title: "Paste", href: "/docs/grid/paste" },
       { title: "Editing", href: "/docs/grid/editing" },
+      { title: "Undo and redo", href: "/docs/grid/undo-redo" },
       { title: "Sorting", href: "/docs/grid/sorting" },
       { title: "Filtering", href: "/docs/grid/filtering" },
       { title: "Grouping", href: "/docs/grid/grouping" },
