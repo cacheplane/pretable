@@ -112,6 +112,18 @@ read can still invalidate its matching CSV. Match session ID, query key
 and result token together. A newer result, watch or export survives that
 late denial. Delivery always requires the application's authorization check.
 
+If a same-scope query exceeds the metadata budget, the last accepted rows
+can remain visible as stale. The refused query leaves no trusted scope for
+the next replacement. Clear the old view before notifying CSV observers,
+even when there is no previous query to compare. The replacement must show
+an empty loading view until the new root is accepted.
+
+The source and authorization cases in `model.test.ts` check every grid
+publication. The matching cases in `notification-model.test.ts` read the
+grid from inside the CSV observer and attempt an immediate download. Before
+the fix, both callbacks could see two old rows. With the fix they see no
+rows, the old download never reaches the adapter, and the new result loads.
+
 The combined regression cases live in
 `packages/core/src/remote/__tests__/notification-model.test.ts`. Local
 integration of the two draft heads passed 484 core tests, 33 orders
