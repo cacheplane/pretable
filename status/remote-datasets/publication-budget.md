@@ -1,8 +1,32 @@
 # Task 9b — integrated publication processing budget
 
-**The quiet-host timing gate remains open.** Both fixtures passed the first
-three-run series at `467903f7`. Both failed confirmation as the host saturated.
-Keep Task 10 on hold until the unchanged gate passes on a quiet host.
+## December 20 confirmation
+
+**Both fixtures passed the unchanged 8 ms processing gate** at `d98dfff5`.
+The first viewport demand accounted for 8.657 ms of a 9.200 ms post-commit
+preparation sample. That turn included the caller's explicit viewport request
+after the query resolved. The model now reuses compatible group evidence and
+skips identity ranges known to be disjoint. The benchmark and its accounting
+remain unchanged.
+
+Run `REMOTE_PROBE_RUNS=3 node scripts/probe-remote-publication-series.mjs`
+on a quiet host with Node 24.20.0. Each of six independent processes started
+and ended at 5,000 payload entries and 5,001 topology nodes. The command gate
+takes the largest pooled p95 across admission, commit turns, expansion and
+toggle. The preparation gate includes turns that also commit.
+
+| Rows per block | Command p95 | Max preparation | Preparation samples | End-to-end fill |
+| -------------- | ----------: | --------------: | ------------------: | --------------: |
+| 1,000          |    4.179 ms |        2.704 ms |               1,190 |      638–641 ms |
+| 100            |    4.811 ms |        5.274 ms |               4,309 |  2,623–2,700 ms |
+
+The [confirmation run](./publication-identity-series.json) records raw
+measurements. Host conditions were checked independently of the script.
+Before the run, CPU samples were 73–85% idle. The one-minute load moved
+from 3.85 to about 4.4, with unchanged swap-in and swap-out counters during
+timing. The earlier 100-row run had one 16.721 ms preparation sample out
+of 4,294. Its cause is unresolved. This pass establishes the pre-React
+processing checkpoint. Browser frame timing is a separate release check.
 
 ## Remote publication and demand work · December 19
 

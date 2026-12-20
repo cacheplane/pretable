@@ -210,7 +210,7 @@ diff remains preserved. The integrated performance gate FAILED at valid default
 limits (expansion p95 34.773 ms); this is not a passed Tasks 5–9 checkpoint.
 Measurement/projection/viewport budget wiring remains an explicit Task 10 gate.
 
-Mandatory Task 9b is in progress; Task 10 must not start until it passes.
+The initial Task 9b investigation blocked Task 10.
 Its functional scope is implemented and separately specification/quality reviewed
 through `8bac387b`: immutable geometry reuse, cooperative admission, compact
 evidence, cancellation/deadline cleanup and incoming metadata reservation.
@@ -232,13 +232,19 @@ redundant range copies and cache scans. Specification and quality reviews
 passed, with 373 core tests and unchanged layout and renderer coverage.
 Both fixtures passed one three-run diagnostic series. Confirmation failed
 under saturation. See the [full results](../../../status/remote-datasets/publication-budget.md).
-Steps 4 and 5 of Task 9b remain open pending the repeated quiet-host check.
+Steps 4 and 5 remained open until the December 20 confirmation.
 
 Task 13 proceeds independently of the deferred timing check. The headless
 controller, provider and CSV service use the accepted session directly. See
 [the export evidence and service limits](../../../status/remote-datasets/export-jobs.md).
-The integrated React controls and hosted example remain in Task 14. Task 9b
-still gates Task 10.
+On December 20, the quiet-host confirmation passed both 8 ms checks
+at `d98dfff5`. See [the publication evidence](../../../status/remote-datasets/publication-budget.md).
+React ownership, viewport budgeting, selection, navigation, loaded transfers,
+fixed server totals and export job controls are integrated. The interaction
+tests use the [bench provider](../../../apps/bench/src/remote-harness.tsx).
+Selection is view-owned and charged to the core model, with one cell range
+per surface. Range-local authorization denial conservatively clears all
+selection. Tasks 14–17 still cover the hosted example and release checks.
 
 ## Tasks
 
@@ -341,38 +347,38 @@ still gates Task 10.
 - [x] **Step 1:** Reproduce the integrated default-budget failure with actual public-model counters, not an impossible combination of independent maximum limits. Separate provider latency, synchronous processing turns and total fill latency. Preserve the original threshold and fixture evidence.
 - [x] **Step 2:** Add deterministic work-bound and atomic-publication regressions for expansion/collapse, response admission, metadata-only changes, supersession, source/auth replacement and disposal during preparation. Test temporary reservations and failed admission without retained historical candidates. Observe relevant failures before implementation.
 - [x] **Step 3:** Remove redundant whole-state preparation/publication and use incremental/persistent structures or bounded cooperative preparation where needed. Reuse only immutable compatible state. Preserve immediate collapse semantics, exact accepted projection, stable IDs, shared memory budgets, bootstrap ownership, pending-demand replay and server-summary provenance. Do not introduce a render-time fetch or weaken consistency to meet timing.
-- [ ] **Step 4:** Run all core remote and affected layout/renderer regressions, public type/API checks, and the integrated quiet-host probe at supported default residency. Preserve the existing gate semantics in `scripts/bench-row-model-gate.mjs`: commit p95 at most 8 ms and maximum scheduled rebuild slice at most 8 ms, plus the measured-cadence frame/correctness checks when browser integration is present. Report end-to-end latency separately. Explicitly distinguish custom raised-limit workloads and unavailable quiet-host evidence.
-- [ ] **Step 5:** Complete separate specification and quality reviews; commit as `perf: bound integrated remote publication work`. Do not proceed to React integration while this gate is known to fail.
+- [x] **Step 4:** Run all core remote and affected layout/renderer regressions, public type/API checks, and the integrated quiet-host probe at supported default residency. Preserve the existing gate semantics in `scripts/bench-row-model-gate.mjs`: commit p95 at most 8 ms and maximum scheduled rebuild slice at most 8 ms, plus the measured-cadence frame/correctness checks when browser integration is present. Report end-to-end latency separately. Explicitly distinguish custom raised-limit workloads and unavailable quiet-host evidence.
+- [x] **Step 5:** Complete separate specification and quality reviews; commit as `perf: bound integrated remote publication work`. Do not proceed to React integration while this gate is known to fail.
 
 ### Task 10: React remote ownership and read-only surface
 
 **Files:** Create `packages/react/src/remote/use-remote-model.ts`, `remote-read-adapter.ts`; modify `pretable-surface.tsx`, `surface-types.ts`, `public_api.ts`; create `packages/react/src/__tests__/remote-surface.test.tsx`.
 
-- [ ] **Step 1:** Write remote input rendering and type cases, including rows/local model/manual window conflicts. Instrument every editor predicate/renderer/parser/validator/setter to throw if invoked.
-- [ ] **Step 2:** Test external headless ownership versus React-created ownership, StrictMode mount/unmount, simultaneous manual and remote grids, source/auth change and no render-time requests. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
-- [ ] **Step 3:** Wire the Task 9 transactional measurement and resident-rank projection admission seams to the remote model's authoritative metadata budget; reserve viewport/status buffers before allocation and test shared accounting, denial/eviction, source replacement, disposal and StrictMode ownership. A second independent measurement cache does not satisfy global retention limits. Bind immutable reads and viewport demand outside render. Reject write callbacks and mixed inputs before rendering. Keep shared editor-configured columns inert. Preserve drop-in viewport ownership; explicitly review whether the existing drop-in accepts a managed model and add its inference cases without exposing manual telemetry it does not own. No second windowGap fetch loop.
-- [ ] **Step 4:** Run `pnpm --filter @pretable/react exec vitest run --environment jsdom src/__tests__/remote-surface.test.tsx src/__tests__/remote-window-compatibility.test.tsx`. Expected: Provider call counts show one request owner; edit callbacks remain untouched; local/manual editing and inference pass. Run pnpm typecheck:public after adding the React overload.
-- [ ] **Step 5:** Review the diff, stage only this task's files and commit as `feat: integrate read-only remote grid surface`.
+- [x] **Step 1:** Write remote input rendering and type cases, including rows/local model/manual window conflicts. Instrument every editor predicate/renderer/parser/validator/setter to throw if invoked.
+- [x] **Step 2:** Test external headless ownership versus React-created ownership, StrictMode mount/unmount, simultaneous manual and remote grids, source/auth change and no render-time requests. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
+- [x] **Step 3:** Wire the Task 9 transactional measurement and resident-rank projection admission seams to the remote model's authoritative metadata budget; reserve viewport/status buffers before allocation and test shared accounting, denial/eviction, source replacement, disposal and StrictMode ownership. A second independent measurement cache does not satisfy global retention limits. Bind immutable reads and viewport demand outside render. Reject write callbacks and mixed inputs before rendering. Keep shared editor-configured columns inert. Preserve drop-in viewport ownership; explicitly review whether the existing drop-in accepts a managed model and add its inference cases without exposing manual telemetry it does not own. No second windowGap fetch loop.
+- [x] **Step 4:** Run `pnpm --filter @pretable/react exec vitest run --environment jsdom src/__tests__/remote-surface.test.tsx src/__tests__/remote-window-compatibility.test.tsx`. Expected: Provider call counts show one request owner; edit callbacks remain untouched; local/manual editing and inference pass. Run pnpm typecheck:public after adding the React overload.
+- [x] **Step 5:** Review the diff, stage only this task's files and commit as `feat: integrate read-only remote grid surface`.
 
 ### Task 11: Selection, loading slots and accessible navigation
 
 **Files:** Create `packages/core/src/remote/selection.ts`, `__tests__/selection.test.ts`; create `packages/react/src/remote/status-row.tsx`, `packages/react/src/__tests__/remote-navigation.test.tsx`; create `apps/bench/tests/remote-datasets.spec.ts`.
 
-- [ ] **Step 1:** Write retained-ID, loaded-expanded select-all, collapsed cache exclusion, no auto-selection of arriving rows, capacity refusal and query/Refresh clearing tests.
-- [ ] **Step 2:** Add range projection-revision invalidation and pending keyboard targets; test Escape, Tab leaving, collapse fallback, failure Retry and late completion after focus leaves. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
-- [ ] **Step 3:** Render status slots with correct expanded indices and no record callbacks/selection semantics. Deduplicate Retry per visible failed range. Keep focus on the viewport while pending; restore only current targets. Distinguish unknown root metadata from known sparse extents and use one polite live region.
-- [ ] **Step 4:** Run `pnpm --filter @pretable/core exec vitest run src/remote/__tests__/selection.test.ts && pnpm --filter @pretable/react exec vitest run --environment jsdom src/__tests__/remote-navigation.test.tsx`. Expected: Unit interaction passes, then real pointer/keyboard browser tests verify focus, indices, branch errors and no fabricated records.
-- [ ] **Step 5:** Review the diff, stage only this task's files and commit as `feat: add remote selection and loading navigation`.
+- [x] **Step 1:** Write retained-ID, loaded-expanded select-all, collapsed cache exclusion, no auto-selection of arriving rows, capacity refusal and query/Refresh clearing tests.
+- [x] **Step 2:** Add range projection-revision invalidation and pending keyboard targets; test Escape, Tab leaving, collapse fallback, failure Retry and late completion after focus leaves. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
+- [x] **Step 3:** Render status slots with correct expanded indices and no record callbacks/selection semantics. Deduplicate Retry per visible failed range. Keep focus on the viewport while pending; restore only current targets. Distinguish unknown root metadata from known sparse extents and use one polite live region.
+- [x] **Step 4:** Run `pnpm --filter @pretable/react exec vitest run --environment jsdom src/__tests__/remote-selection.test.tsx src/__tests__/remote-navigation.test.tsx`. Expected: Unit interaction passes, then real pointer/keyboard browser tests verify focus, indices, branch errors and no fabricated records.
+- [x] **Step 5:** Review the diff, stage only this task's files and commit as `feat: add remote selection and loading navigation`.
 
 ### Task 12: Loaded copy, CSV and fixed summary integration
 
 **Files:** Modify `packages/react/src/copy.ts`, `csv.ts`, `use-summary.ts`; create `packages/react/src/__tests__/remote-serialization.test.tsx`; extend existing summary tests.
 
-- [ ] **Step 1:** Write complete versus unloaded cell rectangle copying, eviction between selection/copy, no hidden fetch, empty selected-loaded export, retained unloaded IDs and collapsed branches.
-- [ ] **Step 2:** Add status-slot exclusion, formula protection, omitted columns, partial metadata/filename, and filtered/all-scope summary presentation tests. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
-- [ ] **Step 3:** Use bounded loaded iterators; leave clipboard untouched on incomplete copy. Expose explicitly labelled loaded-view/selected-loaded actions without empty-selection fallback. Keep existing local/manual serialization behavior and fixed-bottom summary semantics unchanged; summary rows never enter export.
-- [ ] **Step 4:** Run `pnpm --filter @pretable/react exec vitest run --environment jsdom src/__tests__/remote-serialization.test.tsx src/__tests__/summary-rows.test.tsx src/__tests__/summary-results.test.ts`. Expected: No range read is caused by copy/loaded export; partial coverage is visible and summaries retain same-session provenance.
-- [ ] **Step 5:** Review the diff, stage only this task's files and commit as `feat: support honest remote clipboard and loaded CSV`.
+- [x] **Step 1:** Write complete versus unloaded cell rectangle copying, eviction between selection/copy, no hidden fetch, empty selected-loaded export, retained unloaded IDs and collapsed branches.
+- [x] **Step 2:** Add status-slot exclusion, formula protection, omitted columns, partial metadata/filename, and filtered/all-scope summary presentation tests. Run the relevant new test before implementation and confirm a behavioral failure (not a missing dependency or broken runner).
+- [x] **Step 3:** Use bounded loaded iterators; leave clipboard untouched on incomplete copy. Expose explicitly labelled loaded-view/selected-loaded actions without empty-selection fallback. Keep existing local/manual serialization behavior and fixed-bottom summary semantics unchanged; summary rows never enter export.
+- [x] **Step 4:** Run `pnpm --filter @pretable/react exec vitest run --environment jsdom src/__tests__/remote-serialization.test.tsx src/__tests__/summary-rows.test.tsx src/__tests__/summary-results.test.ts`. Expected: No range read is caused by copy/loaded export; partial coverage is visible and summaries retain same-session provenance.
+- [x] **Step 5:** Review the diff, stage only this task's files and commit as `feat: support honest remote clipboard and loaded CSV`.
 
 ### Task 13: Server export protocol and job controller
 
