@@ -88,8 +88,12 @@ describe("generateSitemapXml", () => {
       }),
     );
 
-    expect(xml.match(new RegExp(`<loc>${SITE_ORIGIN}/`, "g"))).toHaveLength(51);
-    expect(xml.match(/<lastmod>/g)).toHaveLength(51);
+    expect(parseSitemapXml(xml)).toEqual(
+      routes.map((route) => ({
+        loc: new URL(route.path, SITE_ORIGIN).toString(),
+        lastmod: "2026-08-20T12:34:56+00:00",
+      })),
+    );
     expect(xml).not.toContain("<loc>https://pretable.ai/docs</loc>");
   });
 

@@ -96,7 +96,7 @@ describe("canonical content metadata", () => {
     expect(invalid).toEqual([]);
   });
 
-  it("keeps all 51 rendered page titles unique", () => {
+  it("keeps rendered page titles unique across all canonical routes", () => {
     const counts = new Map<string, number>();
     for (const page of pages) {
       counts.set(page.renderedTitle, (counts.get(page.renderedTitle) ?? 0) + 1);
@@ -105,7 +105,9 @@ describe("canonical content metadata", () => {
       .filter(([, count]) => count > 1)
       .map(([title, count]) => ({ title, count }));
 
-    expect(pages).toHaveLength(51);
+    expect(pages.map((page) => page.path)).toEqual(
+      routes.map((route) => route.path),
+    );
     expect(duplicates).toEqual([]);
   });
 

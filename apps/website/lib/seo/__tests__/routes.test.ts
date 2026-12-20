@@ -11,7 +11,8 @@ const DOCS_ROOT = path.join(__dirname, "../../../content/docs");
 
 describe("SEO route registry", () => {
   it("contains the canonical route set in navigation order", () => {
-    expect(routes).toHaveLength(51);
+    expect(routes).toHaveLength(52);
+    expect(routes.map((route) => route.path)).toContain("/docs/grid/undo-redo");
     expect(routes.map((route) => route.path)).toEqual([
       "/",
       "/bench",
