@@ -63,6 +63,7 @@ function bindViewport<TRow extends object, TColumns>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let demandKey = "";
+  let pendingFocus: number | undefined;
   let requestedTop = 0;
   let identityRevision = budget.identityRevision;
   let frame: Frame<TRow> | undefined;
@@ -335,12 +336,28 @@ function bindViewport<TRow extends object, TColumns>(
       )
         return;
       const { start, end } = state.range;
-      const key = [snapshot.generation, snapshot.displayCount, start, end].join(
-        "/",
-      );
-      if (key === demandKey) return;
+      const key = [
+        snapshot.generation,
+        snapshot.projectionRevision,
+        snapshot.displayCount,
+        start,
+        end,
+      ].join("/");
+      const focusIndex =
+        pendingFocus !== undefined &&
+        pendingFocus >= start &&
+        pendingFocus < end &&
+        snapshot.readSlot(pendingFocus)?.kind !== "loaded"
+          ? pendingFocus
+          : undefined;
+      pendingFocus = undefined;
+      if (key === demandKey && focusIndex === undefined) return;
       demandKey = key;
-      void model.demandViewport({ start, end });
+      void model.demandViewport({
+        start,
+        end,
+        ...(focusIndex === undefined ? {} : { focusIndex }),
+      });
     });
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure(state));
@@ -419,6 +436,7 @@ function bindViewport<TRow extends object, TColumns>(
     update,
     committed,
     reveal(index: number) {
+      pendingFocus = index;
       if (!disposed && layout && mutate(() => layout!.reveal(index))) paint();
     },
     dispose() {
@@ -468,7 +486,24 @@ export function useRemoteReadAdapter<TRow extends object, TColumns>(
   const sameOwner =
     frame?.owner === model &&
     frame.identityRevision === frame.budget.identityRevision;
-  const active = sameOwner && frame.snapshot === snapshot ? frame : undefined;
+  // A demand or notification can publish metadata only. Preserve DOM focus
+  // across these reads, but never retain an evicted or replaced record.
+  const active =
+    sameOwner &&
+    (frame.snapshot === snapshot ||
+      (frame.snapshot.generation === snapshot.generation &&
+        frame.snapshot.acceptedGeneration === snapshot.acceptedGeneration &&
+        frame.snapshot.projectionRevision === snapshot.projectionRevision &&
+        frame.snapshot.displayCount === snapshot.displayCount &&
+        frame.snapshot.status.state === snapshot.status.state &&
+        frame.state?.rows.every(({ index, value: { slot } }) => {
+          const next = snapshot.readSlot(index);
+          return slot.kind === "loaded"
+            ? next?.kind === "loaded" && slot.node === next.node
+            : next?.kind === slot.kind;
+        })))
+      ? frame
+      : undefined;
   // Keep the physical extent while a cooperative publication replaces its
   // predecessor. Never expose that publication's rows against a newer read.
   const spacer =
@@ -478,7 +513,7 @@ export function useRemoteReadAdapter<TRow extends object, TColumns>(
       : 0;
   return {
     state: active?.state,
-    budget: active?.budget,
+    budget: frame?.owner === model ? frame.budget : undefined,
     capacity: active?.capacity ?? false,
     domHeight: spacer,
     rowTop: active?.rowTop ?? identity,

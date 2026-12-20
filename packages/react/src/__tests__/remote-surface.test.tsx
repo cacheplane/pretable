@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  cleanup,
+  fireEvent,
+  waitFor,
+  act,
+} from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vitest";
 import { PretableSurface, Pretable } from "../public_api";
 import { fixture, remoteColumns } from "./remote-fixture";
@@ -147,5 +154,143 @@ it("aligns group labels and server aggregates within the planned height", async 
     "aria-expanded",
     "false",
   );
+  model.dispose();
+});
+
+it("exposes sibling positions, keeps collapsed selections and demands equal-size branch swaps", async () => {
+  const { model, query, read } = fixture(true, 2);
+  await model.setQuery(query);
+  const view = render(
+    <PretableSurface
+      ariaLabel="Branches"
+      remoteModel={model}
+      columns={remoteColumns}
+      viewportHeight={250}
+    />,
+  );
+  const group = await screen.findByRole("button", { name: /Team 0/ });
+  expect(group.isConnected).toBe(true);
+  fireEvent.click(group);
+  expect(model.getSnapshot().displayCount).toBe(4);
+  const first = (await screen.findByText("42")).closest('[role="row"]')!;
+  expect(first).toHaveAttribute("aria-level", "2");
+  expect(first).toHaveAttribute("aria-posinset", "1");
+  expect(first).toHaveAttribute("aria-setsize", "2");
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Select loaded rows in this view" }),
+  );
+  expect(model.getDiagnostics().selectedIds).toBe(2);
+  const groups = Array.from(model.getSnapshot().loadedEntries()).filter(
+    (e) => e.node.kind === "group",
+  );
+  act(() => {
+    model.setExpanded(String(groups[0]!.node.id), false);
+    model.setExpanded(String(groups[1]!.node.id), true);
+  });
+  await screen.findByText("44");
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(screen.getByText(/2 selected.*0 loaded/)).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: "Select loaded rows in this view" }),
+  ).not.toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+  expect(model.getDiagnostics().selectedIds).toBe(0);
+  view.unmount();
+  model.dispose();
+});
+
+it("deduplicates failed ranges without exposing records, then retries explicitly", async () => {
+  const { model, query, read } = fixture(true, 1);
+  await model.setQuery(query);
+  read.mockResolvedValueOnce({ ok: false, error: { code: "timeout" } });
+  const view = render(
+    <PretableSurface
+      ariaLabel="Failed"
+      remoteModel={model}
+      columns={remoteColumns}
+      viewportHeight={240}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Team 0/ }));
+  await waitFor(() =>
+    expect(screen.getAllByText("Could not load")).toHaveLength(2),
+  );
+  const retry = screen.getByRole("button", { name: "Retry" });
+  const status = retry.closest('[role="row"]')!;
+  expect(status).toHaveAttribute("aria-rowindex", "3");
+  expect(status).not.toHaveAttribute("aria-selected");
+  expect(status.querySelector("input")).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText("42");
+  view.unmount();
+  model.dispose();
+});
+
+it("discards cell coordinates on field replacement while retaining row IDs", async () => {
+  const { model, query } = fixture();
+  await model.setQuery(query);
+  const grid = (id: string) => (
+    <PretableSurface
+      ariaLabel="Fields"
+      viewportHeight={250}
+      remoteModel={model}
+      columns={[{ ...remoteColumns[0], id }]}
+    />
+  );
+  const view = render(grid("amount"));
+  const first = await screen.findByText("42");
+  fireEvent.click(first);
+  fireEvent.keyDown(first, { key: " " });
+  fireEvent.keyDown(first, { key: "ArrowDown", shiftKey: true });
+  expect(model.getDiagnostics()).toMatchObject({
+    cellRanges: 1,
+    selectedIds: 1,
+  });
+  view.rerender(grid("price"));
+  expect(model.getDiagnostics()).toMatchObject({
+    cellRanges: 0,
+    selectedIds: 1,
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(/range cleared/i);
+  expect(screen.getByText("43")).not.toHaveFocus();
+  view.unmount();
+  model.dispose();
+});
+
+it("explains stale gaps and announces the selection reset on failed Refresh", async () => {
+  const { model, query, provider } = fixture(false, 20, 1);
+  await model.setQuery(query);
+  vi.spyOn(provider, "open").mockResolvedValueOnce({
+    ok: false,
+    error: { code: "timeout" },
+  });
+  const view = render(
+    <PretableSurface
+      ariaLabel="Fields"
+      viewportHeight={36}
+      overscan={0}
+      remoteModel={model}
+      columns={remoteColumns}
+    />,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Select row 1" }),
+  );
+  expect(model.getDiagnostics().selectedIds).toBe(1);
+  await act(async () => {
+    await model.refresh();
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(/selection cleared/i);
+  fireEvent.scroll(
+    view.container.querySelector("[data-pretable-scroll-viewport]")!,
+    { target: { scrollTop: 360 } },
+  );
+  expect(
+    (await screen.findAllByText(/refresh to load/i)).length,
+  ).toBeGreaterThan(0);
+  view.unmount();
   model.dispose();
 });

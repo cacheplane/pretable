@@ -50,6 +50,8 @@ export interface PretableRemoteModelOptions {
 export interface PretableRemoteViewport {
   readonly start: number;
   readonly end: number;
+  /** Prioritize the aligned block containing this keyboard target within the viewport. */
+  readonly focusIndex?: number;
 }
 /** Loaded visible addresses only; groups and leaves remain distinct. @public */
 export interface PretableRemoteLoadedEntry<TRow extends object> {
@@ -72,6 +74,16 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
   readonly capacity?: PretableRemoteCapacity;
   readonly error?: PretableRemoteError;
   readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
+  /** Changes on expansion and collapse, including same-sized branch swaps. */
+  readonly projectionRevision?: number;
+  /** Zero-based immediate sibling and aligned range coordinates for accessibility. */
+  getRowPosition?(index: number):
+    | {
+        readonly ordinal: number;
+        readonly siblingCount: number;
+        readonly rangeStart: number;
+      }
+    | undefined;
   /** Stable group IDs, nearest parent first, for one-shot refresh anchoring. */
   getAncestorIds?(index: number): readonly string[];
   loadedEntries(): Iterable<PretableRemoteLoadedEntry<TRow>>;

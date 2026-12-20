@@ -251,7 +251,14 @@ describe("headless remote read model", () => {
       },
     ]);
     expect(f.model.setExpanded(id, true)).toBe(true);
-    expect(f.model.getSnapshot().displayCount).toBe(11);
+    const expanded = f.model.getSnapshot();
+    expect(expanded.displayCount).toBe(11);
+    expect(expanded.getRowPosition?.(6)).toEqual({
+      ordinal: 5,
+      siblingCount: 10,
+      rangeStart: 4,
+    });
+    expect(expanded.getRowPosition?.(11)).toBeUndefined();
     let p = f.model.demandViewport({ start: 5, end: 7 });
     await f.read(1, undefined, 10);
     await p;
@@ -262,6 +269,10 @@ describe("headless remote read model", () => {
     f.model.setExpanded(id, false);
     expect(f.model.getSnapshot().displayCount).toBe(1);
     expect(f.reads[2]!.signal.aborted).toBe(true);
+    expect(f.model.getSnapshot().projectionRevision).not.toBe(
+      expanded.projectionRevision,
+    );
+    expect(expanded.getRowPosition?.(6)?.ordinal).toBe(5);
     await f.read(2, undefined, 10);
     await p;
     expect(f.model.getSnapshot().displayCount).toBe(1);
@@ -1275,3 +1286,68 @@ it.each(["authScope", "source", "invalid", "session", "range"] as const)(
     f.model.dispose();
   },
 );
+
+it("dispatches the keyboard target first and promotes a queued target in the same viewport", async () => {
+  const f = setup({ limits: { responseBytes: 8192, ingressBytes: 16384 } });
+  await f.ready(query, 20);
+  const first = f.model.demandViewport({ start: 2, end: 10, focusIndex: 9 });
+  expect(f.reads.map((r) => r.request.start)).toEqual([0, 8]);
+  expect(f.model.getDiagnostics().queued).toBe(3);
+  const promoted = f.model.demandViewport({ start: 2, end: 10, focusIndex: 7 });
+  expect(f.reads[1]!.signal.aborted).toBe(false);
+  await f.read(1);
+  await expect.poll(() => f.reads[2]?.request.start).toBe(6);
+  await f.read(2);
+  await expect.poll(() => f.reads.length).toBe(4);
+  await f.read(3);
+  await expect.poll(() => f.reads.length).toBe(5);
+  await f.read(4);
+  await Promise.all([first, promoted]);
+  expect(f.reads.map((r) => r.request.start)).toEqual([0, 8, 6, 2, 4]);
+  expect(f.model.getSnapshot().residentCount).toBe(10);
+  f.model.dispose();
+});
+
+it("retains keyboard priority while replaying intent and avoids implicitly retrying failed ranges", async () => {
+  const f = setup({ limits: { responseBytes: 8192, ingressBytes: 16384 } });
+  const opening = f.model.setQuery(query);
+  await f.model.demandViewport({ start: 2, end: 8, focusIndex: 7 });
+  await f.open(0, 20);
+  await f.read(0);
+  await opening;
+  expect(f.reads[1]!.request.start).toBe(6);
+  f.reads[1]!.resolve({ ok: false, error: { code: "timeout" } });
+  await expect.poll(() => f.model.readSlot(7)?.kind).toBe("error");
+  const changed = f.model.demandViewport({ start: 2, end: 8, focusIndex: 5 });
+  await f.read(2);
+  await expect.poll(() => f.reads.length).toBe(4);
+  await f.read(3);
+  expect(f.reads).toHaveLength(4);
+  await changed;
+  expect(f.model.readSlot(7)?.kind).toBe("error");
+  f.model.dispose();
+});
+
+it("puts a newly requested child target ahead of queued sibling reads", async () => {
+  const f = setup({ limits: { responseBytes: 8192, ingressBytes: 16384 } });
+  const route = [{ columnId: "value", key: 1 }];
+  const id = remoteGroupId(route);
+  await f.ready({ ...groupedQuery, aggregates: [] }, 1, [
+    { kind: "group", id, route, label: "one", childCount: 8, aggregates: {} },
+  ]);
+  expect(f.model.setExpanded(id, true)).toBe(true);
+  const initial = f.model.demandViewport({ start: 1, end: 7 });
+  const expanded = f.model.demandViewport({ start: 1, end: 9, focusIndex: 8 });
+  await f.read(1, undefined, 8);
+  await expect
+    .poll(() => f.reads[2]?.request)
+    .toMatchObject({ route, start: 6, end: 8 });
+  await f.read(2, undefined, 8);
+  await expect.poll(() => f.reads.length).toBe(4);
+  await f.read(3, undefined, 8);
+  await expect.poll(() => f.reads.length).toBe(5);
+  await f.read(4, undefined, 8);
+  await Promise.all([initial, expanded]);
+  expect(f.reads.slice(1).map((r) => r.request.start)).toEqual([0, 6, 2, 4]);
+  f.model.dispose();
+});

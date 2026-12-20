@@ -59,6 +59,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     blockSize > Math.min(1000, provider.capabilities.maxRangeSize)
   )
     throw new RangeError("Invalid remote block size");
+  let projectionRevision = 0;
   const retention = new ModelRetention<TRow>(options);
   const listeners = new Set<() => void>();
   const listenerKeys = new Map<() => void, string>();
@@ -86,7 +87,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
     scheduledViewport = undefined;
     retention.dropGlobal("viewport-intent");
   }
-  let wanted = new Map<string, ModelBlock>();
+  type ViewportBlock = ModelBlock & { readonly focused?: true };
+  let wanted = new Map<string, ViewportBlock>();
   const requestKey = (op: RemoteInvocation) =>
     JSON.stringify(["request", op.generation, op.kind, op.key, op.ownership]);
   function finishRequest(key: string) {
@@ -452,6 +454,10 @@ export function createRemoteModel<TRow extends object, TColumns>(
         return await scheduler.schedule(
           {
             ...operation,
+            priority:
+              operation.kind === "read" && wanted.get(operation.key)?.focused
+                ? "focused"
+                : undefined,
             scope:
               operation.kind === "read" && !operation.root
                 ? "viewport"
@@ -597,6 +603,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       blockSize,
       viewCache,
       !!query && !queryRejected,
+      projectionRevision,
     );
     const visible = snapshot;
     // Feed abort may synchronously trigger download. Stage the grid and
@@ -751,7 +758,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
       !Number.isSafeInteger(next.start) ||
       !Number.isSafeInteger(next.end) ||
       next.start < 0 ||
-      next.end < next.start
+      next.end < next.start ||
+      (next.focusIndex !== undefined &&
+        (!Number.isSafeInteger(next.focusIndex) ||
+          next.focusIndex < next.start ||
+          next.focusIndex >= next.end))
     )
       throw new RangeError("Invalid viewport");
     const expectedCommand = command;
@@ -766,13 +777,14 @@ export function createRemoteModel<TRow extends object, TColumns>(
       !viewport ||
       viewport.start !== next.start ||
       viewport.end !== next.end;
-    if (!changed) {
+    if (!changed && viewport?.focusIndex === next.focusIndex) {
       await Promise.all(pending.values());
       return;
     }
     const requestedViewport = Object.freeze({
       start: next.start,
       end: next.end,
+      focusIndex: next.focusIndex,
     });
     const refuseViewport = () => {
       if (!replay || !refusedViewport) refusedViewport = requestedViewport;
@@ -808,22 +820,55 @@ export function createRemoteModel<TRow extends object, TColumns>(
       publish();
       return;
     }
-    if (!replay) retention.capacity = undefined;
+    if (changed && !replay) retention.capacity = undefined;
     const index = snapshot.displayCount
       ? retention.index(snapshot.rootCount)
       : undefined;
-    const demands = new Map<string, ModelBlock>();
-    for (
-      let rank = next.start;
-      index && rank < Math.min(next.end, index.rowCount);
-    ) {
-      const address = index.spanAt(rank)!;
+    const demands = new Map<string, ViewportBlock>();
+    function blockAt(rank: number) {
+      const address = index!.spanAt(rank)!;
       const route =
         address.parent === null
           ? []
           : retention.groups.get(address.parent)!.route;
       const block = alignedModelBlock(route, address.ordinal, blockSize);
-      demands.set(rangeAddress(route, block.start, block.end), block);
+      return {
+        key: rangeAddress(route, block.start, block.end),
+        block,
+        address,
+      };
+    }
+    const focus =
+      next.focusIndex !== undefined && index && next.focusIndex < index.rowCount
+        ? blockAt(next.focusIndex)
+        : undefined;
+    function prioritize() {
+      scheduler.replaceDemand(
+        "viewport",
+        [...wanted.keys()].map((key) => ({
+          generation: snapshot.generation,
+          kind: "read",
+          key,
+          priority: key === focus?.key ? "focused" : "visible",
+        })),
+      );
+    }
+    // Moving focus within the same bounds only reprioritizes existing work.
+    // In particular, it must not turn previously failed blocks into new reads.
+    if (!changed) {
+      viewport = requestedViewport;
+      prioritize();
+      await Promise.all(pending.values());
+      return;
+    }
+    // Scheduling can dispatch synchronously, so insert the target first.
+    if (focus) demands.set(focus.key, { ...focus.block, focused: true });
+    for (
+      let rank = next.start;
+      index && rank < Math.min(next.end, index.rowCount);
+    ) {
+      const { key, block, address } = blockAt(rank);
+      if (!demands.has(key)) demands.set(key, block);
       rank += Math.min(block.end - address.ordinal, address.end - rank);
       if (demands.size > 64) {
         retention.capacity = "minimum-visible-too-large";
@@ -856,15 +901,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     wanted = demands;
     sessionController.cancelReadsExcept(new Set(demands.keys()));
     if (disposed || expectedCommand !== command) return;
-    scheduler.replaceDemand(
-      "viewport",
-      [...demands.keys()].map((key) => ({
-        generation: snapshot.generation,
-        kind: "read",
-        key,
-        priority: "visible",
-      })),
-    );
+    prioritize();
     for (const key of [...pending.keys()])
       if (!demands.has(key)) pending.delete(key);
     const generation = snapshot.generation;
@@ -931,6 +968,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       return false;
     }
     if (!apply(plan)) return false;
+    projectionRevision++;
     const index = snapshot.displayCount
       ? retention.index(snapshot.rootCount)
       : undefined;

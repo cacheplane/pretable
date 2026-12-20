@@ -1,6 +1,7 @@
 import type { PretableRemoteModel } from "@pretable/core";
 import {
   createElement,
+  Fragment,
   useMemo,
   useLayoutEffect,
   useRef,
@@ -14,6 +15,8 @@ import { PretableRemoteUpdates } from "../remote-updates";
 
 import { compileValueFormatters } from "../value-formatting";
 import { useRemoteModel, type PretableRemoteInput } from "./use-remote-model";
+import { useRemoteNavigation } from "./use-remote-navigation";
+import { useRemoteSelection } from "./use-remote-selection";
 import { useRemoteReadAdapter } from "./remote-read-adapter";
 
 /** Read-only remote surface. The provider owns identity, totals and processing.
@@ -180,15 +183,42 @@ function RemoteView<
       0,
     ),
   };
-  const { state, domHeight, rowTop, capacity } = useRemoteReadAdapter({
+  const { state, domHeight, rowTop, capacity, budget, reveal } =
+    useRemoteReadAdapter({
+      model,
+      snapshot,
+      viewportRef,
+      estimate: 36,
+      keyboard: false,
+      measurementKey: template,
+      overscan: options.overscan,
+      viewportHeight: options.viewportHeight,
+    });
+  const columnKey = JSON.stringify(columns.map((c) => c.id));
+  const selection = useRemoteSelection({
+    model,
+    snapshot,
+    budget,
+    columnCount: columns.length,
+    columnKey,
+  });
+  const nav = useRemoteNavigation({
     model,
     snapshot,
     viewportRef,
-    estimate: 36,
-    measurementKey: template,
-    overscan: options.overscan,
+    reveal,
+    columnCount: columns.length,
+    columnKey,
     viewportHeight: options.viewportHeight,
+    identityRevision: budget?.identityRevision,
+    selectRange: selection.selectRange,
+    clearRange: selection.clearRange,
+    toggle: selection.toggle,
+    selectAll: () => selection.selectLoaded(true),
   });
+  const ready = snapshot.status.state === "ready";
+  const retries = new Set<string>();
+  const { range } = selection;
   const unavailable = capacity || snapshot.capacity;
   return (
     <div data-pretable-remote="" style={{ minWidth: 0 }}>
@@ -201,7 +231,23 @@ function RemoteView<
           flexWrap: "wrap",
         }}
       >
-        <PretableRemoteUpdates model={model} />
+        <PretableRemoteUpdates
+          model={model}
+          announcement={[nav.announcement, selection.announcement]
+            .filter(Boolean)
+            .join(" ")}
+        />
+        {selection.selectedIds.length > 0 && (
+          <>
+            <span>
+              {selection.selectedIds.length} selected ·{" "}
+              {selection.selectedLoadedCount} loaded
+            </span>
+            <button type="button" onClick={selection.clear}>
+              Clear selection
+            </button>
+          </>
+        )}
         {unavailable && <span>View limit reached</span>}
         {(unavailable || snapshot.status.state === "error") &&
           snapshot.refreshState !== "unavailable" && (
@@ -215,6 +261,7 @@ function RemoteView<
         aria-label={options.ariaLabel}
         aria-describedby={options.ariaDescribedBy}
         aria-readonly="true"
+        aria-multiselectable="true"
         aria-colcount={columns.length}
         aria-rowcount={
           snapshot.acceptedGeneration === undefined
@@ -242,6 +289,20 @@ function RemoteView<
                   paddingInline: 10,
                 }}
               >
+                {i === 0 && (
+                  <input
+                    type="checkbox"
+                    aria-label="Select loaded rows in this view"
+                    ref={(el) => {
+                      if (el) el.indeterminate = selection.someLoaded;
+                    }}
+                    disabled={!ready || !selection.loadedCount}
+                    checked={selection.allLoaded}
+                    onChange={(event) =>
+                      selection.selectLoaded(event.currentTarget.checked)
+                    }
+                  />
+                )}
                 {(c.header ?? c.id) as ReactNode}
               </div>
             ))}
@@ -250,7 +311,7 @@ function RemoteView<
         <div
           ref={viewportRef}
           data-pretable-scroll-viewport=""
-          tabIndex={0}
+          {...nav.viewportProps}
           style={{
             ...options.viewportStyle,
             overflow: "auto",
@@ -275,6 +336,20 @@ function RemoteView<
               const { slot } = value;
               const node = slot.kind === "loaded" ? slot.node : undefined;
               const group = node?.kind === "group" ? node : undefined;
+              const position = snapshot.getRowPosition?.(index);
+              const retryKey =
+                slot.kind === "error" && ready
+                  ? JSON.stringify([
+                      snapshot.getAncestorIds?.(index),
+                      position?.rangeStart ?? index,
+                    ])
+                  : undefined;
+              const retry = retryKey !== undefined && !retries.has(retryKey);
+              if (retry) retries.add(retryKey);
+              const selected =
+                node?.kind === "leaf"
+                  ? selection.isSelected(node.id)
+                  : undefined;
               const expanded =
                 group && snapshot.getAncestorIds?.(index + 1)?.[0] === group.id;
               return (
@@ -282,6 +357,12 @@ function RemoteView<
                   key={value.presentationKey}
                   role="row"
                   aria-rowindex={index + 2}
+                  aria-selected={selected}
+                  aria-posinset={
+                    node && position ? position.ordinal + 1 : undefined
+                  }
+                  aria-setsize={node ? position?.siblingCount : undefined}
+                  data-pretable-selected={selected ? "" : undefined}
                   aria-expanded={group?.childCount ? expanded : undefined}
                   aria-level={
                     node
@@ -302,77 +383,124 @@ function RemoteView<
                   }}
                 >
                   {node ? (
-                    columns.map((c, i) => (
-                      <div
-                        key={c.id}
-                        role="gridcell"
-                        aria-colindex={i + 1}
-                        data-pretable-cell=""
-                        data-pretable-column-id={c.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          padding: "7px 10px",
-                          whiteSpace: c.wrap ? "normal" : "nowrap",
-                          overflowWrap: "anywhere",
-                          overflow: "hidden",
-                          justifyContent:
-                            c.type === "number" ? "end" : undefined,
-                        }}
-                      >
-                        {node.kind === "leaf" ? (
-                          remoteText(node.row, c, formatters)
-                        ) : (
-                          <>
-                            {i === 0 && (
-                              <button
-                                type="button"
-                                disabled={
-                                  !node.childCount ||
-                                  snapshot.status.state !== "ready"
-                                }
-                                aria-expanded={
-                                  node.childCount ? expanded : undefined
-                                }
-                                onClick={() =>
-                                  model.setExpanded(node.id, !expanded)
-                                }
-                              >
-                                <span aria-hidden="true">
-                                  {node.childCount
-                                    ? expanded
-                                      ? "▾ "
-                                      : "▸ "
-                                    : ""}
-                                </span>
-                                {node.label} ({node.childCount})
-                              </button>
-                            )}
-                            <span>
-                              {groupText(
-                                node,
-                                !!expanded,
-                                c,
-                                options.remoteAggregateIds?.[c.id] ??
-                                  options.remoteQuery?.aggregates.find(
-                                    (a) => a.columnId === c.id,
-                                  )?.id ??
-                                  c.id,
-                                formatters,
+                    columns.map((c, i) => {
+                      const focused =
+                        nav.focused?.row === index && nav.focused.column === i;
+                      const inRange =
+                        range &&
+                        index >= range.startRow &&
+                        index <= range.endRow &&
+                        i >= range.startColumn &&
+                        i <= range.endColumn;
+                      return (
+                        <div
+                          {...nav.cellProps(index, i)}
+                          key={c.id}
+                          role="gridcell"
+                          aria-colindex={i + 1}
+                          data-pretable-cell=""
+                          data-pretable-column-id={c.id}
+                          data-pretable-selected={inRange ? "" : undefined}
+                          style={{
+                            outline: focused
+                              ? "2px solid currentColor"
+                              : undefined,
+                            outlineOffset: -2,
+                            background:
+                              inRange || selected
+                                ? "color-mix(in srgb, currentColor 10%, transparent)"
+                                : undefined,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            padding: "7px 10px",
+                            whiteSpace: c.wrap ? "normal" : "nowrap",
+                            overflowWrap: "anywhere",
+                            overflow: "hidden",
+                            justifyContent:
+                              c.type === "number" ? "end" : undefined,
+                          }}
+                        >
+                          {node.kind === "leaf" ? (
+                            <>
+                              {i === 0 && (
+                                <input
+                                  type="checkbox"
+                                  tabIndex={-1}
+                                  disabled={!ready}
+                                  checked={selected}
+                                  aria-label={`Select row ${index + 1}`}
+                                  onChange={() => selection.toggle(node.id)}
+                                />
                               )}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    ))
+                              {remoteText(node.row, c, formatters)}
+                            </>
+                          ) : (
+                            <>
+                              {i === 0 && (
+                                <button
+                                  type="button"
+                                  tabIndex={-1}
+                                  disabled={
+                                    !node.childCount ||
+                                    snapshot.status.state !== "ready"
+                                  }
+                                  aria-expanded={
+                                    node.childCount ? expanded : undefined
+                                  }
+                                  onClick={() =>
+                                    model.setExpanded(node.id, !expanded)
+                                  }
+                                >
+                                  <span aria-hidden="true">
+                                    {node.childCount
+                                      ? expanded
+                                        ? "▾ "
+                                        : "▸ "
+                                      : ""}
+                                  </span>
+                                  {node.label} ({node.childCount})
+                                </button>
+                              )}
+                              <span>
+                                {groupText(
+                                  node,
+                                  !!expanded,
+                                  c,
+                                  options.remoteAggregateIds?.[c.id] ??
+                                    options.remoteQuery?.aggregates.find(
+                                      (a) => a.columnId === c.id,
+                                    )?.id ??
+                                    c.id,
+                                  formatters,
+                                )}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })
                   ) : (
                     <div
                       role="gridcell"
                       aria-colspan={columns.length}
                       style={{ gridColumn: "1/-1" }}
                     >
-                      {slot.kind === "error" ? "Could not load" : "Loading…"}
+                      {!ready ? (
+                        "Refresh to load this row"
+                      ) : slot.kind === "error" ? (
+                        <span>Could not load</span>
+                      ) : (
+                        "Loading…"
+                      )}
+                      {retry && (
+                        <button
+                          type="button"
+                          onClick={() => void model.retry()}
+                        >
+                          Retry
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

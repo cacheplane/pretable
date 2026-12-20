@@ -14,6 +14,8 @@ import { PretableButton } from "./components/button";
 
 /** Props for {@link PretableRemoteUpdates}. @public */
 export interface PretableRemoteUpdatesProps {
+  /** Additional grid feedback for the same live region. */
+  readonly announcement?: string;
   /** The application owns the model, including query changes and disposal. */
   readonly model: {
     subscribe(listener: () => void): () => void;
@@ -89,6 +91,7 @@ function readState(
  */
 export function PretableRemoteUpdates({
   model,
+  announcement,
 }: PretableRemoteUpdatesProps): ReactElement | null {
   const [request, setRequest] = useState<{
     model: PretableRemoteUpdatesProps["model"];
@@ -128,6 +131,7 @@ export function PretableRemoteUpdates({
         <span role="status" aria-live="polite" aria-atomic="false">
           {refreshed && <span className="pt-sr-only">Refreshed. </span>}
           {label}
+          {announcement && <span> {announcement}</span>}
         </span>
         {reconnecting && <small>Reconnecting</small>}
       </span>

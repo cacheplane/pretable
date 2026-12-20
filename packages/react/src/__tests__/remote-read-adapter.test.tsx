@@ -252,7 +252,7 @@ it("drops retained measurements on a range revocation within the same session", 
   model.dispose();
 });
 
-it("keeps spacer and offset through a cooperative publication without exposing old rows", async () => {
+it("keeps spacer and offset through a cooperative publication while retaining unchanged rows", async () => {
   const { model, query } = fixture(false, 100_000_000, 100);
   await model.setQuery(query);
   await model.demandViewport({ start: 0, end: 800 });
@@ -264,7 +264,7 @@ it("keeps spacer and offset through a cooperative publication without exposing o
   act(() => {
     void model.demandViewport({ start: 1, end: 19 });
   });
-  expect(view.queryByText("loaded")).toBeNull();
+  expect(view.getAllByText("loaded").length).toBeGreaterThan(0);
   expect(view.getByTestId("spacer").style.height).toBe("8000000px");
   fireEvent.scroll(viewport, { target: { scrollTop: 0 } });
   await waitFor(() => expect(viewport.dataset.logical).toBe("87"));

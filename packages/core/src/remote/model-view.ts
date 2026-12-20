@@ -113,6 +113,7 @@ export function createModelView<TRow extends object, TColumns>(
   blockSize: number,
   cache = new ModelViewCache<TRow>(),
   hasQuery = false,
+  projectionRevision = 0,
 ): PretableRemoteModelSnapshot<TRow> {
   const view = state.view;
   const groups = retention.groups;
@@ -209,6 +210,20 @@ export function createModelView<TRow extends object, TColumns>(
               ordinal: address.ordinal,
             },
       );
+    },
+    projectionRevision,
+    getRowPosition(rank: number) {
+      const address = index?.at(rank);
+      if (!address || !view) return;
+      const { ordinal, parent } = address;
+      return Object.freeze({
+        ordinal,
+        siblingCount:
+          parent === null
+            ? view.session.rootCount
+            : groups.get(parent)!.childCount,
+        rangeStart: ordinal - (ordinal % blockSize),
+      });
     },
     getAncestorIds(rank: number) {
       const ids: string[] = [];

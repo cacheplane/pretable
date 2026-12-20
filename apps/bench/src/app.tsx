@@ -6,6 +6,7 @@ import { detectBrowserVersion } from "./bench-runtime";
 import { HistoryExample } from "./history-example";
 import { WindowedHarness } from "./windowed-harness";
 import { PivotHarness } from "./pivot-harness";
+import { RemoteHarness } from "./remote-harness";
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION as string;
 /**
@@ -24,6 +25,8 @@ if (typeof document !== "undefined" && BENCH_BUILD_ID) {
 export function App() {
   const search = window.location.search;
   if (new URLSearchParams(search).get("pivot") === "1") return <PivotHarness />;
+  if (new URLSearchParams(search).get("remote") === "1")
+    return <RemoteHarness />;
 
   const owner = new URLSearchParams(search).get("history");
   if (owner === "model" || owner === "rows") {
