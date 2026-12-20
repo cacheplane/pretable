@@ -48,7 +48,7 @@ export function createMemoryArtifacts(
 }
 
 // Server-owned registry. Only the customer label may be exported.
-const headers = {
+export const headers = {
   id: "ID",
   region: "Region",
   customerLabel: "Customer",
@@ -79,7 +79,7 @@ function supported(input: Request) {
     (bom === undefined || typeof bom === "boolean")
   );
 }
-function csvField(raw: OrderRow[Column], delimiter: string) {
+export function csvField(raw: OrderRow[Column], delimiter: string) {
   let value = String(raw ?? "");
   // Protect untrusted text before RFC quoting. Real negative numbers stay numeric.
   if (typeof raw === "string" && /^[=+\-@\t\r\n]/.test(raw))

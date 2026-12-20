@@ -4,7 +4,6 @@ import {
   type PretableRemoteCapabilities,
   type PretableRemoteError,
   type PretableRemoteProvider,
-  type PretableRemoteQuery,
   type PretableRemoteResult,
   type PretableRemoteSession,
   type PretableRemoteSignal,
@@ -16,51 +15,13 @@ import {
   orderTree,
   type OrderRow,
 } from "./evaluate";
-export type OrdersColumns = readonly [
-  { id: "id"; accessor: () => string; type: "text" },
-  { id: "region"; accessor: () => string | null; type: "text" },
-  { id: "customer"; accessor: () => string | number | null; type: "enum" },
-  { id: "customerLabel"; accessor: () => string; type: "text" },
-  { id: "amount"; accessor: () => number | null; type: "number" },
-];
-export type OrdersQuery = PretableRemoteQuery<OrdersColumns>;
-export const ordersQuery: OrdersQuery = {
-  source: "orders",
-  authScope: "demo",
-  schemaVersion: "1",
-  registryVersion: "orders@1",
-  comparison: "binary@1",
-  locale: "en",
-  filters: [],
-  rowGroups: [{ columnId: "region" }, { columnId: "customer" }],
-  sort: [
-    {
-      columnId: "amount",
-      direction: "desc",
-      nulls: "last",
-      comparison: "binary@1",
-    },
-  ],
-  groupSort: [
-    {
-      level: 0,
-      by: "aggregate",
-      aggregateId: "amount.sum@1",
-      direction: "desc",
-      nulls: "last",
-      comparison: "binary@1",
-    },
-    {
-      level: 1,
-      by: "key",
-      direction: "asc",
-      nulls: "last",
-      comparison: "binary@1",
-    },
-  ],
-  aggregates: [{ columnId: "amount", id: "amount.sum@1" }],
-  projection: ["id", "region", "customer", "customerLabel", "amount"],
-};
+import type { OrdersColumns, OrdersQuery } from "./hosted-contract";
+export {
+  ordersQuery,
+  type OrdersColumns,
+  type OrdersQuery,
+} from "./hosted-contract";
+
 export interface OrdersProviderOptions {
   consistency?: "immutable" | "revision-fence";
   now?: () => number;
