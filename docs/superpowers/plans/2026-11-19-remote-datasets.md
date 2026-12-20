@@ -226,6 +226,12 @@ The follow-ups in `6ca4dc80` and `7a432774` avoid full descriptor rebuilds
 for a single resident group toggle and correct large sibling offsets and final
 range addresses. The new checks pass with 365 core tests and unchanged window
 compatibility coverage. The timing evidence above predates these changes.
+On December 19, `be42ca7f`, `c06cca0d` and `467903f7` halved rank work
+during full-residency admissions, fixed stale scope publication and removed
+redundant range copies and cache scans. Specification and quality reviews
+passed, with 373 core tests and unchanged layout and renderer coverage.
+Both fixtures passed one three-run diagnostic series. Confirmation failed
+under saturation. See the [full results](../../../status/remote-datasets/publication-budget.md).
 Steps 4 and 5 of Task 9b remain open pending the repeated quiet-host check.
 
 Task 13 proceeds independently of the deferred timing check. The headless

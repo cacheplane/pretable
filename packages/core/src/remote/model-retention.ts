@@ -211,8 +211,8 @@ export class ModelRetention<TRow extends object> {
   private *buildPreparation(
     input: RetentionInput,
   ): Generator<void, PreparedRetention<TRow> | undefined> {
-    const expectedEpoch = input.expectedEpoch ?? this.cache.snapshot().epoch;
-    if (expectedEpoch !== this.cache.snapshot().epoch) {
+    const expectedEpoch = input.expectedEpoch ?? this.cache.currentEpoch;
+    if (expectedEpoch !== this.cache.currentEpoch) {
       this.capacity = "stale-plan";
       return;
     }

@@ -110,6 +110,57 @@ describe("remote session ownership", () => {
     expect(f.controller.getSnapshot().view?.ranges).toHaveLength(1);
     expect(f.released).toContainEqual(old?.session);
   });
+  it("uses the frozen request for root reads without calling methods on the input route", async () => {
+    const f = setup();
+    await f.ready();
+    const route = new Proxy<{ columnId: string; key: number }[]>([], {
+      get(target, key) {
+        if (key === "map") throw new Error("caller method");
+        return Reflect.get(target, key);
+      },
+    });
+    const pending = f.controller.read(route, 2, 4);
+    expect(f.reads).toHaveLength(2);
+    const { request } = f.reads[1]!;
+    route.push({ columnId: "value", key: 1 });
+    expect(request.route).toEqual([]);
+    expect(Reflect.set(request, "start", 0)).toBe(false);
+    expect(Reflect.set(request.route, 0, route[0])).toBe(false);
+    f.resolveRead(1);
+    await pending;
+    expect(f.controller.getSnapshot().view?.ranges.map((r) => r.start)).toEqual(
+      [0, 2],
+    );
+  });
+  it("rejects malformed child routes without invoking accessors or traversing non-scalar keys", async () => {
+    const f = setup();
+    const pending = f.controller.setQuery(groupedQuery);
+    await f.open(0, { rootCount: 0 });
+    f.resolveRead(0, { siblingCount: 0, entries: [] });
+    await pending;
+    let calls = 0;
+    const route = Object.defineProperty([], 0, {
+      enumerable: true,
+      get() {
+        calls++;
+        throw new Error("private getter");
+      },
+    });
+    await f.controller.read(route, 0, 1);
+    expect(f.controller.getSnapshot().error?.code).toBe("invalid-query");
+    const key = new Proxy(
+      {},
+      {
+        ownKeys() {
+          calls++;
+          return [];
+        },
+      },
+    ) as number;
+    await f.controller.read([{ columnId: "value", key }], 0, 1);
+    expect(calls).toBe(0);
+    expect(f.reads).toHaveLength(1);
+  });
   it("owns retries per range and permits independent ranges out of order", async () => {
     const f = setup();
     await f.ready();

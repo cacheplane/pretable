@@ -241,6 +241,11 @@ export class RemoteCache {
     if (this.records.delete(identity(scope, key))) this.changed();
   }
 
+  /** Checking ownership must not recount every retained record. */
+  get currentEpoch(): number {
+    return this.epoch;
+  }
+
   snapshot() {
     return Object.freeze({
       epoch: this.epoch,
