@@ -131,6 +131,17 @@ export function escapeCsvField(text: string, delimiter: string): string {
   return needsQuotes ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/** @internal */
+export function writeCsvField(
+  text: string,
+  input: PretableFormulaEscapeInput,
+  delimiter: string,
+  shouldEscape: PretableFormulaEscapePredicate | null = defaultShouldEscapeFormula,
+): string {
+  const escaped = shouldEscape?.(text, input) ? `'${text}` : text;
+  return escapeCsvField(escaped, delimiter);
+}
+
 /**
  * How much of the data the grid could prove it held.
  *
@@ -317,7 +328,8 @@ export interface PretableCsvFile {
   readonly complete: boolean;
 }
 
-const BOM = "﻿";
+/** @internal */
+export const CSV_BOM = "﻿";
 
 export const DEFAULT_CSV_OPTIONS = {
   delimiter: ",",
@@ -456,12 +468,6 @@ export function serializeCsvWithValueFormatters<
 
   if (dataColumns.length === 0) return null;
 
-  const write = (text: string, input: PretableFormulaEscapeInput): string => {
-    const escaped =
-      shouldEscape && shouldEscape(text, input) ? `'${text}` : text;
-    return escapeCsvField(escaped, delimiter);
-  };
-
   // An array of lines joined once, never `+=`. AG Grid accumulates into one
   // string and throws `RangeError: Invalid string length` at a million rows
   // (#8070, closed as invalid), with #501 reporting it "fails silently" — no
@@ -569,7 +575,12 @@ export function serializeCsvWithValueFormatters<
       // string alone. That matters: grouping HIDES the source column, so a
       // group label is the only copy of that value in the file.
       cells.push(
-        write(text, { type: col.type, raw: vouchRaw, columnId: col.id }),
+        writeCsvField(
+          text,
+          { type: col.type, raw: vouchRaw, columnId: col.id },
+          delimiter,
+          shouldEscape,
+        ),
       );
     }
 
@@ -627,7 +638,7 @@ export function serializeCsvWithValueFormatters<
   }
 
   return {
-    text: `${options.bom ? BOM : ""}${body}`,
+    text: `${options.bom ? CSV_BOM : ""}${body}`,
     rowCount,
     scope,
     omissions,

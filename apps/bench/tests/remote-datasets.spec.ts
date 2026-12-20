@@ -229,3 +229,37 @@ test("detaching releases view resources and remount reuses the external session"
   await expect(row(page, 1).getByRole("checkbox")).not.toBeChecked();
   expect(await inspect(page)).toMatchObject({ opens: 1, branchReads: 1 });
 });
+
+test("server totals stay aligned while a selected-row CSV excludes totals and collapsed records", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await page.goto("/?remote=1");
+  const totals = page.locator('[data-pretable-summary-column="order"]');
+  await expect(totals).toHaveText(["4000000", "4000000"]);
+  await store(page, 0).click();
+  await row(page, 1).getByRole("checkbox").check();
+  await viewport(page).evaluate((el) => {
+    el.scrollLeft = 100;
+  });
+  const order = orderCell(page, 1);
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await order.boundingBox())!.x -
+          (await totals.first().boundingBox())!.x,
+      ),
+    )
+    .toBeLessThan(1);
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Export loaded selected rows" })
+    .click();
+  const stream = await (await download).createReadStream();
+  let file = "";
+  for await (const part of stream) file += part.toString();
+  expect(file).toContain("Order 0");
+  expect(file).not.toMatch(/Order 1|4000000|Store 0/);
+  expect(file.trim().split(/\r?\n/)).toHaveLength(2);
+  expect((await inspect(page)).branchReads).toBe(1);
+});

@@ -235,6 +235,9 @@ export function createModelView<TRow extends object, TColumns>(
       return Object.freeze(ids);
     },
     loadedEntries: () => loaded.values(),
+    getAggregateId: (columnId: string) =>
+      view &&
+      query?.aggregates.find((entry) => entry.columnId === columnId)?.id,
     getSummary: (scope: "filtered" | "all") => summaries[scope],
   });
 }

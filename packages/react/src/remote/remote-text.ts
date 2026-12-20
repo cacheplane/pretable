@@ -12,15 +12,25 @@ export function remoteText<Row extends object>(
   column: ReadColumn<Row>,
   valueFormatters: ReturnType<typeof compileValueFormatters>,
 ) {
+  return remoteCell(row, column, valueFormatters).text;
+}
+
+export function remoteCell<Row extends object>(
+  row: Row,
+  column: ReadColumn<Row>,
+  valueFormatters: ReturnType<typeof compileValueFormatters>,
+) {
   const accessor = column.accessor ?? column.value;
   const value = accessor ? accessor(row) : Reflect.get(row, column.id);
-  return formatDataCellValue({
+  const text = formatDataCellValue({
     row,
     value,
     column,
     valueFormatters,
     fallback: defaultCoerceForCopy,
   });
+  // A custom formatter can turn even a numeric value into a formula.
+  return { text, raw: column.format === undefined ? value : undefined };
 }
 
 import type { PretableRemoteGroup } from "@pretable/core";

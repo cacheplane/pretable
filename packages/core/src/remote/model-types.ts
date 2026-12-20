@@ -87,6 +87,8 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
   /** Stable group IDs, nearest parent first, for one-shot refresh anchoring. */
   getAncestorIds?(index: number): readonly string[];
   loadedEntries(): Iterable<PretableRemoteLoadedEntry<TRow>>;
+  /** First aggregate for this column in the accepted (possibly stale) query. */
+  getAggregateId?(columnId: string): string | undefined;
   getSummary(scope: "filtered" | "all"): PretableRemoteSummaryAnswer;
 }
 /** A single grid's share of the model's retention limits. Reserve before allocating.

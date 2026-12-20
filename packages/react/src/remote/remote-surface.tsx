@@ -1,9 +1,18 @@
-import type { PretableRemoteModel } from "@pretable/core";
+import { resolveColumnAlign } from "../column-align";
+import { useRemoteScrollMirror } from "./use-remote-scroll-mirror";
+import { RemoteSummaries } from "./remote-summaries";
+import { RemoteExport } from "./remote-export";
+import { useRemoteTransfer } from "./use-remote-transfer";
+import type { PretableCsvFile } from "../csv";
+import type {
+  PretableRemoteModel,
+  PretableRemoteExportOptions,
+} from "@pretable/core";
 import {
   createElement,
   Fragment,
   useMemo,
-  useLayoutEffect,
+  useState,
   useRef,
   useSyncExternalStore,
   type CSSProperties,
@@ -34,6 +43,14 @@ export type PretableRemoteSurfaceProps<
   readonly locale?: PretableLocale;
   /** Map visible column IDs to server aggregate IDs for groups and totals. */
   readonly remoteAggregateIds?: Readonly<Record<string, string>>;
+  /** Request server totals for these scopes, in display order. */
+  readonly remoteSummaries?: readonly ("filtered" | "all")[];
+  /** Offer CSV for loaded rows and loaded selected rows. */
+  readonly remoteLoadedCsv?: boolean;
+  /** Deliver a loaded CSV instead of the default browser download. */
+  readonly saveFile?: (file: PretableCsvFile) => void | Promise<void>;
+  /** Enable full-result export using the model's adapter and server registry. */
+  readonly remoteExport?: Omit<PretableRemoteExportOptions, "idempotencyKey">;
   readonly state?: never;
   readonly dataState?: never;
   readonly initialExpansion?: never;
@@ -148,22 +165,7 @@ function RemoteView<
   );
   const viewportRef = useRef<HTMLDivElement>(null);
   const headings = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const header = headings.current;
-    if (!viewport || !header) return;
-    const sync = () => {
-      header.style.width = viewport.clientWidth
-        ? viewport.clientWidth + "px"
-        : "";
-      header.scrollLeft = viewport.scrollLeft;
-    };
-    sync();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(sync);
-    observer.observe(viewport);
-    return () => observer.disconnect();
-  }, []);
+  useRemoteScrollMirror(viewportRef, headings);
   const columns: readonly ReadColumn<Row>[] = options.columns;
   const formatters = useMemo(
     () => compileValueFormatters(columns, options.locale),
@@ -216,6 +218,17 @@ function RemoteView<
     toggle: selection.toggle,
     selectAll: () => selection.selectLoaded(true),
   });
+  const [jobMessage, setJobMessage] = useState("");
+  const aggregateId = (id: string) =>
+    options.remoteAggregateIds?.[id] ?? snapshot.getAggregateId?.(id) ?? id;
+  const source = { snapshot, columns, formatters, aggregateId };
+  const transfer = useRemoteTransfer(
+    model,
+    source,
+    selection,
+    nav.focused,
+    options.saveFile,
+  );
   const ready = snapshot.status.state === "ready";
   const retries = new Set<string>();
   const { range } = selection;
@@ -233,7 +246,12 @@ function RemoteView<
       >
         <PretableRemoteUpdates
           model={model}
-          announcement={[nav.announcement, selection.announcement]
+          announcement={[
+            nav.announcement,
+            selection.announcement,
+            transfer.announcement,
+            options.remoteExport && jobMessage,
+          ]
             .filter(Boolean)
             .join(" ")}
         />
@@ -247,6 +265,32 @@ function RemoteView<
               Clear selection
             </button>
           </>
+        )}
+        {options.remoteLoadedCsv && (
+          <>
+            <button
+              type="button"
+              disabled={!ready}
+              onClick={() => void transfer.exportLoaded(false)}
+            >
+              Export loaded rows
+            </button>
+            <button
+              type="button"
+              disabled={!ready}
+              onClick={() => void transfer.exportLoaded(true)}
+            >
+              Export loaded selected rows
+            </button>
+          </>
+        )}
+        {options.remoteExport && (
+          <RemoteExport
+            model={model}
+            snapshot={snapshot}
+            options={options.remoteExport}
+            announce={setJobMessage}
+          />
         )}
         {unavailable && <span>View limit reached</span>}
         {(unavailable || snapshot.status.state === "error") &&
@@ -312,16 +356,13 @@ function RemoteView<
           ref={viewportRef}
           data-pretable-scroll-viewport=""
           {...nav.viewportProps}
+          onCopy={transfer.onCopy}
           style={{
             ...options.viewportStyle,
             overflow: "auto",
             height: options.viewportHeight,
             position: "relative",
             overflowAnchor: "none",
-          }}
-          onScroll={(e) => {
-            if (headings.current)
-              headings.current.scrollLeft = e.currentTarget.scrollLeft;
           }}
         >
           <div
@@ -417,8 +458,7 @@ function RemoteView<
                             whiteSpace: c.wrap ? "normal" : "nowrap",
                             overflowWrap: "anywhere",
                             overflow: "hidden",
-                            justifyContent:
-                              c.type === "number" ? "end" : undefined,
+                            justifyContent: resolveColumnAlign(c),
                           }}
                         >
                           {node.kind === "leaf" ? (
@@ -467,11 +507,7 @@ function RemoteView<
                                   node,
                                   !!expanded,
                                   c,
-                                  options.remoteAggregateIds?.[c.id] ??
-                                    options.remoteQuery?.aggregates.find(
-                                      (a) => a.columnId === c.id,
-                                    )?.id ??
-                                    c.id,
+                                  aggregateId(c.id),
                                   formatters,
                                 )}
                               </span>
@@ -512,6 +548,15 @@ function RemoteView<
           )}
         </div>
       </div>
+      {!!options.remoteSummaries?.length && (
+        <RemoteSummaries
+          {...source}
+          model={model}
+          scopes={options.remoteSummaries}
+          track={track}
+          viewportRef={viewportRef}
+        />
+      )}
     </div>
   );
 }

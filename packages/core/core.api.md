@@ -1424,6 +1424,8 @@ export interface PretableRemoteDiagnostics {
     // (undocumented)
     readonly capacity?: PretableRemoteCapacity;
     // (undocumented)
+    readonly cellRanges: number;
+    // (undocumented)
     readonly evidenceNodes: number;
     // (undocumented)
     readonly expansions: number;
@@ -1431,6 +1433,8 @@ export interface PretableRemoteDiagnostics {
     readonly ingressBytes: number;
     // (undocumented)
     readonly listeners: number;
+    // (undocumented)
+    readonly measurements: number;
     // (undocumented)
     readonly metadataBytes: number;
     // (undocumented)
@@ -1441,6 +1445,8 @@ export interface PretableRemoteDiagnostics {
     readonly queued: number;
     // (undocumented)
     readonly scopes: number;
+    // (undocumented)
+    readonly selectedIds: number;
     // (undocumented)
     readonly stores: number;
     // (undocumented)
@@ -1535,6 +1541,7 @@ export interface PretableRemoteExportSnapshot {
     readonly job?: PretableRemoteExportJob;
     // (undocumented)
     readonly request?: PretableRemoteExportRequest;
+    readonly retryAction?: keyof PretableRemoteExportAdapter;
     // (undocumented)
     readonly state: "idle" | "starting" | "tracking" | "error";
 }
@@ -1595,6 +1602,7 @@ export interface PretableRemoteLoadedEntry<TRow extends object> {
 export interface PretableRemoteModel<TRow extends object, TColumns> extends PretableRemoteReadHandle<TRow> {
     // (undocumented)
     checkExpiry(): void;
+    createViewBudget(): PretableRemoteViewBudget;
     // (undocumented)
     demandViewport(viewport: PretableRemoteViewport): Promise<void>;
     // (undocumented)
@@ -1671,11 +1679,18 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
     readonly error?: PretableRemoteError;
     // (undocumented)
     readonly generation: number;
+    getAggregateId?(columnId: string): string | undefined;
     getAncestorIds?(index: number): readonly string[];
+    getRowPosition?(index: number): {
+        readonly ordinal: number;
+        readonly siblingCount: number;
+        readonly rangeStart: number;
+    } | undefined;
     // (undocumented)
     getSummary(scope: "filtered" | "all"): PretableRemoteSummaryAnswer;
     // (undocumented)
     loadedEntries(): Iterable<PretableRemoteLoadedEntry<TRow>>;
+    readonly projectionRevision?: number;
     // (undocumented)
     readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
     readonly refreshState?: "pending" | "available" | "unavailable";
@@ -1918,9 +1933,38 @@ export type PretableRemoteSummaryAnswer = {
 };
 
 // @public
+export interface PretableRemoteViewBudget {
+    // (undocumented)
+    dispose(): void;
+    readonly identityRevision: number;
+    // (undocumented)
+    readonly measurementBudget: {
+        prepare(changes: readonly {
+            readonly id: string;
+            readonly bytes: number;
+        }[], removed: readonly string[] | "all", transientBytes: number): {
+            commit(): boolean;
+            cancel(): void;
+        } | undefined;
+    };
+    // (undocumented)
+    readonly measurementCap: number;
+    // (undocumented)
+    readonly projectionBudget: {
+        reserve(bytes: number): (() => void) | undefined;
+    };
+    setSelection(selectedIds: number, cellRanges: number, bytes: number): boolean;
+    // (undocumented)
+    readonly viewportBudget: {
+        reserve(bytes: number): (() => void) | undefined;
+    };
+}
+
+// @public
 export interface PretableRemoteViewport {
     // (undocumented)
     readonly end: number;
+    readonly focusIndex?: number;
     // (undocumented)
     readonly start: number;
 }

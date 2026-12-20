@@ -9,6 +9,7 @@ import {
   act,
 } from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vitest";
+import { createRemoteModel } from "@pretable/core";
 import { PretableSurface, Pretable } from "../public_api";
 import { fixture, remoteColumns } from "./remote-fixture";
 afterEach(cleanup);
@@ -294,3 +295,133 @@ it("explains stale gaps and announces the selection reset on failed Refresh", as
   view.unmount();
   model.dispose();
 });
+
+it("copies the focused cell and a loaded rectangle and exports only the requested subset without fetching", async () => {
+  const { model, query, read } = fixture();
+  await model.setQuery(query);
+  const saveFile = vi.fn();
+  const view = render(
+    <PretableSurface
+      ariaLabel="Sales"
+      remoteLoadedCsv
+      saveFile={saveFile}
+      viewportHeight={150}
+      columns={remoteColumns}
+      remoteModel={model}
+    />,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  const first = await screen.findByText("42");
+  fireEvent.click(first);
+  const clipboardData = { setData: vi.fn() };
+  fireEvent.copy(first, { clipboardData });
+  expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", "42");
+  fireEvent.keyDown(first, { key: "ArrowDown", shiftKey: true });
+  fireEvent.copy(document.activeElement!, { clipboardData });
+  expect(clipboardData.setData).toHaveBeenCalledWith(
+    "text/plain",
+    expect.stringMatching(/^42\r?\n43$/),
+  );
+  const selected = screen.getByRole("button", {
+    name: "Export loaded selected rows",
+  });
+  fireEvent.click(selected);
+  expect(saveFile).not.toHaveBeenCalled();
+  expect(screen.getByRole("status")).toHaveTextContent(/no loaded selected/i);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select row 2" }));
+  fireEvent.click(selected);
+  expect(saveFile).toHaveBeenCalledWith(
+    expect.objectContaining({
+      rowCount: 1,
+      text: expect.stringContaining("43"),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Export loaded rows" }));
+  expect(saveFile).toHaveBeenLastCalledWith(
+    expect.objectContaining({ rowCount: 3 }),
+  );
+  expect(read).toHaveBeenCalledTimes(1);
+  view.unmount();
+  model.dispose();
+});
+
+it("keeps the accepted aggregate against its original column during failed query replacement", async () => {
+  const { provider, model, query } = fixture(true, 1, 10, true);
+  const grid = (remoteQuery: typeof query) => (
+    <PretableSurface
+      ariaLabel="Teams"
+      columns={remoteColumns}
+      remoteProvider={provider}
+      remoteQuery={remoteQuery}
+      viewportHeight={150}
+    />
+  );
+  const view = render(grid(query));
+  await screen.findByText("85");
+  vi.spyOn(provider, "open").mockResolvedValueOnce({
+    ok: false,
+    error: { code: "timeout" },
+  });
+  view.rerender(grid({ ...query, aggregates: [] }));
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(/refresh failed/i),
+  );
+  expect(screen.getByText("85")).toBeInTheDocument();
+  view.unmount();
+  model.dispose();
+});
+
+it.each(["copy", "csv"])(
+  "checks an external model deadline on %s even with no other reads",
+  async (action) => {
+    const { provider, model: original, query } = fixture();
+    original.dispose();
+    let expired = false;
+    const now = Date.now();
+    const model = createRemoteModel(provider, {
+      now: () => now + (expired ? 200000 : 0),
+    });
+    const open = provider.open;
+    provider.open = async (...args) => {
+      const result = await open(...args);
+      return result.ok
+        ? {
+            ok: true,
+            value: { ...result.value, expiresAt: Date.now() + 100000 },
+          }
+        : result;
+    };
+
+    const saveFile = vi.fn();
+    try {
+      await model.setQuery(query);
+      const view = render(
+        <PretableSurface
+          ariaLabel="Idle"
+          remoteLoadedCsv
+          saveFile={saveFile}
+          columns={remoteColumns}
+          remoteModel={model}
+          viewportHeight={200}
+        />,
+      );
+      const first = await screen.findByText("42");
+      fireEvent.click(first);
+      const clipboardData = { setData: vi.fn() };
+      expired = true;
+      if (action === "copy") fireEvent.copy(first, { clipboardData });
+      else
+        fireEvent.click(
+          screen.getByRole("button", { name: "Export loaded rows" }),
+        );
+      expect(model.getStatus().state).toBe("stale");
+      expect(saveFile).not.toHaveBeenCalled();
+      expect(clipboardData.setData).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      model.dispose();
+    }
+  },
+);

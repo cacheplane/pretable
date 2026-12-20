@@ -345,6 +345,8 @@ export interface PretableRemoteExportAdapter {
 }
 /** Observed transport state. The job carries its own server-confirmed lifecycle. @public */
 export interface PretableRemoteExportSnapshot {
+  /** Operation to be retried, so controls can describe it even after remount. */
+  readonly retryAction?: keyof PretableRemoteExportAdapter;
   readonly state: "idle" | "starting" | "tracking" | "error";
   readonly request?: PretableRemoteExportRequest;
   readonly job?: PretableRemoteExportJob;

@@ -224,6 +224,7 @@ export function createExportController(
     retryAction = action;
     publish({
       ...snapshot,
+      retryAction: action,
       state: "error",
       error: Object.freeze({ code: "timeout" }),
     });
@@ -340,6 +341,7 @@ export function createExportController(
           retryAction = action;
         publish({
           state: "error",
+          ...(retryAction ? { retryAction } : {}),
           request,
           job,
           error: Object.freeze(error),

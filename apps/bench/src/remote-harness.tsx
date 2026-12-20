@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   createRemoteModel,
   remoteGroupId,
+  remoteAggregateDefinitionKey,
   type PretableRemoteNode,
   type PretableRemoteProvider,
   type PretableRemoteQuery,
@@ -31,7 +32,7 @@ const query: PretableRemoteQuery<typeof columns> = {
   locale: "en",
   filters: [],
   sort: [],
-  aggregates: [],
+  aggregates: [{ columnId: "order", id: "count" }],
   projection: ["store", "order"],
   rowGroups: [{ columnId: "store" }],
   groupSort: [
@@ -44,6 +45,16 @@ const query: PretableRemoteQuery<typeof columns> = {
     },
   ],
 };
+
+function count(value: number) {
+  return {
+    authority: "server",
+    state: "ready",
+    completeness: "complete",
+    aggregateDefinitionKey: remoteAggregateDefinitionKey("1", "order", "count"),
+    value,
+  } as const;
+}
 
 function storeRoute(key: number) {
   return [{ columnId: "store", key }];
@@ -77,9 +88,9 @@ function createFixture(hold: string | null) {
         order: { type: "text", operators: [] },
       },
       comparisons: ["binary@1"],
-      aggregates: [],
+      aggregates: ["count"],
       search: false,
-      summaries: { filtered: "unavailable", all: "unavailable" },
+      summaries: { filtered: "same-version", all: "same-version" },
       maxGroupDepth: 1,
       maxRangeSize: 32,
     },
@@ -126,15 +137,26 @@ function createFixture(hold: string | null) {
             route,
             label: "Store " + i,
             childCount: ordersPerStore,
-            aggregates: {},
+            aggregates: { count: count(ordersPerStore) },
           });
         }
       }
       return { ok: true, value: { ...request, siblingCount, entries } };
     },
     async release() {},
-    async summary() {
-      return { ok: false, error: { code: "unsupported-query" } };
+    async summary(session, scope) {
+      return {
+        ok: true,
+        value: {
+          ...session,
+          scope,
+          registryVersion: "1",
+          authority: "server",
+          completeness: "complete",
+          aggregateIds: ["count"],
+          values: { count: count(stores * ordersPerStore) },
+        },
+      };
     },
   };
   const model = createRemoteModel(provider, { blockSize: 32 });
@@ -181,6 +203,9 @@ export function RemoteHarness() {
           ariaLabel="Store orders"
           columns={columns}
           remoteModel={fixture.model}
+          remoteLoadedCsv
+          remoteAggregateIds={{ order: "count" }}
+          remoteSummaries={["filtered", "all"]}
           viewportHeight={360}
         />
       )}

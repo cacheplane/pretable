@@ -54,3 +54,17 @@ const bound: PretableRemoteSurfaceProps<RecordRow, typeof columns> = {
 <Pretable {...remote} onTelemetryChange={() => {}} />;
 // @ts-expect-error Remote input and local state are exclusive under spreading.
 <PretableSurface {...bound} state={{}} />;
+<PretableSurface
+  {...bound}
+  remoteLoadedCsv
+  remoteSummaries={["filtered", "all"]}
+  remoteAggregateIds={{ price: "total" }}
+  remoteExport={{ registryVersion: "1", columns: ["price"] }}
+  saveFile={(file) => {
+    void file.omissions;
+  }}
+/>;
+// @ts-expect-error Only server-provided summary scopes are supported.
+<Pretable {...remote} remoteSummaries={["loaded"]} />;
+// @ts-expect-error Server exports need a registry version.
+<Pretable {...remote} remoteExport={{ columns: ["price"] }} />;
