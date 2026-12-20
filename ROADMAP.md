@@ -57,8 +57,22 @@ See the current [core changelog](packages/core/CHANGELOG.md),
 
 ## Next — grouped remote browsing
 
-Validate bounded publication at full residency before integrating read-only
-React grids. Preserve existing manual windows as a separate input mode.
+The first remote release targets read-only server-side groups with range access,
+exact child counts and server aggregates. Browsing stays on one result version
+until explicit refresh. Selection survives scrolling and collapse within that
+version and clears on refresh or a query change. Select all covers loaded leaves
+in expanded groups. Full-result CSV includes every matching leaf in the same
+version, even in collapsed or unloaded groups.
+
+The headless model, change notifications and export jobs are in development.
+[Publication timing](status/remote-datasets/publication-budget.md) at full
+residency must pass for both block sizes before React grid integration.
+Keep application-managed windows independent and preserve their scrolling,
+eviction and accessibility behavior.
+
+See the [research](docs/research/2026-11-19-remote-datasets-research.md),
+[grouped browsing design](docs/superpowers/specs/2026-11-19-remote-datasets-design.md)
+and [implementation plan](docs/superpowers/plans/2026-11-19-remote-datasets.md).
 
 Saved views are deferred. Their portable document, migration and storage
 contracts can evolve independently of local editing.
@@ -80,6 +94,30 @@ track. Applications continue to own domain schemas and policy.
    revert-as-new-command, redaction, retention hooks, and collaborative updates.
 5. Continue shared/personal configuration, capability-aware UI, tree data,
    localization, and accessibility hardening.
+
+## Capability gaps to track
+
+This is a gap inventory against broader grids such as AG Grid Community and
+Enterprise, not a commitment to match every feature or a claim of performance
+parity. The current prioritization above governs delivery.
+
+| Area                     | Shipped foundation                                                                                   | Remaining gap                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote datasets          | External sort/filter ownership, lifecycle UI, window metadata, eviction continuity, server summaries | Managed datasource, hierarchical branch cache, scheduling/cancellation, snapshot-aware refresh, server grouping; later live resynchronization |
+| Saved views              | Controlled query and presentation state                                                              | Portable versioned documents, migration/reconciliation, stores, view-management UI                                                            |
+| Editing and manipulation | Typed async editing, validated paste, multi-range selection, local undo and redo                     | Fill, general multi-cell editing, cut, HTML paste, row drag/reorder                                                                           |
+| Analytics                | Local grouping, summaries, pivot tables and drill-through                                            | Server group aggregates, remote pivots and server drill-through                                                                               |
+| Export                   | CSV serialization and delivery with partial-result reporting                                         | Native Excel workbooks; explicit remote full-result export integration; summary export policy                                                 |
+| Filtering                | Typed query expressions and per-column filter controls                                               | Advanced cross-column expression-builder UI and remote capability-aware controls                                                              |
+| Layout and hierarchy     | Column pin/resize/reorder, variable-height rows, local groups                                        | Grouped column headers, spanning cells, arbitrary tree data, master/detail                                                                    |
+| Navigation and actions   | Keyboard navigation, header menus, tool panels                                                       | Built-in remote pagination/navigation UI and general context actions                                                                          |
+| Ecosystem and assurance  | React integration, headless primitives, locale formatting/messages, browser and accessibility tests  | Packaged translations, broader assistive-technology evidence; other framework renderers require a separate product decision                   |
+
+CSV export, multi-range selection, grouping, clipboard paste, and tool panels
+are already shipped and must not be listed as wholly missing. Integrated charts
+and formula engines remain outside the current product scope; adding them would
+require a deliberate scope change. Commercial support and ecosystem maturity are
+not features that a source-code checklist can establish.
 
 ## Not planned
 
