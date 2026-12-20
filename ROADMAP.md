@@ -64,7 +64,14 @@ version and clears on refresh or a query change. Select all covers loaded leaves
 in expanded groups. Full-result CSV includes every matching leaf in the same
 version, even in collapsed or unloaded groups.
 
-The headless model, change notifications and export jobs are in development.
+[Grouped browsing](https://github.com/cacheplane/pretable/pull/631) includes
+the headless model and shared layout adapter. Opt-in
+[change notifications](https://github.com/cacheplane/pretable/pull/638)
+signal when a newer version exists or a gap requires refresh. They leave the
+current rows, group counts and summaries together until a replacement root
+is available. An [export job](https://github.com/cacheplane/pretable/pull/639)
+keeps its captured version across refresh within the same access scope.
+
 [Publication timing](status/remote-datasets/publication-budget.md) at full
 residency must pass for both block sizes before React grid integration.
 Keep application-managed windows independent and preserve their scrolling,
@@ -82,14 +89,16 @@ track. Applications continue to own domain schemas and policy.
 
 ## Later — remote scale, analytics, and collaboration
 
-1. Extend the existing external-processing and window primitives into a
-   remote/live row model with bounded caching, typed query plans, cancellation,
-   partial/stale/error state, and ordered resynchronization.
+1. Extend read-only browsing to continuous updates with ordered replay and
+   resynchronization. Keep rows, summaries and drill-through on the same
+   result version.
 2. Add revisioned mutations with command IDs, base revisions, optimistic and
    pessimistic execution, conflicts, rollback, retries, and resync.
-3. Develop domain-neutral analytical and manipulation features: remote pivots,
-   server drill-through, context actions, export, range editing, fill, and row
-   creation/reordering. Applications own formulas and scenario semantics.
+3. Add grouped column headers, native Excel export and more expressive filter
+   controls. Remote pivots and server drill-through require aggregates across
+   the full result, including records outside the loaded ranges. Extend editing
+   with context actions, range edits, fill and row creation or reordering.
+   Applications own formulas and scenario semantics.
 4. Add provider-backed durable audit/version history, history UI,
    revert-as-new-command, redaction, retention hooks, and collaborative updates.
 5. Continue shared/personal configuration, capability-aware UI, tree data,
