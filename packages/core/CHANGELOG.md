@@ -1,5 +1,22 @@
 # @pretable/core
 
+## 0.24.0
+
+### Minor Changes
+
+- Pass an `exportAdapter` to `createRemoteModel` to export all matching leaf rows ([#646](https://github.com/cacheplane/pretable/pull/646))
+  from the accepted server result, including collapsed and unloaded groups.
+  Use `model.exportJob` to track, cancel or download a CSV. Refreshing the grid
+  preserves the job's original version.
+- Opt into ordered change notifications for remote datasets. The new ([#646](https://github.com/cacheplane/pretable/pull/646))
+  `PretableRemoteUpdates` toolbar control lets readers refresh when ready.
+  The current rows, group counts and summaries stay on their accepted version
+  until the replacement root is available.
+- Browse read-only grouped datasets in React with a remote model or provider. ([#646](https://github.com/cacheplane/pretable/pull/646))
+  The grid requests visible ranges, prioritizes keyboard targets and keeps
+  selection within the current result. Show server totals, copy loaded cells,
+  export loaded rows or start a full-result CSV job with a server adapter.
+
 ## 0.23.0
 
 ### Minor Changes
