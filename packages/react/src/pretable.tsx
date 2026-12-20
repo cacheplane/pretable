@@ -1,3 +1,4 @@
+import { type PretableRemoteProps } from "./remote/remote-surface";
 import { createElement, type ReactElement } from "react";
 import {
   type PretableRow,
@@ -67,6 +68,10 @@ export interface PretableBaseProps<
   TColumns extends readonly { readonly id: string }[] =
     readonly PretableColumn<TRow>[],
 > {
+  readonly remoteModel?: never;
+  readonly remoteProvider?: never;
+  readonly remoteQuery?: never;
+  readonly remoteOptions?: never;
   ariaLabel: string;
   /**
    * Generic over the column tuple — mirroring `PretableSurface` — rather than
@@ -184,7 +189,12 @@ export type PretableModelProps<
   "viewportHeight" | "viewportStyle"
 >;
 
-/** Drop-in grid with local model history. @public */
+/** Read-only remote grid with preset viewport dimensions. @public */
+export function Pretable<
+  TRow extends object,
+  const TColumns extends readonly { readonly id: string }[],
+>(props: PretableRemoteProps<TRow, TColumns>): ReactElement;
+/** @public */
 export function Pretable<
   TRow extends PretableRow = PretableRow,
   TRowId extends PretableRowId = TRow extends {
@@ -217,6 +227,7 @@ export function Pretable<
     readonly PretableColumn<TRow>[],
 >(
   props:
+    | PretableRemoteProps<TRow, TColumns>
     | PretableProps<TRow, TRowId, TColumns>
     | PretableModelProps<TRow, TRowId, TColumns>,
 ): ReactElement {
@@ -224,6 +235,8 @@ export function Pretable<
     viewportStyle: BENCHMARK_VIEWPORT_STYLE,
     viewportHeight: VIEWPORT_HEIGHT,
   };
+  if (props.remoteModel !== undefined || props.remoteProvider !== undefined)
+    return <PretableSurface {...props} {...viewport} />;
   if ("model" in props && props.model !== undefined)
     return <PretableSurface {...props} {...viewport} />;
   const surfaceProps: PretableSurfaceRowsProps<TRow, TRowId, TColumns> = {

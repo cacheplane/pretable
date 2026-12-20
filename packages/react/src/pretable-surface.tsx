@@ -1,4 +1,8 @@
 import {
+  RemoteSurface,
+  type PretableRemoteSurfaceProps,
+} from "./remote/remote-surface";
+import {
   createElement,
   Fragment,
   type CSSProperties,
@@ -1221,6 +1225,10 @@ export interface PretableSurfaceSharedProps<
   TColumns extends readonly { readonly id: string }[] =
     readonly PretableColumn<TRow>[],
 > {
+  readonly remoteModel?: never;
+  readonly remoteProvider?: never;
+  readonly remoteQuery?: never;
+  readonly remoteOptions?: never;
   ariaLabel: string;
   ariaDescribedBy?: string;
   /** Locale used by native number formatting. */
@@ -1886,11 +1894,16 @@ const EMPTY_COLUMNS: never[] = [];
 const EMPTY_ROWS: never[] = [];
 
 /**
- * Controlled grid surface. The primary React component. Pass `state` to control any subset of sort/filter/selection/focus/column-layout from the outside; omit slices you want the grid to own.
+ * Read-only grid surface for a managed provider or an external remote model.
  *
  * @public
  */
 
+export function PretableSurface<
+  TRow extends object,
+  const TColumns extends readonly { readonly id: string }[],
+>(props: PretableRemoteSurfaceProps<TRow, TColumns>): ReactElement;
+/** @public */
 export function PretableSurface<
   TRow extends PretableRow = PretableRow,
   TRowId extends PretableRowId = TRow extends {
@@ -1915,6 +1928,26 @@ export function PretableSurface<
     readonly PretableColumn<TRow>[],
 >(props: PretableSurfaceRowsProps<TRow, TRowId, TColumns>): ReactElement | null;
 export function PretableSurface<
+  TRow extends PretableRow = PretableRow,
+  TRowId extends PretableRowId = TRow extends {
+    readonly id: infer TId extends PretableRowId;
+  }
+    ? TId
+    : PretableRowId,
+  const TColumns extends readonly { readonly id: string }[] =
+    readonly PretableColumn<TRow>[],
+>(
+  props:
+    | PretableSurfaceProps<TRow, TRowId, TColumns>
+    | PretableRemoteSurfaceProps<TRow, TColumns>,
+): ReactElement | null {
+  if (props.remoteModel !== undefined || props.remoteProvider !== undefined)
+    return <RemoteSurface {...props} />;
+  if (props.remoteQuery !== undefined || props.remoteOptions !== undefined)
+    throw new TypeError("Remote inputs require a remote model or provider.");
+  return <LocalSurface {...props} />;
+}
+function LocalSurface<
   TRow extends PretableRow = PretableRow,
   TRowId extends PretableRowId = TRow extends {
     readonly id: infer TId extends PretableRowId;

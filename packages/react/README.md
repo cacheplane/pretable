@@ -48,6 +48,81 @@ function App() {
 }
 ```
 
+## Grouped remote data
+
+Run `pnpm --filter @pretable/app-bench dev` and open `/?remote=1` for a
+[working range provider](../../apps/bench/src/remote-harness.tsx) with a million
+groups. Expand a store, select an order and export the selected rows. Use
+`/?remote=1&hold=branch` to exercise pending navigation with the browser tests.
+
+Pass a stable `remoteProvider` and a `remoteQuery` to have React own the model.
+For example, an application with a versioned orders service can supply its
+provider, query and [CSV adapter](../../status/remote-datasets/export-jobs.md)
+as props.
+
+```tsx
+import {
+  PretableSurface,
+  type PretableRemoteProvider,
+  type PretableRemoteQuery,
+} from "@pretable/react";
+import type { PretableRemoteExportAdapter } from "@pretable/core";
+
+type Order = { region: string; amount: number };
+const columns = [
+  { id: "region", header: "Region" },
+  { id: "amount", header: "Revenue", type: "number" },
+] as const;
+
+function Orders(props: {
+  provider: PretableRemoteProvider<Order, typeof columns>;
+  query: PretableRemoteQuery<typeof columns>;
+  exportAdapter: PretableRemoteExportAdapter;
+}) {
+  return (
+    <PretableSurface
+      ariaLabel="Orders"
+      columns={columns}
+      viewportHeight={480}
+      remoteProvider={props.provider}
+      remoteQuery={props.query}
+      remoteOptions={{ exportAdapter: props.exportAdapter }}
+      remoteSummaries={["filtered", "all"]}
+      remoteAggregateIds={{ amount: "revenueSum" }}
+      remoteLoadedCsv
+      remoteExport={{
+        registryVersion: props.query.registryVersion,
+        columns: ["region", "amount"],
+      }}
+    />
+  );
+}
+```
+
+The query defines grouping, sorting, filters, projection and aggregate IDs.
+The provider must support exact sibling counts, ordinal ranges and a stable
+result version. Refresh opens a new version. For application-owned state,
+pass `remoteModel={model}` instead of the three provider inputs. The application
+calls `model.setQuery(query)` and disposes the model when finished. Both
+`PretableSurface` and `Pretable` accept either mode. Continue using the existing
+manual window API for application-supplied pages. Remote grids reject local
+rows, manual windows, history and edit callbacks.
+
+- Use arrows to navigate, Enter to toggle a group and Space to select a leaf.
+  Shift extends one cell range. Escape or Tab cancels a pending focus move.
+  Select all applies to loaded leaves in the expanded view. Leaf IDs survive
+  collapse and eviction. Refresh, query replacement and access denial clear
+  selection. A range denial currently clears the whole selection.
+- Copy uses the loaded rectangle or focused cell. Missing data leaves the
+  clipboard untouched. The loaded CSV actions share the local file delivery
+  hook `saveFile` and disclose partial results. Neither action fetches rows.
+- Totals use server answers for the accepted version. Use `remoteAggregateIds`
+  to map column IDs to aggregate IDs, especially with an external model.
+- **Export all matching rows** starts a separate server job. The adapter owns
+  authentication, registry checks, CSV generation and delivery. Include every
+  matching leaf in server order, including records inside collapsed groups.
+  Exclude group headers and totals. Keep the adapter identity stable across renders.
+
 ## Local undo and redo
 
 Run `pnpm --filter @pretable/app-bench dev` in the repository and open

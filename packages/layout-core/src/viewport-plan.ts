@@ -54,6 +54,10 @@ export function planViewport(input: PlanViewportInput): ViewportPlan {
   );
   const start = Math.max(0, visibleStart - overscan);
   const end = Math.min(rowCount, visibleEndExclusive + overscan);
+  if (input.beforeMaterialize?.(start, end) === false) {
+    if (overscan) return planViewport({ ...input, overscan: 0 });
+    throw new RangeError("Viewport admission refused");
+  }
   const rows: PlannedRow[] = [];
   let top = leading + rowMetrics.getOffsetForIndex(start);
 

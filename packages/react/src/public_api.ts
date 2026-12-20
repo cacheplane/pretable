@@ -15,6 +15,8 @@ export type {
 // Components
 export { Pretable } from "./pretable";
 export { PretableSurface } from "./pretable-surface";
+export { PretableRemoteUpdates } from "./remote-updates";
+export type { PretableRemoteUpdatesProps } from "./remote-updates";
 export { LabeledGridSurface } from "./labeled-grid-surface";
 
 export {
@@ -298,6 +300,10 @@ export type {
   PretableOpenEditStatus,
   PretableProcessingAuthority,
   PretableProcessingOptions,
+  PretableRemoteError,
+  PretableRemoteNotificationStatus,
+  PretableRemoteSession,
+  PretableRemoteStatus,
   PretableResultMeta,
   PretableQueryFor,
   PretableQueryTransition,
@@ -376,3 +382,52 @@ export type {
   PretableSummaryValues,
   PretableResolvedSummary,
 } from "./summary";
+
+export type { PretableRemoteInput } from "./remote/use-remote-model";
+export type {
+  PretableRemoteSurfaceProps,
+  PretableRemoteProps,
+} from "./remote/remote-surface";
+export type {
+  PretableRemoteAggregate,
+  PretableRemoteAggregateValue,
+  PretableRemoteCapabilities,
+  PretableRemoteCapacity,
+  PretableRemoteDiagnostics,
+  PretableRemoteExportAdapter,
+  PretableRemoteExportController,
+  PretableRemoteExportJob,
+  PretableRemoteExportRequest,
+  PretableRemoteExportSnapshot,
+  PretableRemoteGroup,
+  PretableRemoteGroupSort,
+  PretableRemoteKey,
+  PretableRemoteLeaf,
+  PretableRemoteLoadedEntry,
+  PretableRemoteModelLimits,
+  PretableRemoteModelSnapshot,
+  PretableRemoteNode,
+  PretableRemoteNotice,
+  PretableRemoteNotifications,
+  PretableRemotePosition,
+  PretableRemoteRange,
+  PretableRemoteRangeRequest,
+  PretableRemoteReadHandle,
+  PretableRemoteResult,
+  PretableRemoteRoute,
+  PretableRemoteRouteSegment,
+  PretableRemoteSignal,
+  PretableRemoteSlot,
+  PretableRemoteSort,
+  PretableRemoteSummary,
+  PretableRemoteSummaryAnswer,
+  PretableRemoteViewBudget,
+  PretableRemoteViewport,
+  PretableRemoteWatchRequest,
+  PretableRemoteWatchedSession,
+  PretableRemoteModel,
+  PretableRemoteModelOptions,
+  PretableRemoteExportOptions,
+  PretableRemoteProvider,
+  PretableRemoteQuery,
+} from "@pretable/core";

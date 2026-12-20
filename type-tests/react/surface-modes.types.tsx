@@ -239,28 +239,28 @@ const rowsSurfaceWithBefore = (
   />
 );
 const modelSurfaceWithRowChange = (
-  // @ts-expect-error model Surface commits transactions instead of onRowChange proposals
   <PretableSurface
     ariaLabel="bad"
+    // @ts-expect-error model Surface commits transactions instead of onRowChange proposals
     model={model}
     onRowChange={() => {}}
     viewportHeight={320}
   />
 );
 const modelSurfaceWithExpansion = (
-  // @ts-expect-error model Surface cannot override model construction expansion
   <PretableSurface
     ariaLabel="bad"
     initialExpansion={{ kind: "expanded" }}
+    // @ts-expect-error model Surface cannot override model construction expansion
     model={model}
     viewportHeight={320}
   />
 );
 const modelSurfaceWithAggregation = (
-  // @ts-expect-error model Surface cannot override model construction aggregation
   <PretableSurface
     aggregateFilteredRows
     ariaLabel="bad"
+    // @ts-expect-error model Surface cannot override model construction aggregation
     model={model}
     viewportHeight={320}
   />

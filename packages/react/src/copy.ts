@@ -163,6 +163,21 @@ export function escapeHtmlText(text: string): string {
     .replace(/\r\n|\r|\n/g, "<br>");
 }
 
+/** @internal */
+export function clipboardHtmlCell(text: string, type: ColumnType | undefined) {
+  return `<td${cellStyleAttr(type)}>${escapeHtmlText(text)}</td>`;
+}
+
+/** @internal */
+export function clipboardHtmlTable(body: string, head = "") {
+  return `${HTML_TABLE_OPEN}${head}<tbody>${body}</tbody></table>`;
+}
+
+/** @internal */
+export function clipboardHtml(tables: readonly string[]) {
+  return HTML_META + tables.join("");
+}
+
 interface RangeBounds {
   rowLo: number;
   rowHi: number;
@@ -383,7 +398,7 @@ export function serializeRangesWithValueFormatters<
           });
         }
         cells.push(escapeTsvField(text));
-        rowHtml += `<td${cellStyleAttr(col.type)}>${escapeHtmlText(text)}</td>`;
+        rowHtml += clipboardHtmlCell(text, col.type);
       }
       // A group row used to be dropped when every field came out empty — which
       // was every group row a range covered without its group column. It now
@@ -395,15 +410,13 @@ export function serializeRangesWithValueFormatters<
     }
 
     textBlocks.push(lines.join("\n"));
-    htmlTables.push(
-      `${HTML_TABLE_OPEN}${headHtml}<tbody>${bodyHtml}</tbody></table>`,
-    );
+    htmlTables.push(clipboardHtmlTable(bodyHtml, headHtml));
   }
 
   if (textBlocks.length === 0) return null;
 
   return {
     text: textBlocks.join("\n\n"),
-    html: `${HTML_META}${htmlTables.join("")}`,
+    html: clipboardHtml(htmlTables),
   };
 }

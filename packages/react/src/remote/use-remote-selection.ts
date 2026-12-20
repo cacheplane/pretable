@@ -1,0 +1,192 @@
+import type {
+  PretableRemoteModel,
+  PretableRemoteModelSnapshot,
+  PretableRemoteViewBudget,
+} from "@pretable/core";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  chargeSelection,
+  loadedCounts,
+  loadedLeaves,
+  loadedRectangle,
+  selectionKey,
+  type Cell,
+  type LeafId,
+  type Rectangle,
+  type Selected,
+} from "./selection";
+
+interface Options<Row extends object, Columns> {
+  model: PretableRemoteModel<Row, Columns>;
+  snapshot: PretableRemoteModelSnapshot<Row>;
+  budget: PretableRemoteViewBudget | undefined;
+  columnCount?: number;
+  columnKey?: string;
+}
+
+interface Selection {
+  ids: Selected;
+  range: Rectangle | undefined;
+  announcement: string;
+}
+
+const empty: Selection = { ids: new Map(), range: undefined, announcement: "" };
+
+export function useRemoteSelection<Row extends object, Columns>({
+  model,
+  snapshot,
+  budget,
+  columnCount,
+  columnKey,
+}: Options<Row, Columns>) {
+  const { generation, projectionRevision, acceptedGeneration } = snapshot;
+  const [state, setState] = useState(() => ({
+    ...empty,
+    model,
+    generation,
+    acceptedGeneration,
+    projectionRevision,
+    columnKey,
+    budget,
+    revision: budget?.identityRevision,
+  }));
+  // The layout adapter temporarily withholds its frame during preparation.
+  // Only the same owner may keep using its existing reservation.
+  const active = budget ?? (state.model === model ? state.budget : undefined);
+  const revision = active?.identityRevision;
+  const replaced =
+    state.model !== model ||
+    state.generation !== generation ||
+    state.acceptedGeneration !== acceptedGeneration ||
+    state.budget !== active ||
+    state.revision !== revision;
+  let current = state;
+  if (
+    replaced ||
+    state.columnKey !== columnKey ||
+    state.projectionRevision !== projectionRevision
+  ) {
+    const changed = state.ids.size || state.range;
+    current = {
+      model,
+      generation,
+      acceptedGeneration,
+      projectionRevision,
+      columnKey,
+      budget: active,
+      revision,
+      ids: replaced ? empty.ids : state.ids,
+      range: undefined,
+      announcement:
+        replaced && changed
+          ? "Selection cleared."
+          : state.range
+            ? "Cell range cleared because the view changed."
+            : state.announcement,
+    };
+    setState(current);
+  }
+
+  // Event handlers can run more than once before React renders a batch.
+  const latest = useRef<typeof state | undefined>(undefined);
+  useLayoutEffect(() => {
+    return () => {
+      latest.current = undefined;
+      active?.setSelection(0, 0, 0);
+    };
+  }, [active]);
+  useLayoutEffect(() => {
+    // Commands already admitted their own changes. Only reconcile releases
+    // derived during render (generation, projection or identity changes).
+    if (latest.current === current) return;
+    latest.current = current;
+    if (active && active.identityRevision === current.revision)
+      chargeSelection(active, current.ids, current.range);
+  }, [active, current]);
+
+  function update(
+    operation: (previous: Selection) => Selection | undefined,
+    clear = false,
+  ) {
+    const previous = latest.current;
+    if (
+      !previous ||
+      !active ||
+      previous.model !== model ||
+      previous.budget !== active ||
+      revision !== active.identityRevision ||
+      snapshot !== model.getSnapshot() ||
+      (!clear && snapshot.status.state !== "ready")
+    )
+      return false;
+    const candidate = operation(previous);
+    const accepted =
+      !!candidate && chargeSelection(active, candidate.ids, candidate.range);
+    const next = accepted
+      ? { ...previous, ...candidate }
+      : {
+          ...previous,
+          announcement: candidate
+            ? "Selection limit reached."
+            : "Range unavailable. Selected data is not loaded.",
+        };
+    latest.current = next;
+    setState(next);
+    return accepted;
+  }
+
+  const { ids, range, announcement } = current;
+  const counts = useMemo(() => loadedCounts(snapshot, ids), [snapshot, ids]);
+  const selectedIds = useMemo(
+    () => Object.freeze(Array.from(ids.values())),
+    [ids],
+  );
+  return {
+    ...counts,
+    selectedIds,
+    range,
+    announcement,
+    isSelected: (id: LeafId) => ids.has(selectionKey(id)),
+    toggle(id: LeafId) {
+      update((previous) => {
+        for (const loaded of loadedLeaves(snapshot)) {
+          if (!Object.is(loaded, id)) continue;
+          const ids = new Map(previous.ids);
+          const key = selectionKey(id);
+          if (!ids.delete(key)) ids.set(key, id);
+          return { ids, range: previous.range, announcement: "" };
+        }
+      });
+    },
+    selectLoaded(checked: boolean) {
+      update((previous) => {
+        const ids = new Map(previous.ids);
+        for (const id of loadedLeaves(snapshot)) {
+          const key = selectionKey(id);
+          if (checked) ids.set(key, id);
+          else ids.delete(key);
+        }
+        return { ids, range: previous.range, announcement: "" };
+      });
+    },
+    clear() {
+      update(() => empty, true);
+    },
+    selectRange(anchor: Cell, target: Cell) {
+      return update((previous) => {
+        const range = loadedRectangle(snapshot, anchor, target, columnCount);
+        if (range) return { ids: previous.ids, range, announcement: "" };
+      });
+    },
+    clearRange() {
+      update(
+        (previous) => ({
+          ids: previous.ids,
+          range: undefined,
+          announcement: "",
+        }),
+        true,
+      );
+    },
+  };
+}
