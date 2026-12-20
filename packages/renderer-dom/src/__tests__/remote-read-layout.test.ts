@@ -557,3 +557,57 @@ it("resets old measurements on a same-token replacement but preserves them while
   expect(adapter.getState().rows[0]!.height).toBe(20);
   adapter.dispose();
 });
+
+it("admits geometry before sparse reads and charges variable presentation keys before materialization", () => {
+  const charges: number[] = [];
+  let reads = 0;
+  const adapter = new remote.RemoteLayoutAdapter<Row>({
+    estimate: 20,
+    measurementCap: 1,
+    reserveViewport(bytes) {
+      charges.push(bytes);
+      if (charges.length === 1) expect(reads).toBe(0);
+      if (charges.length === 2) throw new Error("viewport denied");
+      return true;
+    },
+  });
+  const large = "x".repeat(1024);
+  const candidate = adapter.prepare({
+    ...snapshot(2, [[0, leaf(large)]]),
+    readSlot(index) {
+      reads++;
+      return index === 0
+        ? { kind: "loaded", node: leaf(large) }
+        : {
+            kind: "loading",
+            ordinal: 0,
+            route: [{ columnId: "a", key: large }],
+          };
+    },
+  });
+  while (!candidate.advance(32)) {
+    /* host slices */
+  }
+  expect(() => candidate.commit()).toThrow("viewport denied");
+  expect(charges[0]).toBeGreaterThanOrEqual(2 * 512);
+  expect(charges[1]).toBeGreaterThanOrEqual(2 * large.length * 2);
+  expect(reads).toBe(2);
+  expect(adapter.getState().rows).toHaveLength(0);
+  adapter.dispose();
+});
+
+it("retains a requested logical offset until the first projection and sheds only overscan on refusal", () => {
+  const adapter = new remote.RemoteLayoutAdapter<Row>({
+    estimate: 20,
+    measurementCap: 1,
+    reserveViewport(bytes) {
+      return bytes <= 2048;
+    },
+  });
+  adapter.setViewport({ scrollTop: 4000007, viewportHeight: 60, overscan: 10 });
+  expect(adapter.getState().scrollTop).toBe(0);
+  accept(adapter, snapshot(100000000, []));
+  expect(adapter.getState().scrollTop).toBe(4000007);
+  expect(adapter.getState().range).toEqual({ start: 200000, end: 200004 });
+  adapter.dispose();
+});

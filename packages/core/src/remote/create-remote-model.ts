@@ -167,6 +167,14 @@ export function createRemoteModel<TRow extends object, TColumns>(
     rootRangeSize: blockSize,
     now: options.now,
     onReset(event) {
+      // Measurement IDs do not encode branch membership. A range denial
+      // invalidates derived identities but retains unrelated authorized rows.
+      if (
+        event.reason === "session-unauthorized" ||
+        event.reason === "range-unauthorized" ||
+        event.reason === "consistency"
+      )
+        retention.cache.views.revokeIdentities();
       if (event.reason === "range-unauthorized" && event.range) {
         refusedSummaries.clear();
         const range = event.range;
@@ -682,6 +690,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         /* Invalid input cannot establish an authorized scope. */
       }
       if (!sameScope) {
+        retention.cache.views.revokeIdentities();
         retention.clearBodies();
         retention.clearIntent();
         viewQuery = undefined;
@@ -710,6 +719,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       query.source !== next.source ||
       query.authScope !== next.authScope;
     if (scopeChanged) {
+      retention.cache.views.revokeIdentities();
       retention.clearBodies();
       retention.clearIntent();
       viewQuery = undefined;
@@ -1038,6 +1048,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     checkExpiry: () => {
       if (!disposed) sessionController.checkExpiry();
     },
+    createViewBudget: () => retention.cache.views.create(),
     getDiagnostics() {
       const cache = retention.cache.snapshot(),
         schedulerState = scheduler.getSnapshot();
@@ -1046,6 +1057,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
         payloadEntries: cache.payloadEntries,
         payloadBytes: cache.payloadBytes,
         metadataBytes: cache.metadataBytes,
+        measurements: cache.measurements,
+        selectedIds: cache.selectedIds,
+        cellRanges: cache.cellRanges,
         ingressBytes: cache.ingressBytes,
         topology: cache.topology,
         expansions: cache.expansions,
@@ -1061,6 +1075,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     dispose() {
       if (disposed) return;
       disposed = true;
+      retention.cache.views.dispose();
       command++;
       exportController?.dispose();
       listeners.clear();

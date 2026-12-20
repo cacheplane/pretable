@@ -291,6 +291,8 @@ export interface PlannedRow {
 
 /** @internal */
 export interface PlanViewportInput {
+  /** Refusal retries the visible range without overscan before allocating rows. */
+  beforeMaterialize?: (start: number, end: number) => boolean;
   scrollTop: number;
   viewportHeight: number;
   overscan: number;

@@ -68,6 +68,9 @@ export interface RemoteLayoutOptions {
   readonly measurementCap: number;
   readonly measurementBudget?: RemoteMeasurementBudget;
   readonly projectionBudget?: RemoteProjectionBudget;
+  /** The host stages these charges for each layout mutation and releases them
+   * on supersession or failure. Roll back staged charges before returning false. */
+  readonly reserveViewport?: (bytes: number, scrollTop: number) => boolean;
 }
 /** No subscription, provider, clock, or demand side effects. The host advances
  * preparation outside render and commits only accepted immutable model views.
@@ -114,10 +117,39 @@ export class RemoteLayoutAdapter<TRow extends object> {
     anchor: RemoteLayoutState<TRow>["anchor"],
     scrollTop = this.viewport.scrollTop,
   ): RemoteLayoutState<TRow> {
+    const reserve = this.options.reserveViewport;
     const plan = readLayout({
       ...this.viewport,
       scrollTop,
       rowMetrics: metrics,
+      beforeMaterialize:
+        reserve && snapshot
+          ? (start, end) => {
+              // Bound the sizing pass itself, even with an untrusted overscan.
+              // This includes geometry, slot references, values and aligned arrays.
+              if (!reserve((end - start) * 512, scrollTop)) return false;
+              let bytes =
+                projectionIdentity(snapshot).length * 2 * (end - start);
+              for (let index = start; index < end; index++) {
+                const slot = snapshot.readSlot(index);
+                if (!slot)
+                  throw new Error("Remote snapshot and geometry disagree");
+                if (slot.kind === "loaded") {
+                  // Both the measurement ID and the presentation key include this ID.
+                  bytes += remoteLayoutNodeKey(slot.node).length * 4;
+                } else {
+                  for (const segment of slot.route) {
+                    bytes +=
+                      96 +
+                      2 *
+                        (JSON.stringify(segment.columnId).length +
+                          JSON.stringify(segment.key).length);
+                  }
+                }
+              }
+              return reserve(bytes, scrollTop);
+            }
+          : undefined,
       readRange: (start, end) => {
         const values: RemoteLayoutValue<TRow>[] = [];
         for (let index = start; index < end; index++) {
@@ -360,7 +392,8 @@ export class RemoteLayoutAdapter<TRow extends object> {
       )
         throw new RangeError("Invalid viewport");
       this.viewport = { ...viewport };
-      this.publish();
+      // There is no scroll extent to clamp against until the first projection.
+      if (this.snapshot) this.publish();
     });
   }
   reveal(index: number): void {

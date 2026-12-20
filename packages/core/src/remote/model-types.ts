@@ -77,6 +77,34 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
   loadedEntries(): Iterable<PretableRemoteLoadedEntry<TRow>>;
   getSummary(scope: "filtered" | "all"): PretableRemoteSummaryAnswer;
 }
+/** A single grid's share of the model's retention limits. Reserve before allocating.
+ * Refusal leaves published state intact and does not trigger a model notification.
+ * Release old buffers on replacement and dispose on detach.
+ * @public */
+export interface PretableRemoteViewBudget {
+  /** Live revision. Discard derived identity state when the source or permissions change.
+   * Buffer reservations remain charged until explicitly released. */
+  readonly identityRevision: number;
+  readonly measurementCap: number;
+  readonly projectionBudget: {
+    reserve(bytes: number): (() => void) | undefined;
+  };
+  readonly viewportBudget: {
+    reserve(bytes: number): (() => void) | undefined;
+  };
+  readonly measurementBudget: {
+    /** Stage changed IDs and temporary storage. Commit once or cancel. */
+    prepare(
+      changes: readonly { readonly id: string; readonly bytes: number }[],
+      removed: readonly string[] | "all",
+      transientBytes: number,
+    ): { commit(): boolean; cancel(): void } | undefined;
+  };
+  /** Atomically replace this grid's selection costs including variable-length keys.
+   * Pass zeros when clearing selection. */
+  setSelection(selectedIds: number, cellRanges: number, bytes: number): boolean;
+  dispose(): void;
+}
 /** Counts only: never query keys, protected routes or records. @public */
 export interface PretableRemoteDiagnostics {
   readonly scopes: number;
@@ -92,6 +120,9 @@ export interface PretableRemoteDiagnostics {
   readonly subscribers: number;
   readonly evidenceNodes: number;
   readonly listeners: number;
+  readonly measurements: number;
+  readonly selectedIds: number;
+  readonly cellRanges: number;
   readonly capacity?: PretableRemoteCapacity;
 }
 /** Explicit lifecycle; synchronous observations never dispatch or check expiry. @public */
@@ -112,6 +143,8 @@ export interface PretableRemoteModel<
   requestSummary(scope: "filtered" | "all"): Promise<void>;
   retry(): Promise<void>;
   checkExpiry(): void;
+  /** Create one independent accounting scope per mounted grid. */
+  createViewBudget(): PretableRemoteViewBudget;
   getDiagnostics(): PretableRemoteDiagnostics;
   dispose(): void;
 }

@@ -1,3 +1,4 @@
+import { RemoteViewBudgets, type ViewCosts } from "./view-budget";
 import { canonicalRemoteRoute } from "./query";
 import type { PretableRemoteRoute } from "./types";
 
@@ -150,6 +151,9 @@ export class RemoteCache {
   private plans = new WeakMap<CachePlan, Prepared>();
   private readonly leases = new Map<object, number>();
   private ingressBytes = 0;
+  readonly views: RemoteViewBudgets;
+  private acceptedCosts?: ViewCosts;
+  private preparedCosts?: ViewCosts;
 
   constructor(limits: Partial<RemoteCacheLimits> = {}) {
     const merged = { ...DEFAULT_REMOTE_CACHE_LIMITS, ...limits };
@@ -162,6 +166,23 @@ export class RemoteCache {
       }
     }
     this.limits = Object.freeze(merged);
+    this.views = new RemoteViewBudgets(merged.measurements, (usage) => {
+      // Reserve against both cache states without advancing the admission epoch.
+      // Repeated viewport updates within one epoch are constant-time.
+      const live = (this.acceptedCosts ??= this.count(
+        this.records,
+        this.scopes.size,
+        this.leases.size,
+        false,
+      ));
+      const candidate = this.preparedCosts;
+      for (const field of Object.keys(usage) as (keyof ViewCosts)[]) {
+        const available =
+          merged[field] - Math.max(live[field], candidate?.[field] ?? 0);
+        if (usage[field] > available) return false;
+      }
+      return true;
+    });
   }
 
   openScope(scope: number): boolean {
@@ -271,6 +292,7 @@ export class RemoteCache {
   }): CachePreparation {
     // Even a refused successor revokes the previous speculative candidate.
     this.plans = new WeakMap();
+    this.preparedCosts = undefined;
     const epoch = this.epoch;
     if (input.expectedEpoch !== undefined && input.expectedEpoch !== epoch)
       return failure("stale-plan");
@@ -415,7 +437,7 @@ export class RemoteCache {
           )
         )
           continue;
-        const removed = this.count(new Map([[key, retained]]), 0, 0);
+        const removed = this.count(new Map([[key, retained]]), 0, 0, false);
         for (const field of Object.keys(count) as (keyof typeof count)[])
           count[field] -= removed[field];
         remove(key);
@@ -450,6 +472,13 @@ export class RemoteCache {
       // Only the latest successful preparation remains eligible for commit.
       this.plans = new WeakMap();
       this.plans.set(plan, { epoch, records, scopes });
+      const views = this.views.usage;
+      this.preparedCosts = {
+        metadataBytes: count.metadataBytes - views.metadataBytes,
+        measurements: count.measurements - views.measurements,
+        selectedIds: count.selectedIds - views.selectedIds,
+        cellRanges: count.cellRanges - views.cellRanges,
+      };
       return { ok: true, plan };
     } catch {
       return failure(this.epoch !== epoch ? "stale-plan" : "invalid-cost");
@@ -466,17 +495,21 @@ export class RemoteCache {
     this.records = prepared.records;
     this.scopes = prepared.scopes;
     this.stamp += this.records.size + 1;
+    const admitted = this.preparedCosts;
     this.changed();
+    this.acceptedCosts = admitted;
     return true;
   }
 
   /** Release discarded speculative values without admitting or notifying. */
   discard(plan: CachePlan): void {
-    this.plans.delete(plan);
+    if (this.plans.delete(plan)) this.preparedCosts = undefined;
   }
 
   private changed(): void {
     this.epoch++;
+    this.preparedCosts = undefined;
+    this.acceptedCosts = undefined;
     // No prepared historical body survives source/auth/disposal mutations.
     this.plans = new WeakMap();
   }
@@ -485,17 +518,20 @@ export class RemoteCache {
     records: ReadonlyMap<string, Retained>,
     scopeCount = this.scopes.size,
     leaseCount = this.leases.size,
+    includeViews = true,
   ) {
+    const views = includeViews ? this.views.usage : undefined;
     const count = {
       payloadEntries: 0,
       payloadBytes: 0,
-      metadataBytes: 64 * (scopeCount + leaseCount),
+      metadataBytes:
+        64 * (scopeCount + leaseCount) + (views?.metadataBytes ?? 0),
       stores: 0,
       topology: 0,
       expansions: 0,
-      selectedIds: 0,
-      cellRanges: 0,
-      measurements: 0,
+      selectedIds: views?.selectedIds ?? 0,
+      cellRanges: views?.cellRanges ?? 0,
+      measurements: views?.measurements ?? 0,
     };
     for (const { record, metadata } of records.values()) {
       count.metadataBytes += metadata;

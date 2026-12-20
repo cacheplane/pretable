@@ -1,0 +1,389 @@
+import type { PretableRemoteModel } from "@pretable/core";
+import {
+  createElement,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { remoteText, groupText, type ReadColumn } from "./remote-text";
+import type { PretableLocale } from "../locale";
+import { PretableRemoteUpdates } from "../remote-updates";
+
+import { compileValueFormatters } from "../value-formatting";
+import { useRemoteModel, type PretableRemoteInput } from "./use-remote-model";
+import { useRemoteReadAdapter } from "./remote-read-adapter";
+
+/** Read-only remote surface. The provider owns identity, totals and processing.
+ * Pass either an external model or a provider and query. @public */
+export type PretableRemoteSurfaceProps<
+  Row extends object,
+  Columns extends readonly { readonly id: string }[],
+> = PretableRemoteInput<Row, Columns> & {
+  readonly columns: Columns;
+  readonly ariaLabel: string;
+  readonly ariaDescribedBy?: string;
+  readonly viewportHeight: number;
+  readonly viewportStyle?: CSSProperties;
+  readonly overscan?: number;
+  readonly locale?: PretableLocale;
+  /** Map visible column IDs to server aggregate IDs for groups and totals. */
+  readonly remoteAggregateIds?: Readonly<Record<string, string>>;
+  readonly state?: never;
+  readonly dataState?: never;
+  readonly initialExpansion?: never;
+  readonly aggregateFilteredRows?: never;
+  readonly onEdit?: never;
+  readonly onCellEdit?: never;
+  readonly onRowsChange?: never;
+  readonly onCommit?: never;
+  readonly onWrite?: never;
+  readonly onRowEdit?: never;
+  readonly onEditChange?: never;
+  readonly window?: never;
+  readonly windowGap?: never;
+  readonly rows?: never;
+  readonly getRowId?: never;
+  readonly model?: never;
+  readonly resultMeta?: never;
+  readonly processing?: never;
+  readonly query?: never;
+  readonly onQueryChange?: never;
+  readonly history?: never;
+  readonly pivot?: never;
+  readonly onPaste?: never;
+  readonly onRowChange?: never;
+  readonly beforeRowChange?: never;
+  readonly onRejectedWriteChange?: never;
+  readonly onTelemetryChange?: never;
+};
+/** Drop-in remote grid with preset viewport dimensions. @public */
+export type PretableRemoteProps<
+  Row extends object,
+  Columns extends readonly { readonly id: string }[],
+> = PretableRemoteInput<Row, Columns> &
+  Omit<
+    PretableRemoteSurfaceProps<Row, Columns>,
+    "viewportHeight" | "viewportStyle" | keyof PretableRemoteInput<Row, Columns>
+  >;
+
+const incompatible = [
+  "rows",
+  "model",
+  "getRowId",
+  "history",
+  "onPaste",
+  "onRowChange",
+  "beforeRowChange",
+  "onRejectedWriteChange",
+  "onTelemetryChange",
+  "resultMeta",
+  "processing",
+  "query",
+  "onQueryChange",
+  "pivot",
+  "state",
+  "initialExpansion",
+  "aggregateFilteredRows",
+  "dataState",
+  "onEdit",
+  "onCellEdit",
+  "onRowsChange",
+  "onCommit",
+  "onWrite",
+  "onRowEdit",
+  "onEditChange",
+  "window",
+  "windowGap",
+] as const;
+export function RemoteSurface<
+  Row extends object,
+  Columns extends readonly { readonly id: string }[],
+>(props: PretableRemoteSurfaceProps<Row, Columns>) {
+  const inputs: Record<string, unknown> = props;
+  if (
+    incompatible.some((k) => inputs[k] !== undefined) ||
+    (props.remoteModel !== undefined
+      ? props.remoteProvider !== undefined ||
+        props.remoteQuery !== undefined ||
+        props.remoteOptions !== undefined
+      : !props.remoteQuery || !props.remoteProvider)
+  )
+    throw new TypeError(
+      "Remote grids require one remote owner and do not accept local, manual window or write inputs.",
+    );
+  if (
+    !props.columns.length ||
+    new Set(props.columns.map((c) => c.id)).size !== props.columns.length
+  )
+    throw new TypeError("Remote columns need unique IDs.");
+  return <RemoteOwner {...props} />;
+}
+function RemoteOwner<
+  Row extends object,
+  Columns extends readonly { readonly id: string }[],
+>(props: PretableRemoteSurfaceProps<Row, Columns>) {
+  const model = useRemoteModel<Row, Columns>(props);
+  return model ? <RemoteView options={props} model={model} /> : null;
+}
+function RemoteView<
+  Row extends object,
+  Columns extends readonly { readonly id: string }[],
+>({
+  options,
+  model,
+}: {
+  options: PretableRemoteSurfaceProps<Row, Columns>;
+  model: PretableRemoteModel<Row, Columns>;
+}) {
+  const snapshot = useSyncExternalStore(
+    model.subscribe,
+    model.getSnapshot,
+    model.getSnapshot,
+  );
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const headings = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const header = headings.current;
+    if (!viewport || !header) return;
+    const sync = () => {
+      header.style.width = viewport.clientWidth
+        ? viewport.clientWidth + "px"
+        : "";
+      header.scrollLeft = viewport.scrollLeft;
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
+  const columns: readonly ReadColumn<Row>[] = options.columns;
+  const formatters = useMemo(
+    () => compileValueFormatters(columns, options.locale),
+    [columns, options.locale],
+  );
+  const template = columns
+    .map(
+      (c) =>
+        `minmax(${c.widthPx ?? c.minWidthPx ?? 120}px, ${c.widthPx !== undefined ? c.widthPx + "px" : "1fr"})`,
+    )
+    .join(" ");
+  const track = {
+    display: "grid",
+    gridTemplateColumns: template,
+    minWidth: columns.reduce(
+      (sum, c) => sum + (c.widthPx ?? c.minWidthPx ?? 120),
+      0,
+    ),
+  };
+  const { state, domHeight, rowTop, capacity } = useRemoteReadAdapter({
+    model,
+    snapshot,
+    viewportRef,
+    estimate: 36,
+    measurementKey: template,
+    overscan: options.overscan,
+    viewportHeight: options.viewportHeight,
+  });
+  const unavailable = capacity || snapshot.capacity;
+  return (
+    <div data-pretable-remote="" style={{ minWidth: 0 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
+        <PretableRemoteUpdates model={model} />
+        {unavailable && <span>View limit reached</span>}
+        {(unavailable || snapshot.status.state === "error") &&
+          snapshot.refreshState !== "unavailable" && (
+            <button type="button" onClick={() => void model.retry()}>
+              Retry
+            </button>
+          )}
+      </div>
+      <div
+        role="treegrid"
+        aria-label={options.ariaLabel}
+        aria-describedby={options.ariaDescribedBy}
+        aria-readonly="true"
+        aria-colcount={columns.length}
+        aria-rowcount={
+          snapshot.acceptedGeneration === undefined
+            ? -1
+            : snapshot.displayCount + 1
+        }
+        aria-busy={snapshot.status.state === "loading"}
+      >
+        <div ref={headings} style={{ overflow: "hidden" }}>
+          <div
+            data-pretable-header-row=""
+            role="row"
+            aria-rowindex={1}
+            style={{ ...track, minHeight: 36 }}
+          >
+            {columns.map((c, i) => (
+              <div
+                key={c.id}
+                data-pretable-header-cell=""
+                role="columnheader"
+                aria-colindex={i + 1}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  paddingInline: 10,
+                }}
+              >
+                {(c.header ?? c.id) as ReactNode}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div
+          ref={viewportRef}
+          data-pretable-scroll-viewport=""
+          tabIndex={0}
+          style={{
+            ...options.viewportStyle,
+            overflow: "auto",
+            height: options.viewportHeight,
+            position: "relative",
+            overflowAnchor: "none",
+          }}
+          onScroll={(e) => {
+            if (headings.current)
+              headings.current.scrollLeft = e.currentTarget.scrollLeft;
+          }}
+        >
+          <div
+            role="rowgroup"
+            style={{
+              height: domHeight,
+              position: "relative",
+              minWidth: track.minWidth,
+            }}
+          >
+            {state?.rows.map(({ index, value, top, height }) => {
+              const { slot } = value;
+              const node = slot.kind === "loaded" ? slot.node : undefined;
+              const group = node?.kind === "group" ? node : undefined;
+              const expanded =
+                group && snapshot.getAncestorIds?.(index + 1)?.[0] === group.id;
+              return (
+                <div
+                  key={value.presentationKey}
+                  role="row"
+                  aria-rowindex={index + 2}
+                  aria-expanded={group?.childCount ? expanded : undefined}
+                  aria-level={
+                    node
+                      ? (snapshot.getAncestorIds?.(index)?.length ?? 0) + 1
+                      : undefined
+                  }
+                  data-pretable-remote-index={index}
+                  data-pretable-row=""
+                  data-pretable-group-row={group ? "" : undefined}
+                  style={{
+                    ...track,
+                    position: "absolute",
+                    top: rowTop(top),
+                    width: "100%",
+                    height,
+                    boxSizing: "border-box",
+                    overflow: "hidden",
+                  }}
+                >
+                  {node ? (
+                    columns.map((c, i) => (
+                      <div
+                        key={c.id}
+                        role="gridcell"
+                        aria-colindex={i + 1}
+                        data-pretable-cell=""
+                        data-pretable-column-id={c.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "7px 10px",
+                          whiteSpace: c.wrap ? "normal" : "nowrap",
+                          overflowWrap: "anywhere",
+                          overflow: "hidden",
+                          justifyContent:
+                            c.type === "number" ? "end" : undefined,
+                        }}
+                      >
+                        {node.kind === "leaf" ? (
+                          remoteText(node.row, c, formatters)
+                        ) : (
+                          <>
+                            {i === 0 && (
+                              <button
+                                type="button"
+                                disabled={
+                                  !node.childCount ||
+                                  snapshot.status.state !== "ready"
+                                }
+                                aria-expanded={
+                                  node.childCount ? expanded : undefined
+                                }
+                                onClick={() =>
+                                  model.setExpanded(node.id, !expanded)
+                                }
+                              >
+                                <span aria-hidden="true">
+                                  {node.childCount
+                                    ? expanded
+                                      ? "▾ "
+                                      : "▸ "
+                                    : ""}
+                                </span>
+                                {node.label} ({node.childCount})
+                              </button>
+                            )}
+                            <span>
+                              {groupText(
+                                node,
+                                !!expanded,
+                                c,
+                                options.remoteAggregateIds?.[c.id] ??
+                                  options.remoteQuery?.aggregates.find(
+                                    (a) => a.columnId === c.id,
+                                  )?.id ??
+                                  c.id,
+                                formatters,
+                              )}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div
+                      role="gridcell"
+                      aria-colspan={columns.length}
+                      style={{ gridColumn: "1/-1" }}
+                    >
+                      {slot.kind === "error" ? "Could not load" : "Loading…"}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {snapshot.status.state === "ready" && !snapshot.displayCount && (
+            <div>No matching rows</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

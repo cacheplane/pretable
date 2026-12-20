@@ -278,6 +278,7 @@ export type {
   PretableRemoteModelOptions,
   PretableRemoteModelLimits,
   PretableRemoteModelSnapshot,
+  PretableRemoteViewBudget,
   PretableRemoteViewport,
   PretableRemoteLoadedEntry,
   PretableRemoteDiagnostics,

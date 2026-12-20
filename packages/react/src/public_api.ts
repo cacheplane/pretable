@@ -382,3 +382,15 @@ export type {
   PretableSummaryValues,
   PretableResolvedSummary,
 } from "./summary";
+
+export type { PretableRemoteInput } from "./remote/use-remote-model";
+export type {
+  PretableRemoteSurfaceProps,
+  PretableRemoteProps,
+} from "./remote/remote-surface";
+export type {
+  PretableRemoteModel,
+  PretableRemoteModelOptions,
+  PretableRemoteProvider,
+  PretableRemoteQuery,
+} from "@pretable/core";

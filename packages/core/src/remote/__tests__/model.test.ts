@@ -1209,3 +1209,69 @@ it("refuses incoming metadata before identity indexes and allows explicit retry 
     f.model.dispose();
   }
 });
+
+it.each(["authScope", "source", "invalid", "session", "range"] as const)(
+  "invalidates identity costs and speculative work on %s replacement or denial, keeping live buffers",
+  async (reason) => {
+    const f = setup();
+    await f.ready();
+    const a = f.model.createViewBudget();
+    const b = f.model.createViewBudget();
+    const revision = a.identityRevision;
+    const projection = a.projectionBudget.reserve(128)!;
+    const viewport = b.viewportBudget.reserve(256)!;
+    const id = { id: "protected", bytes: 128 };
+    expect(a.measurementBudget.prepare([id], [], 0)?.commit()).toBe(true);
+    expect(b.setSelection(1, 1, 256)).toBe(true);
+    const pending = b.measurementBudget.prepare([id], [], 256)!;
+    const sync = a.measurementBudget.prepare([], [], 256)!;
+    const idleSync = f.model
+      .createViewBudget()
+      .measurementBudget.prepare([], [], 0)!;
+    if (reason === "session" || reason === "range") {
+      const demand = f.model.demandViewport({ start: 2, end: 4 });
+      f.reads[1]!.resolve({
+        ok: false,
+        error: { code: "unauthorized", scope: reason },
+      });
+      await demand;
+      if (reason === "range") expect(f.model.readSlot(0)?.kind).toBe("loaded");
+    } else if (reason === "invalid") {
+      await f.model.setQuery({ ...query, authScope: "other", locale: "" });
+    } else {
+      const switching = f.model.setQuery({ ...query, [reason]: "other" });
+      expect(pending.commit()).toBe(false);
+      await f.open(1);
+      await f.read(1);
+      await switching;
+    }
+    expect(a.identityRevision).toBeGreaterThan(revision);
+    expect(f.model.getDiagnostics()).toMatchObject({
+      measurements: 0,
+      selectedIds: 0,
+      cellRanges: 0,
+    });
+    const live = f.model.getDiagnostics().metadataBytes;
+    expect(b.measurementBudget.prepare([id], [], 0)?.commit()).toBe(true);
+    expect(b.setSelection(1, 1, 64)).toBe(true);
+    expect(pending.commit()).toBe(false);
+    expect(sync.commit()).toBe(false);
+    expect(idleSync.commit()).toBe(false);
+    sync.cancel();
+    pending.cancel();
+    expect(f.model.getDiagnostics()).toMatchObject({
+      measurements: 1,
+      selectedIds: 1,
+      cellRanges: 1,
+      metadataBytes: live + 192 + 64,
+    });
+    projection();
+    viewport();
+    a.dispose();
+    b.dispose();
+    projection();
+    viewport();
+    expect(f.model.getDiagnostics().metadataBytes).toBe(live - 384);
+    f.model.dispose();
+  },
+);
