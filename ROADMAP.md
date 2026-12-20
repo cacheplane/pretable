@@ -20,7 +20,7 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.22.0`. The shipped grid includes local
+The aligned public-package baseline is `0.23.0`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
@@ -49,13 +49,16 @@ See the current [core changelog](packages/core/CHANGELOG.md),
 - **0.22.0** shipped [local pivot tables](docs/superpowers/specs/2026-12-18-local-pivot-design.md)
   with a settings sidebar, one measure, totals and read-only drill-through over
   complete, authorized local data.
+- **0.23.0** shipped [local undo and redo](https://pretable.ai/docs/grid/undo-redo)
+  for confirmed edits and multi-cell pastes. [#636](https://github.com/cacheplane/pretable/pull/636)
+  added conflict detection, keyboard shortcuts and controls for both local
+  models and application-owned rows. [#643](https://github.com/cacheplane/pretable/pull/643)
+  released all four public packages.
 
-## P3 — local history
+## Next — grouped remote browsing
 
-[Local undo and redo](docs/superpowers/specs/2026-12-12-local-undo-redo-design.md)
-in [#636](https://github.com/cacheplane/pretable/pull/636) adds bounded history
-for atomic edits and paste batches. Pivot navigation and inspection add no
-commands. Replaying a data change updates the report and invalidates open details.
+Validate bounded publication at full residency before integrating read-only
+React grids. Preserve existing manual windows as a separate input mode.
 
 Saved views are deferred. Their portable document, migration and storage
 contracts can evolve independently of local editing.

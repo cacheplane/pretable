@@ -36,6 +36,8 @@ import headlessCustomRenderer from "../../../content/examples/headless-custom-re
 import headlessDistinctValues from "../../../content/examples/headless-distinct-values/example";
 import headlessRebuildProgress from "../../../content/examples/headless-rebuild-progress/example";
 import headlessTransactions from "../../../content/examples/headless-transactions/example";
+import historyConflict from "../../../content/examples/history-conflict/example";
+import historyPaste from "../../../content/examples/history-paste/example";
 import keyboardNavigation from "../../../content/examples/keyboard-navigation/example";
 import kitButton from "../../../content/examples/kit-button/example";
 import kitCheckbox from "../../../content/examples/kit-checkbox/example";
@@ -203,6 +205,14 @@ export const exampleRegistry = {
   },
   "headless-transactions": {
     meta: headlessTransactions,
+    hasDemo: true,
+  },
+  "history-conflict": {
+    meta: historyConflict,
+    hasDemo: true,
+  },
+  "history-paste": {
+    meta: historyPaste,
     hasDemo: true,
   },
   "keyboard-navigation": {

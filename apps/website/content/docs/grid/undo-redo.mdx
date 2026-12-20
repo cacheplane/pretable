@@ -1,0 +1,104 @@
+---
+title: Undo and redo
+description: "Enable local undo and redo for cell edits and multi-cell pastes. Try both ownership modes and recover from a conflicting update."
+nav: Grid
+---
+
+One **Undo** reverses the last confirmed edit or all the accepted cells in a
+paste. **Redo** reapplies that change. Both `Pretable` and `PretableSurface`
+support opt-in local history starting in 0.23.0.
+
+## Try a four-cell paste
+
+Select the sample text and copy it. Click **Oakland** and press **Cmd+V**
+or **Ctrl+V**. The first two stops change, but the undo count increases by
+only one. Choose **Undo paste (4 cells)**, then **Redo paste (4 cells)**.
+
+<Example id="history-paste" />
+
+Double-click a city, type a replacement and press Enter. Undo now restores
+just that city. Undo again to reverse the paste. Making a new edit after
+undoing a change clears the redo stack.
+
+## Choose who owns the rows
+
+Create one controller for the lifetime of a dataset and pass it as `history`
+to every grid that edits those records. Keep it stable across renders.
+The **Code** tab of each example shows the complete setup.
+
+| Where edits are stored               | Controller                           | Grid props                      |
+| ------------------------------------ | ------------------------------------ | ------------------------------- |
+| A local row model                    | `createModelHistory(model, options)` | `model` and `history`           |
+| Your application's immutable records | `createRowsHistory(options)`         | `rows`, `columns` and `history` |
+
+Import the controller factories from `@pretable/core`. Use `useDisposeOnUnmount`
+from `@pretable/react` in the component that owns the controller. If that
+component also owns the model, dispose of the model there too.
+
+### Local row model
+
+The delivery example creates the model and controller together. The model
+applies edits, pastes, undo and redo. To accept an outside change without
+adding an undo step, call `model.applyTransaction`. Replay checks the fields
+it would change and preserves unrelated updates.
+
+An existing `beforeRowChange` or `onPaste` veto applies to the original
+gesture only. Use a policy with `generation` and `authorize` to check
+permission in every direction. Use `"allow-all"` only for unrestricted data.
+
+### Application-owned rows
+
+In this example, you and a dispatcher can update the same driver. Double-click
+**Maya**, type **Sam** and press Enter. Click **Assign Jo to Route A**, then
+**Undo edit**. The grid keeps Jo's assignment and explains the conflict.
+
+<Example id="history-conflict" />
+
+**Clear history** discards both stacks and leaves the current rows intact.
+If you need to keep the command, resolve the conflicting value in the store
+and retry. A conflict in one field blocks the entire replay, even for a paste.
+
+To connect your own store, replace `onRowChange` and `onPaste` with the
+history controller. The store in the example follows three rules.
+
+1. `getRow` returns the same immutable record passed to the grid, even if a
+   filter hides it. Keep row IDs stable.
+2. In `compareAndSwap`, check every previous row before replacing any of them.
+   Reject the whole batch if one is stale. Keep the swap and `write` synchronous.
+   Publish the updated rows to React only when `confirm()` succeeds.
+3. After an outside update, call `history.externalChange([{ rowId, key }])`
+   for the changed fields. An overlapping update invalidates redo.
+
+## Keyboard and controls
+
+| While the grid has focus      | Action           |
+| ----------------------------- | ---------------- |
+| Cmd/Ctrl+Z                    | Undo             |
+| Cmd/Ctrl+Shift+Z or Ctrl+Y    | Redo             |
+| Escape during a pending paste | Cancel the paste |
+
+An open text editor keeps its native undo shortcuts. The grid buttons show
+the next action and the number of accepted cells in a paste. Localize their
+labels and announcements with `messages.historyAction`,
+`messages.historyClearLabel` and `messages.historyAnnouncement`.
+
+## What history keeps
+
+- Only confirmed scalar field changes become undo steps. Rejected and
+  clipped cells stay out of the command. A paste that changes nothing
+  creates no step.
+- Sorting, filtering, selection and pivot navigation stay outside history.
+  Undo can change a filtered-out row. An open pivot recalculates, and you
+  must reopen stale drill-through records.
+- The controller keeps up to 100 commands within 8 MiB across both stacks.
+  A single request can use up to 1 MiB of preparation space and address
+  at most 10,000 cells. A request over either limit is refused before writing.
+
+Use `history.barrier()` before removing or reusing IDs in an application
+store or replacing records whose changes you cannot identify. Model
+removals and `setRows` invalidate history automatically. Dispose of the old
+controller and create a new one when the dataset or access scope changes.
+
+History is local to the controller. It cannot reverse a server write or
+other side effect. [Manual windows and external processing](/docs/server-data)
+do not support local history.

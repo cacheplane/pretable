@@ -4,12 +4,11 @@ description: "Controlled inline cell editing: typed editors driven by column.typ
 nav: Grid
 ---
 
-Make a column editable with `editable: true`, then save accepted rows through
-`onRowChange`. The grid manages the draft; your application owns the stored data.
-Editing is off by default.
+Set `editable: true` on a column to enable editing. With rows you control,
+use `onRowChange` to save a single edit or opt into [undo and redo](/docs/grid/undo-redo)
+to let a history controller manage edits and [pastes](/docs/grid/paste).
 
-This guide covers single-cell editing. Fill-handle drag, paste-to-edit,
-multi-cell edits, and undo are not supported.
+This example uses `onRowChange` and keeps the draft open while the save runs.
 
 <Example id="async-cell-editing" />
 

@@ -335,7 +335,10 @@ Announcements are debounced (~500ms) to avoid screen-reader thrashing on held sh
 
 ## Paste
 
-`Cmd/Ctrl+V` is the other half, and it has its own page: **[Paste](/docs/grid/paste)**. In short, it inverts everything above — `parseTsv` is the exact inverse of the [escaping rule](#escaping), so a wrapped, multi-line cell copied out of a grid pastes back into a single cell — and it hands the whole block to one `onPaste` callback for you to apply, the way `onRowChange` hands you one edit. Paste reads the `text/plain` flavor, so the HTML flavor never affects a grid-to-grid round-trip.
+`Cmd/Ctrl+V` reads the `text/plain` clipboard data. The [paste parser](/docs/grid/paste)
+reverses the [escaping rule](#escaping), so a wrapped, multi-line cell stays
+in one cell. Use `onPaste` to apply the block yourself or [local history](/docs/grid/undo-redo)
+to undo all accepted changes in one step.
 
 ## See also
 

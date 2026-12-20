@@ -76,7 +76,7 @@ The modes are mutually exclusive: do not pass `rows` or `getRowId` with `model`.
 | Controlled UI      | `state`, `onSelectionChange`, `onFocusChange`                                              |
 | Row selection      | `rowSelectionColumn`, `state.rowSelection`, `onRowSelectionChange` — its own slice         |
 | Rows-mode query    | the exact `query`, `onQueryChange` pair                                                    |
-| Editing            | rows mode: `onRowChange`; model mode: `beforeRowChange`; shared: `onPaste`                 |
+| Editing            | rows mode: `onRowChange`; model mode: `beforeRowChange`; shared: `onPaste`, `history`      |
 | Clipboard          | `onCopy`, `copyToClipboard`, `copyWithHeaders`, `messages`                                 |
 | Grouping           | `groupPanel`, `groupColumn`, `hideGroupedColumns`, `initialExpansion`                      |
 | Local analysis     | `pivot` — [local pivots and drill-through](#local-pivots-and-drill-through)                |
@@ -295,6 +295,7 @@ Use the `rows` prop for normal React updates. For high-frequency streams, own a 
 - [`<Pretable>` component](/docs/grid/pretable-component)
 - [Selection](/docs/grid/selection)
 - [Editing](/docs/grid/editing)
+- [Undo and redo](/docs/grid/undo-redo)
 - [Clipboard](/docs/grid/clipboard)
 - [Custom rendering](/docs/grid/custom-rendering)
 - [Number formatting](/docs/grid/number-formatting)

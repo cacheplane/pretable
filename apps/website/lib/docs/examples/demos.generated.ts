@@ -39,6 +39,8 @@ import headlessCustomRendererDemo from "../../../content/examples/headless-custo
 import headlessDistinctValuesDemo from "../../../content/examples/headless-distinct-values/demo";
 import headlessRebuildProgressDemo from "../../../content/examples/headless-rebuild-progress/demo";
 import headlessTransactionsDemo from "../../../content/examples/headless-transactions/demo";
+import historyConflictDemo from "../../../content/examples/history-conflict/demo";
+import historyPasteDemo from "../../../content/examples/history-paste/demo";
 import keyboardNavigationDemo from "../../../content/examples/keyboard-navigation/demo";
 import kitButtonDemo from "../../../content/examples/kit-button/demo";
 import kitCheckboxDemo from "../../../content/examples/kit-checkbox/demo";
@@ -108,6 +110,8 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "headless-distinct-values": headlessDistinctValuesDemo,
   "headless-rebuild-progress": headlessRebuildProgressDemo,
   "headless-transactions": headlessTransactionsDemo,
+  "history-conflict": historyConflictDemo,
+  "history-paste": historyPasteDemo,
   "keyboard-navigation": keyboardNavigationDemo,
   "kit-button": kitButtonDemo,
   "kit-checkbox": kitCheckboxDemo,
