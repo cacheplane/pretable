@@ -1,0 +1,201 @@
+.demo {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--pt-text-primary);
+  font: 13px/1.4 var(--pt-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.filters,
+.counters,
+.simulation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filters label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 120px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.demo select,
+.demo button:not([aria-expanded]) {
+  min-height: 32px;
+  min-width: 0;
+  background: var(--pt-bg-raised);
+  border: 1px solid var(--pt-rule);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-weight: 500;
+  color: var(--pt-text-primary);
+}
+
+.demo button,
+.demo select {
+  cursor: pointer;
+}
+
+.demo button:disabled,
+.demo [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.demo button:not(:disabled):hover,
+.demo select:hover,
+.demo button[aria-pressed="true"] {
+  border-color: var(--pt-accent);
+}
+
+.demo [role="group"] button:first-child,
+.demo button[aria-pressed="true"] {
+  color: var(--pt-bg-page);
+  background: var(--pt-text-primary);
+}
+
+.demo :focus-visible {
+  outline: 2px solid var(--pt-accent);
+  outline-offset: 1px;
+}
+
+.counters,
+.simulation,
+.demo [role="group"] span {
+  font-size: 12px;
+  color: var(--pt-text-secondary);
+}
+
+.counters {
+  justify-content: space-between;
+  padding-block: 12px;
+}
+
+.counters strong {
+  color: var(--pt-text-primary);
+  font-family: var(--pt-font-mono);
+}
+
+.demo [data-pretable-remote] > div:first-child {
+  margin-bottom: 10px;
+}
+
+.demo [data-pretable-remote-updates] {
+  flex-direction: row-reverse;
+  max-width: 100%;
+}
+
+.demo [data-pretable-remote-updates] > span {
+  /* The built-in status normally reserves 24ch even when empty. */
+  inline-size: auto !important;
+  min-block-size: 0 !important;
+  font-size: 12px;
+}
+
+.demo [role="group"] {
+  min-width: 0;
+}
+
+.demo [role="group"] span {
+  order: 1;
+  overflow-wrap: anywhere;
+}
+
+.demo [role="group"] span:empty {
+  display: none;
+}
+
+.demo [role="treegrid"] {
+  border: 1px solid var(--pt-rule);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  overflow: hidden;
+}
+
+.demo [role="columnheader"] {
+  gap: 8px;
+}
+
+.demo [role="columnheader"]:last-child {
+  justify-content: end;
+}
+
+.demo button[aria-expanded] {
+  font: inherit;
+  color: var(--pretable-text-cell);
+  text-align: start;
+}
+
+.demo button[aria-expanded]:hover {
+  text-decoration: underline;
+}
+
+.demo [aria-level="2"] button {
+  margin-inline-start: 14px;
+  font-weight: 500;
+}
+
+.demo [aria-level="3"] input {
+  margin-inline-start: 28px;
+}
+
+.demo [aria-colspan] {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-inline: 10px;
+}
+
+.demo [data-pretable-summaries] {
+  border: 1px solid var(--pt-rule);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+}
+
+.demo table[data-pretable-summary-scope] {
+  position: relative;
+  margin: 0;
+  font: inherit;
+  border-top: 1px solid var(--pt-rule);
+}
+
+.demo caption {
+  color: var(--pt-text-secondary);
+  padding-inline: 10px;
+  background: none;
+  border: none;
+}
+
+.demo [data-pretable-summary-column] {
+  background: var(--pt-bg-raised);
+  color: var(--pt-text-primary);
+}
+
+/* The first column is empty for totals. Share its space when the caption fits. */
+@container (min-width: 340px) {
+  .demo [data-pretable-summary-state="ready"] caption {
+    position: absolute;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    z-index: 1;
+  }
+}
+
+.simulation {
+  margin-top: 12px;
+}
+
+.simulation span {
+  flex: 1 1 200px;
+}
+
+@container (max-width: 375px) {
+  .counters span {
+    display: grid;
+    gap: 2px;
+  }
+}

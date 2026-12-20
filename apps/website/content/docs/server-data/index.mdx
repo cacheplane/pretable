@@ -6,7 +6,9 @@ nav: Server-side data
 
 When the rows live in a database, the grid stops being the thing that decides which of them exist. It publishes what the reader asked for — the funnel they opened, the header they clicked — and renders the answer you bring back. Everything between those two moments is yours: the request, the filtering, the ordering, the count, and the story you tell while it is in flight.
 
-Nothing about that is a different component. It is `<PretableSurface>` with four props: `query`/`onQueryChange` to own the reader's intent, `processing` to say who has authority over filters and sort, `dataState` to say where the request is, and `resultMeta` to describe the result you got back. The example below wires all four to a real endpoint with a real 500&nbsp;ms delay, so the pauses are the actual thing, not a description of one. Sort a header, open a funnel — each is one POST, and the rows that come back were filtered and ordered on the other side of it.
+If the server returns groups with exact child counts, try [grouped remote data](/docs/server-data/remote-grouped). That example uses a remote model to load children on demand and export all matching orders.
+
+For application-managed requests, pass four props to `<PretableSurface>` — `query`/`onQueryChange` to own the reader's intent, `processing` to say who has authority over filters and sort, `dataState` to say where the request is, and `resultMeta` to describe the result you got back. The example below wires all four to a real endpoint with a real 500&nbsp;ms delay, so the pauses are the actual thing, not a description of one. Sort a header, open a funnel — each is one POST, and the rows that come back were filtered and ordered on the other side of it.
 
 <Example id="server-data-overview" />
 

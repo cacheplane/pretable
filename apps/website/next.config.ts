@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import createMDX from "@next/mdx";
 import type { NextConfig } from "next";
 
@@ -19,6 +20,13 @@ const withMDX = createMDX({
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // Each deployment has one signing key across its independent route functions.
+  // A new build invalidates old sample sessions. Never expose it to client code.
+  compiler: {
+    defineServer: {
+      "process.env.PRETABLE_DEMO_KEY": randomBytes(32).toString("hex"),
+    },
+  },
   pageExtensions: ["ts", "tsx", "mdx"],
   async headers() {
     return [

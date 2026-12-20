@@ -1,0 +1,37 @@
+---
+title: Grouped remote data
+description: "Browse orders by region and customer, recover from failed requests, and download every matching order without loading it into the grid."
+nav: Server-side data
+---
+
+Set **Region** to **East**. Expand the region, then **Alder Studio**. The grid loads ten orders. The filtered total already covers all 60 orders in the region, and the all-rows total covers all 240 orders in the demo.
+
+<Example id="remote-grouped" />
+
+## Follow a request
+
+Each region contains six customers. Open a customer to request its orders. Watch **Range requests** as you collapse and reopen that customer. The grid can reuse the range while it stays in the cache. The cache counters describe what the browser holds, even when a group is collapsed.
+
+Change **Order amount** to **Lowest first** and watch the first order change. The server sorts orders inside each customer. Regions stay ordered by total amount and customers stay in alphabetical order. Changing the query or choosing **Refresh** starts a new view and clears the selection.
+
+## Recover from a failed load
+
+1. Choose **All regions**. Find a region you haven't opened yet.
+2. Choose **Fail next load** and open that region. Choose **Retry** to request just the failed range.
+3. Choose **Expire next load** and open a customer you haven't visited. The grid keeps the last view visible and asks you to refresh. Choose **Refresh** to get a consistent set of rows, counts and totals again. Previously open groups reopen when their identities still match.
+
+The two simulation buttons affect the next uncached group request. Reopening a cached group can leave the button armed.
+
+## Download orders you haven't opened
+
+With **East** selected, collapse the customer and choose **Export all matching rows**. Wait for **Download CSV**, then switch to **West**. The export now says **Previous view**. Download it and you'll still get all 60 East orders in the original order, with one line per record and no group headers or totals.
+
+The server handles this export without filling the browser cache. The demo keeps one export per browser across tabs. A new export replaces the previous one. Downloads expire after two minutes.
+
+## How the example works
+
+Use [windowing](/docs/server-data/windowing) when your application supplies a slice of a flat list. Here, `PretableSurface` receives a `remoteModel` that asks for ranges **within each group**. The server returns exact child counts and computes both totals against the same version. The grid is read-only.
+
+The [query contract](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/contract.ts) lists the fields, filters and ordering the server accepts. The [request handlers](https://github.com/cacheplane/pretable/blob/main/apps/website/lib/remote-demo/hosted.ts) use a fixed set of synthetic orders. A signed, browser-bound receipt lets any instance reproduce the same CSV when you download it. Browsing sessions last ten minutes, and a new deployment invalidates existing receipts.
+
+For private data, authenticate each request, authorize access to the result and download, and keep versions and export jobs in durable storage scoped to the user and tenant. Set an expiry and clean up old files.

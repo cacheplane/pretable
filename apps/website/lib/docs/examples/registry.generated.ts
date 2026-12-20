@@ -59,6 +59,7 @@ import presentationEntity from "../../../content/examples/presentation-entity/ex
 import presentationStatus from "../../../content/examples/presentation-status/example";
 import pretableDropIn from "../../../content/examples/pretable-drop-in/example";
 import rangeSelection from "../../../content/examples/range-selection/example";
+import remoteGrouped from "../../../content/examples/remote-grouped/example";
 import serverDataOverview from "../../../content/examples/server-data-overview/example";
 import serverQueryOwnership from "../../../content/examples/server-query-ownership/example";
 import serverTotals from "../../../content/examples/server-totals/example";
@@ -297,6 +298,10 @@ export const exampleRegistry = {
   },
   "range-selection": {
     meta: rangeSelection,
+    hasDemo: true,
+  },
+  "remote-grouped": {
+    meta: remoteGrouped,
     hasDemo: true,
   },
   "server-data-overview": {
