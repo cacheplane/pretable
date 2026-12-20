@@ -8,7 +8,7 @@ import { RangeEvidence } from "./range-evidence";
 import {
   canonicalRemoteRoute,
   remoteAggregateDefinitionKey,
-  remoteGroupId,
+  groupIdFromCanonicalRoute,
 } from "./query";
 import type {
   PretableRemoteAggregateValue,
@@ -249,10 +249,11 @@ export function createResponseValidator<TRow extends object, TColumns>(
     readonly route: PretableRemoteRoute;
     readonly childCount: number;
   }[] = [];
-  function routeValid(route: PretableRemoteRoute) {
-    canonicalRemoteRoute(route);
+  function validatedRouteKey(route: PretableRemoteRoute) {
+    const key = canonicalRemoteRoute(route);
     check(route.length <= query.rowGroups.length);
     route.forEach((s, i) => check(s.columnId === query.rowGroups[i]?.columnId));
+    return key;
   }
   function* aggregateValues(
     values: Readonly<Record<string, PretableRemoteAggregateValue>>,
@@ -285,9 +286,13 @@ export function createResponseValidator<TRow extends object, TColumns>(
       if (a.state === "error") check(validRemoteError(a.error));
     }
   }
-  function routeCount(route: string): number | undefined {
+  function routeCount(
+    route: string,
+    findParent = () =>
+      indexed.find({ kind: "group", id: groupIdFromCanonicalRoute(route) }),
+  ): number | undefined {
     if (route === "[]") return session.rootCount;
-    const known = topologyLookup?.get(`group:${route}`);
+    const known = topologyLookup?.get(groupIdFromCanonicalRoute(route));
     if (known) return known.childCount;
     if (!topologyLookup) {
       const node = topology.find(
@@ -295,7 +300,10 @@ export function createResponseValidator<TRow extends object, TColumns>(
       );
       if (node) return node.childCount;
     }
-    return indexed.count(route);
+    const siblings = indexed.siblingCount(route);
+    if (siblings !== undefined) return siblings;
+    const parent = findParent()?.node;
+    return parent?.kind === "group" ? parent.childCount : undefined;
   }
   function retainRange(r: PretableRemoteRange<TRow>) {
     const key = rangeAddress(r.route, r.start, r.end);
@@ -316,18 +324,17 @@ export function createResponseValidator<TRow extends object, TColumns>(
     const r = yield* snapshotWireSteps(input, maxBytes, onCost);
     provenance(request, session);
     provenance(r, session);
-    routeValid(request.route);
-    routeValid(r.route);
+    const requestedRoute = validatedRouteKey(request.route);
+    const route = validatedRouteKey(r.route);
     check(
       count(request.start) && count(request.end) && request.end > request.start,
     );
     check(
       r.start === request.start &&
         r.end === request.end &&
-        canonicalRemoteRoute(r.route) === canonicalRemoteRoute(request.route),
+        route === requestedRoute,
     );
     check(count(r.siblingCount) && Array.isArray(r.entries));
-    const route = canonicalRemoteRoute(r.route);
     const expected = routeCount(route);
     // A child request requires the authoritative parent descriptor first.
     check(expected !== undefined);
@@ -347,20 +354,24 @@ export function createResponseValidator<TRow extends object, TColumns>(
       );
       const ordinal = r.start + i;
       let id: string | number | symbol;
+      let position: ReturnType<typeof indexed.find>;
       if (node.kind === "group") {
-        routeValid(node.route);
+        const childRoute = validatedRouteKey(node.route);
         check(
           node.route.length === r.route.length + 1 &&
             canonicalRemoteRoute(node.route.slice(0, -1)) === route,
         );
         check(
-          node.id === remoteGroupId(node.route) &&
+          node.id === groupIdFromCanonicalRoute(childRoute) &&
             typeof node.label === "string" &&
             count(node.childCount),
         );
         check(node.leafCount === undefined || count(node.leafCount));
         yield* aggregateValues(node.aggregates);
-        const childCount = routeCount(canonicalRemoteRoute(node.route));
+        // The group descriptor also supplies the count when neither topology
+        // nor an already retained child range can establish it.
+        position = indexed.find(node);
+        const childCount = routeCount(childRoute, () => position);
         if (childCount !== undefined && childCount !== node.childCount)
           fail("consistency");
         id = node.id;
@@ -373,11 +384,11 @@ export function createResponseValidator<TRow extends object, TColumns>(
         check(
           node.row && typeof node.row === "object" && !Array.isArray(node.row),
         );
+        position = indexed.find(node);
       }
       check(!newIds.has(id));
       newIds.add(id);
-      const old = indexed.at(route, ordinal),
-        position = indexed.find(node);
+      const old = indexed.at(route, ordinal);
       if (
         (old && !(yield* equalWireSteps(old, node))) ||
         (position !== undefined &&
@@ -432,14 +443,11 @@ export function createResponseValidator<TRow extends object, TColumns>(
         check(!disposed);
         const r = snapshotWire(request);
         provenance(r, session);
-        routeValid(r.route);
+        const route = validatedRouteKey(r.route);
         check(count(r.start) && count(r.end) && r.end > r.start);
         // Root ownership is authoritative in the accepted session itself.
         // Rebuilding every retained node/ID comparison cannot add evidence here.
-        check(
-          r.route.length === 0 ||
-            routeCount(canonicalRemoteRoute(r.route)) !== undefined,
-        );
+        check(r.route.length === 0 || routeCount(route) !== undefined);
         return r;
       });
     },

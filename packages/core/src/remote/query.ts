@@ -138,7 +138,10 @@ export function canonicalRemoteRoute(route: PretableRemoteRoute): string {
 }
 /** Group and leaf IDs occupy separate namespaces. @public */
 export function remoteGroupId(route: PretableRemoteRoute): string {
-  return `group:${canonicalRemoteRoute(route)}`;
+  return groupIdFromCanonicalRoute(canonicalRemoteRoute(route));
+}
+export function groupIdFromCanonicalRoute(route: string): string {
+  return `group:${route}`;
 }
 /** Typed source record identity. @public */
 export function remoteLeafId(id: string | number): string {

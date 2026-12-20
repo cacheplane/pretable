@@ -48,6 +48,14 @@ export class RangeEvidence<TRow extends object> {
     | { route: string; ordinal: number; node: PretableRemoteNode<TRow> }
     | undefined {
     for (const { range, route, offsets } of this.blocks.values()) {
+      // Offsets are sorted by identity, independently of display order.
+      // Exclude disjoint blocks without building another retained index.
+      if (
+        !offsets.length ||
+        compare(range.entries[offsets[offsets.length - 1]!]!, identity) < 0 ||
+        compare(range.entries[offsets[0]!]!, identity) > 0
+      )
+        continue;
       let lo = 0,
         hi = offsets.length;
       while (lo < hi) {
@@ -78,10 +86,8 @@ export class RangeEvidence<TRow extends object> {
         return block.range.entries[offset];
     }
   }
-  count(route: string): number | undefined {
+  siblingCount(route: string): number | undefined {
     for (const block of this.blocks.values())
       if (block.route === route) return block.range.siblingCount;
-    const node = this.find({ kind: "group", id: `group:${route}` })?.node;
-    return node?.kind === "group" ? node.childCount : undefined;
   }
 }

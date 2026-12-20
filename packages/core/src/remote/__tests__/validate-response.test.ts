@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { remoteAggregateDefinitionKey, remoteGroupId } from "../query";
 import {
   createResponseValidator,
@@ -414,4 +414,47 @@ it("keeps typed duplicate identities and signed zero distinct inside one respons
       mixed,
     ).ok,
   ).toBe(false);
+});
+
+it("looks up each group once and still checks moved IDs and retained child counts", async () => {
+  const { RangeEvidence } = await import("../range-evidence");
+  const validator = createResponseValidator<Row, Columns>(
+    groupedQuery,
+    session,
+  );
+  const route = [{ columnId: "value", key: 1 }] as const;
+  const rootAt = (start: number, childCount = 2) =>
+    range(start, start + 1, {
+      entries: [
+        {
+          kind: "group",
+          route,
+          id: remoteGroupId(route),
+          label: "one",
+          childCount,
+          aggregates: { sum: aggregate() },
+        },
+      ],
+    });
+  const root = rootAt(0);
+  const find = vi.spyOn(RangeEvidence.prototype, "find");
+  try {
+    expect(validator.acceptRange(root, root).ok).toBe(true);
+    expect(find).toHaveBeenCalledTimes(1);
+    find.mockClear();
+    expect(validator.acceptRange(root, root).ok).toBe(true);
+    expect(find).toHaveBeenCalledTimes(1);
+  } finally {
+    find.mockRestore();
+  }
+  const conflict = { ok: false, error: { code: "consistency" } };
+  expect(validator.acceptRange(root, rootAt(0, 3))).toEqual(conflict);
+  const moved = rootAt(1);
+  expect(validator.acceptRange(moved, moved)).toEqual(conflict);
+  const children = range(0, 2, { route, siblingCount: 2 });
+  expect(validator.acceptRange(children, children).ok).toBe(true);
+  validator.releaseRange([], 0, 1);
+  expect(validator.acceptRange(root, rootAt(0, 3))).toEqual(conflict);
+  validator.releaseRange(route, 0, 2);
+  expect(validator.acceptRange(root, rootAt(0, 3)).ok).toBe(true);
 });
