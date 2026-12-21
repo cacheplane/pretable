@@ -98,7 +98,10 @@ test("replaces stale records, explains excluded amounts and withdraws access", a
 }) => {
   const { figure, button, cell, dialog } = await example(page);
   await button("Pivot").click();
+  const filters = 'Source filters · Status equals "Fulfilled"';
+  await expect(figure.getByText(filters, { exact: true })).toBeVisible();
   await cell(/^West, Q2,/).click();
+  await expect(dialog.getByText(filters, { exact: true })).toBeVisible();
   await expect(dialog.locator("tbody tr")).toHaveCount(3);
   // The article uses a scrollable block table and display headings. Keep
   // those styles on prose and let the component style its own records.

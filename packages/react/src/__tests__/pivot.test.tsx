@@ -128,6 +128,62 @@ test("switches a rows grid, preserves drafts across sections and restores the or
   expect(screen.getByRole("grid")).toBe(original);
   expect(original.scrollTop).toBe(20);
 });
+test("the toolbar and details share grouped source filters and honor message overrides", async () => {
+  const scope = store();
+  const model = createLocalRowModel({
+    rows,
+    columns,
+    query: {
+      filters: [
+        { columnId: "status", operator: "equals", value: "Sent" },
+        {
+          op: "or",
+          children: [
+            { columnId: "region", operator: "startsWith", value: "East" },
+            {
+              op: "and",
+              children: [
+                { columnId: "amount", operator: "between", value: [0, 12] },
+                { columnId: "quarter", operator: "isNotEmpty" },
+              ],
+            },
+          ],
+        },
+      ],
+      sort: [],
+      rowGroups: [],
+    },
+  });
+  const source = { model, ariaLabel: "Orders", viewportHeight: 320 };
+  const view = render(
+    <PretableSurface {...source} pivot={{ scope, config }} />,
+  );
+  click("Pivot");
+  const description =
+    'Status equals "Sent" and (Region starts with "East" or (Amount is between 0 and 12 inclusive and Quarter is not empty))';
+  expect(screen.getByTitle(description)).toHaveTextContent(
+    "Source filters · " + description,
+  );
+  fireEvent.click(await cell(/West.*Q1/));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(
+    dialog.getByText("Source filters · " + description),
+  ).toBeInTheDocument();
+
+  const filter = vi.fn((label: string) => label);
+  const messages = { filters: "Filtros", and: "y", or: "o", filter };
+  view.rerender(
+    <PretableSurface {...source} pivot={{ scope, config, messages }} />,
+  );
+  const localized = "Status y (Region o (Amount y Quarter))";
+  expect(screen.getByTitle(localized)).toHaveTextContent(
+    "Filtros · " + localized,
+  );
+  expect(dialog.getByText("Filtros · " + localized)).toBeInTheDocument();
+  expect(filter).toHaveBeenCalledWith("Region", "startsWith", "East");
+  expect(filter).toHaveBeenCalledWith("Amount", "between", [0, 12]);
+  expect(filter).toHaveBeenCalledWith("Quarter", "isNotEmpty", undefined);
+});
 test("includes collapsed groups, stale details reopen only while populated and focus follows keys", async () => {
   const scope = store();
   const model = createLocalRowModel({

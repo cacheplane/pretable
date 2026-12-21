@@ -1,9 +1,12 @@
-import type {
-  PretablePivotConfig,
-  PretablePivotScope,
-  PretablePivotMeasure,
-  PretablePivotFailure,
+import {
+  isValidDateValue,
+  type FilterOperator,
+  type PretablePivotConfig,
+  type PretablePivotScope,
+  type PretablePivotMeasure,
+  type PretablePivotFailure,
 } from "@pretable/core";
+import { OPERATOR_LABELS } from "../filter-menu/filter-operators";
 import { isSurfaceFilterGroup, type SurfaceFilterNode } from "../filter-tree";
 
 /** Opt into the local report. Keep the scope store stable across renders. @public */
@@ -69,6 +72,61 @@ export interface PretablePivotMessages {
   failure: (reason: PretablePivotFailure["reason"]) => string;
 }
 
+// Quote text and each selection separately so punctuation is never a separator
+// inside a literal. Numbers and booleans retain their native spelling.
+function literal(value: unknown): string {
+  return typeof value === "string" ? JSON.stringify(value) : String(value);
+}
+
+function dateOrLiteral(value: unknown): string {
+  return isValidDateValue(value) ? value : literal(value);
+}
+
+function isFilterOperator(operator: string): operator is FilterOperator {
+  return Object.hasOwn(OPERATOR_LABELS, operator);
+}
+
+const describeFilter: PretablePivotMessages["filter"] = (
+  label,
+  operator,
+  value,
+) => {
+  const phrase = isFilterOperator(operator)
+    ? OPERATOR_LABELS[operator]
+    : operator;
+  if (
+    value === undefined ||
+    operator === "isEmpty" ||
+    operator === "isNotEmpty"
+  )
+    return `${label} ${phrase}`;
+  switch (operator) {
+    case "gt":
+    case "lt":
+      return `${label} is ${phrase} ${literal(value)}`;
+    case "gte":
+    case "lte":
+      return `${label} is ${phrase} to ${literal(value)}`;
+    case "on":
+    case "before":
+    case "after":
+      return `${label} is ${phrase} ${dateOrLiteral(value)}`;
+    case "between":
+    case "dateBetween":
+      if (Array.isArray(value))
+        return `${label} ${phrase} ${value.map(dateOrLiteral).join(" and ")} inclusive`;
+      break;
+    case "isAnyOf":
+    case "isNoneOf":
+      if (Array.isArray(value))
+        return value.length
+          ? `${label} ${phrase} ${value.map(literal).join(", ")}`
+          : `${label} has no restriction`;
+      break;
+  }
+  return `${label} ${phrase} ${literal(value)}`;
+};
+
 export const defaults: PretablePivotMessages = {
   table: "Table",
   pivot: "Pivot",
@@ -125,8 +183,7 @@ export const defaults: PretablePivotMessages = {
     contributors +
     (contributors === 1 ? " contributor" : " contributors"),
   typed: (label, type) => label + " (" + type + ")",
-  filter: (label, operator, value) =>
-    [label, operator, value].filter((part) => part !== undefined).join(" "),
+  filter: describeFilter,
   failure: (reason) => {
     switch (reason) {
       case "columns":
@@ -164,9 +221,10 @@ export function filterLabel(
   filters: readonly SurfaceFilterNode[],
 ) {
   function describe(node: SurfaceFilterNode): string {
-    return isSurfaceFilterGroup(node)
-      ? "(" + node.children.map(describe).join(" " + m[node.op] + " ") + ")"
-      : m.filter(label(node.columnId), node.operator, node.value);
+    if (!isSurfaceFilterGroup(node))
+      return m.filter(label(node.columnId), node.operator, node.value);
+    if (!node.children.length) return m.unfiltered;
+    return "(" + node.children.map(describe).join(" " + m[node.op] + " ") + ")";
   }
   return filters.length
     ? filters.map(describe).join(" " + m.and + " ")
