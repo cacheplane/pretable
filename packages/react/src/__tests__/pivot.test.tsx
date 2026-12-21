@@ -322,7 +322,7 @@ test.each([
         render(grid);
         break;
     }
-    click("Pivot");
+    fireEvent.click(await screen.findByRole("button", { name: "Pivot" }));
     expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue(
       "region",
     );
