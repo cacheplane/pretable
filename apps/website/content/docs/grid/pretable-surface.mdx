@@ -139,9 +139,13 @@ in West Q2 so you can page through three sets of records.
 ### Set up a report
 
 Both `<Pretable>` and `<PretableSurface>` accept `pivot`. Pass a stable scope
-store and optionally a configuration to apply on entry or whenever its values
-change. Omit `config` to start with an empty setup form. Use `messages` inside
-`pivot` to localize the controls and announcements.
+store and optionally an initial `config`. Omit `config` to start with an empty
+setup form. Use `messages` inside `pivot` to localize controls and announcements.
+The toolbar and details show the same source filters. Quoted text keeps a single
+value like `"East,West"` distinct from the two choices `"East", "West"`. To
+translate a condition, provide `messages.filter(label, operator, value)`. It
+receives the original operator and value. Set `messages.and` and `messages.or`
+for the connectors between conditions.
 
 ```tsx
 <PretableSurface
@@ -177,8 +181,20 @@ section list that omits `"pivot"`, supply `config`.
 Use the arrow keys to move, **End** for a row total and **Ctrl+End** for the
 grand total. Click or press **Enter** on a populated cell to inspect matches.
 A dash means no matches. Zero is a real value. **No numeric values** means
-matches exist but none contributed. **Escape** closes details and returns focus
-to the cell when available. **Table** discards drafts and restores the table.
+matches exist but none contributed.
+
+In details, **Next** and **Previous** announce the new record range and keep
+keyboard focus as you page. At the first or last page, focus moves to the
+available direction. **Escape** closes details and returns focus to the cell
+when available.
+
+**Table** discards unapplied changes and closes the report. Return to **Pivot**
+to rebuild the last successfully applied axes and measure with the current rows
+and filters. The grid remembers these settings in memory until it unmounts or
+you replace the model, change a column ID or type, or change the access scope
+or its generation. A change to the axes or measure in `pivot.config` supplies
+new settings. Passing an equivalent object preserves the reader’s choices.
+Removing a previously supplied configuration resets the form.
 
 ### Authorize the source
 

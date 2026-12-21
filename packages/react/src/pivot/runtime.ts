@@ -59,6 +59,8 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
   let request: PretablePivotRequest<PretablePivotResult> | undefined;
   let notify: (() => void) | undefined;
   let supplied: PretablePivotConfig | undefined;
+  let external = false;
+  let superseded = false;
   let reading = false;
   function publish(next: State) {
     state = next;
@@ -70,6 +72,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
     old?.cancel();
   }
   function reset(next: State) {
+    superseded = false;
     cancel();
     session?.dispose();
     session = undefined;
@@ -119,16 +122,17 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
         reset(current ? { authority: current } : {});
         return;
       }
+      if (!state.active) return;
+      const target = external ? supplied : state.applied;
       // A failed automatic rebuild has no live handle to invalidate. Retry
       // only on a later model notification, never on candidate completion.
       if (!state.report) {
-        if (sourceChanged && state.applied && !request)
-          build(state.applied, "refresh");
+        if (sourceChanged && target && !request) build(target, "refresh");
         return;
       }
       if (state.report.valid) return;
       state = { ...state, report: undefined };
-      if (!request && state.applied) build(state.applied, "refresh");
+      if (!request && target) build(target, "refresh");
       else notify();
     } finally {
       reading = false;
@@ -158,6 +162,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       const report = state.report;
       const rest = { ...state, report: undefined, pending: undefined };
       if (result.status === "ready" && result.valid) {
+        if (kind === "apply") superseded = false;
         publish({ ...rest, report: result, applied: result.config });
       } else if (result.status === "stale" || result.status === "ready") {
         // Invalidation during a cooperative scan: restart only the latest intent.
@@ -182,11 +187,17 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       return;
     }
     session = candidate;
-    publish({ authority: expected, active: true });
-    if (supplied) build(supplied, "apply");
+    const { applied } = state;
+    publish({ authority: expected, active: true, applied });
+    const initial = applied ?? supplied;
+    if (initial) build(initial, "apply");
   }
   function exit() {
-    reset(state.authority ? { authority: state.authority } : {});
+    // The report's frozen config survives disposal independently of its handle.
+    reset({
+      authority: state.authority,
+      applied: external || superseded ? undefined : state.applied,
+    });
   }
   function discard() {
     const { pending } = state;
@@ -255,11 +266,32 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       if (state.authority) reset({});
       refresh();
     },
-    configure(config: PretablePivotConfig | undefined, enabled: boolean) {
+    configure(
+      config: PretablePivotConfig | undefined,
+      enabled: boolean,
+      settings: boolean,
+    ) {
       const changed = !equal(supplied, config);
+      const takingControl = !settings && !external;
       supplied = config;
-      if (!enabled && state.active) exit();
-      else if (changed && config && state.active) build(config, "apply");
+      external = !settings;
+      // A new host default in Table supersedes the remembered layout, even
+      // if its first build is interrupted. External controls own every retry.
+      if (
+        !enabled ||
+        takingControl ||
+        (changed && (!config || !state.active))
+      ) {
+        const reopen = enabled && state.active;
+        if (state.active || state.applied)
+          reset({ authority: state.authority });
+        if (reopen) enter();
+      } else if (changed && config) {
+        // The old report can stay visible until replacement, but its
+        // settings no longer apply to the next session.
+        superseded = true;
+        build(config, "apply");
+      }
     },
     enter,
     exit,
@@ -278,6 +310,7 @@ export function usePivot(
   scope: PretablePivotScope | undefined,
   config: PretablePivotConfig | undefined,
   enabled: boolean,
+  settings: boolean,
   columns: readonly { id: string; type?: string }[],
 ) {
   const schema = useMemo(
@@ -293,9 +326,9 @@ export function usePivot(
   useLayoutEffect(() => {
     store.setSchema(schema);
     if (state === unavailable) store.refresh();
-    store.configure(config, enabled);
-  }, [store, config, enabled, state, schema]);
-  const draft = state.draft ?? blank;
+    store.configure(config, enabled, settings);
+  }, [store, config, enabled, settings, state, schema]);
+  const draft = state.draft ?? state.applied ?? blank;
   return {
     ...store,
     ...state,

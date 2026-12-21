@@ -128,6 +128,208 @@ test("switches a rows grid, preserves drafts across sections and restores the or
   expect(screen.getByRole("grid")).toBe(original);
   expect(original.scrollTop).toBe(20);
 });
+test("returning to Pivot rebuilds the applied settings against current rows and filters", async () => {
+  const scope = store();
+  const model = createLocalRowModel({ rows, columns });
+  const create = vi.spyOn(model, "createPivot");
+  render(
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      pivot={{ scope }}
+    />,
+  );
+  click("Pivot");
+  change("Rows", "region");
+  change("Columns", "quarter");
+  change("Measure", "sum");
+  click("Apply");
+  const first = await cell(/West.*Q1.*Sum/);
+  click("Swap");
+  click("Table");
+  expect(first).not.toBeInTheDocument();
+  expect(scope.listeners.size).toBe(1);
+  await act(async () => {
+    model.setRows([...rows, { ...rows[0]!, id: 4, amount: 23 }]);
+    await model.setQuery({
+      sort: [],
+      rowGroups: [],
+      filters: [{ columnId: "region", operator: "equals", value: "West" }],
+    }).finished;
+  });
+  expect(create).toHaveBeenCalledTimes(1);
+  click("Pivot");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("region");
+  expect(screen.getByRole("combobox", { name: "Columns" })).toHaveValue(
+    "quarter",
+  );
+  expect(screen.getByRole("combobox", { name: "Measure" })).toHaveValue("sum");
+  expect(screen.getByRole("combobox", { name: "Field" })).toHaveValue("amount");
+  expect(await cell(/West.*Q1.*Sum/)).toHaveTextContent("23");
+  expect(screen.queryByRole("gridcell", { name: /East/ })).toBeNull();
+  expect(tab()).not.toHaveAccessibleName(/unapplied/i);
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("equivalent host defaults preserve applied edits after a cancelled sidebar build", async () => {
+  const scope = store();
+  const view = render(<Pretable {...props} pivot={{ scope, config }} />);
+  click("Pivot");
+  await cell(/West.*Q1/);
+  click("Swap");
+  click("Apply");
+  await cell(/Q1.*West/);
+  change("Measure", "sum");
+  click("Apply");
+  click("Table");
+  view.rerender(
+    <Pretable
+      {...props}
+      pivot={{ scope, config: { ...config, measure: { ...config.measure } } }}
+    />,
+  );
+  click("Pivot");
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("quarter");
+  await cell(/Q1.*West.*Average/);
+});
+
+test.each(["Table", "Pivot"])(
+  "a host replacement in %s survives an interrupted first build until removed",
+  async (mode) => {
+    const scope = store();
+    const view = render(<Pretable {...props} pivot={{ scope, config }} />);
+    click("Pivot");
+    await cell(/West.*Q1/);
+    click("Swap");
+    click("Apply");
+    const previous = await cell(/Q1.*West.*Average/);
+    if (mode === "Table") click("Table");
+    const replacement = { ...config, measure: { kind: "count" } } as const;
+    view.rerender(
+      <Pretable {...props} pivot={{ scope, config: replacement }} />,
+    );
+    if (mode === "Table") click("Pivot");
+    else expect(previous).toBeInTheDocument();
+    click("Table"); // Cancel the build before the new host config settles.
+    click("Pivot");
+    expect(screen.getByRole("combobox", { name: "Measure" })).toHaveValue(
+      "count",
+    );
+    await cell(/West.*Q1.*Count rows/);
+    click("Table");
+    view.rerender(<Pretable {...props} pivot={{ scope }} />);
+    click("Pivot");
+    expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("");
+  },
+);
+
+test("external settings always use the host config after switching away from the sidebar", async () => {
+  const scope = store();
+  const view = render(<Pretable {...props} pivot={{ scope, config }} />);
+  click("Pivot");
+  await cell(/West.*Q1/);
+  click("Swap");
+  click("Apply");
+  await cell(/Q1.*West/);
+  click("Table");
+  view.rerender(
+    <Pretable {...props} pivot={{ scope, config }} toolPanel={false} />,
+  );
+  click("Pivot");
+  await cell(/West.*Q1/);
+  expect(screen.queryByRole("tab", { name: /Pivot settings/ })).toBeNull();
+  view.rerender(<Pretable {...props} pivot={{ scope }} toolPanel={false} />);
+  expect(screen.queryByRole("button", { name: "Pivot" })).toBeNull();
+});
+
+test.each([
+  "generation",
+  "access",
+  "coverage",
+  "schema id",
+  "schema type",
+  "model",
+  "unmount",
+])(
+  "returning to Pivot forgets applied edits after a change in %s",
+  async (boundary) => {
+    const scope = store();
+    const model = createLocalRowModel({ rows, columns });
+    const pivot = { scope, config };
+    const grid = <Pretable {...props} pivot={pivot} />;
+    const surface = { model, pivot, ariaLabel: "Orders", viewportHeight: 320 };
+    const view = render(
+      boundary === "model" ? <PretableSurface {...surface} /> : grid,
+    );
+    click("Pivot");
+    await cell(/West.*Q1/);
+    click("Swap");
+    click("Apply");
+    await cell(/Q1.*West/);
+    click("Table");
+    switch (boundary) {
+      case "generation":
+        scope.publish({});
+        break;
+      case "access":
+        scope.publish({ canInspect: false });
+        scope.publish({ canInspect: true });
+        break;
+      case "coverage":
+        view.rerender(
+          <Pretable
+            {...props}
+            pivot={pivot}
+            resultMeta={{
+              datasetKey: "test",
+              window: { start: 2, hasMore: true },
+            }}
+          />,
+        );
+        view.rerender(grid);
+        break;
+      case "schema id":
+        view.rerender(
+          <Pretable {...props} pivot={pivot} columns={columns.slice(0, 3)} />,
+        );
+        break;
+      case "schema type":
+        view.rerender(
+          <Pretable
+            {...props}
+            pivot={pivot}
+            columns={[
+              columns[0],
+              columns[1],
+              columns[2],
+              c.accessor("status", { type: "enum" }),
+            ]}
+          />,
+        );
+        break;
+      case "model":
+        view.rerender(
+          <PretableSurface
+            {...surface}
+            model={createLocalRowModel({ rows, columns })}
+          />,
+        );
+        break;
+      case "unmount":
+        view.unmount();
+        render(grid);
+        break;
+    }
+    click("Pivot");
+    expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue(
+      "region",
+    );
+    await cell(/West.*Q1/);
+  },
+);
+
 test("the toolbar and details share grouped source filters and honor message overrides", async () => {
   const scope = store();
   const model = createLocalRowModel({
@@ -479,7 +681,7 @@ test("controlled section and width stay host-owned and semantic config rerenders
   });
   expect(tab()).toHaveFocus();
 });
-test("drawer escape retains the draft and apply closes the drawer", async () => {
+test("drawer escape retains the draft and applying or restoring the report closes the drawer", async () => {
   narrowPanel();
   render(<Pretable {...props} pivot={{ scope: store() }} />);
   click("Pivot");
@@ -493,22 +695,83 @@ test("drawer escape retains the draft and apply closes the drawer", async () => 
   await cell(/West.*Q1/);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(tab()).toHaveFocus();
+  click("Table");
+  click("Pivot");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await cell(/West.*Q1/)).toBeInTheDocument();
+  expect(tab()).toHaveFocus();
+  expect(tab()).not.toHaveAccessibleName(/unapplied/i);
 });
-test("failed replacements keep the prior report and a cancellable editable draft", async () => {
-  const many = Array.from({ length: 101 }, (_, id) => ({
+function manyRegions() {
+  return Array.from({ length: 101 }, (_, id) => ({
     ...rows[0]!,
     id,
     region: "Region " + id,
   }));
+}
+
+test.each(["Table", "Pivot"])(
+  "external settings take over in %s and retry the host layout after filtering",
+  async (mode) => {
+    const scope = store();
+    const model = createLocalRowModel({ rows, columns });
+    const source = { model, ariaLabel: "Orders", viewportHeight: 320 };
+    const pivot = {
+      scope,
+      config: { ...config, rows: "quarter", columns: "region" },
+    };
+    const view = render(<PretableSurface {...source} pivot={pivot} />);
+    click("Pivot");
+    await cell(/Q1.*West/);
+    click("Swap");
+    click("Apply");
+    await cell(/West.*Q1/);
+    if (mode === "Table") click("Table");
+    act(() => {
+      model.setRows(manyRegions());
+    });
+    if (mode === "Pivot") await cell(/Region 0.*Q1/);
+    view.rerender(
+      <PretableSurface {...source} pivot={pivot} toolPanel={false} />,
+    );
+    if (mode === "Table") click("Pivot");
+    await screen.findByText(/Too many columns/);
+    expect(screen.queryByRole("gridcell", { name: /Region 0.*Q1/ })).toBeNull();
+    await act(async () => {
+      await model.setQuery({
+        sort: [],
+        rowGroups: [],
+        filters: [
+          { columnId: "region", operator: "equals", value: "Region 0" },
+        ],
+      }).finished;
+    });
+    await cell(/Q1.*Region 0/);
+    expect(screen.queryByText(/Too many columns/)).toBeNull();
+  },
+);
+
+test("failed replacements keep the prior report and a cancellable editable draft", async () => {
+  const many = manyRegions();
   render(
     <Pretable {...props} rows={many} pivot={{ scope: store(), config }} />,
   );
   click("Pivot");
   await cell(/Region 0.*Q1/);
+  change("Measure", "count");
+  click("Apply");
+  await cell(/Region 0.*Q1.*Count rows/);
   click("Swap");
   click("Apply");
   await screen.findByText(/Too many columns/);
   expect(await cell(/Region 0.*Q1/)).toBeInTheDocument();
+  click("Table");
+  click("Pivot");
+  expect(screen.getByRole("combobox", { name: "Measure" })).toHaveValue(
+    "count",
+  );
+  await cell(/Region 0.*Q1.*Count rows/);
+  click("Swap");
   click("Apply");
   click("Cancel");
   await waitFor(() => expect(screen.queryByRole("tabpanel")).toBeNull());

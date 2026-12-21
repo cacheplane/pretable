@@ -171,6 +171,8 @@ A [local pivot](/docs/grid/pretable-surface#local-pivots-and-drill-through) adds
 
 Choose different **Rows** and **Columns**, then choose a measure. **Swap** exchanges the axes in the draft. The tab marks unapplied changes. Visiting another section, inspecting records or dismissing the narrow drawer keeps the draft. **Apply** replaces the report on success. **Cancel** stops a pending change and discards the draft. Use `pivot.messages.settings` to translate the tab label.
 
+Going back to **Table** discards the draft. Choose **Pivot** again to use the last applied settings with the latest data and filters. Replacing the model, changing column IDs or types, or changing the authorization scope resets those settings. If you supply your own controls in place of the sidebar, `pivot.config` determines the layout each time.
+
 ## Custom sections
 
 `toolPanel.sections` is the **complete roster**: present, it states the whole rail in order — built-ins referenced by id, custom sections as `PretableToolPanelSection` descriptors, freely interleaved. One shape subsumes appending a pane, hiding a built-in, reordering the tabs, and slotting your section between two shipped ones:

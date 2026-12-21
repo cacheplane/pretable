@@ -12,7 +12,7 @@ import { isSurfaceFilterGroup, type SurfaceFilterNode } from "../filter-tree";
 /** Opt into the local report. Keep the scope store stable across renders. @public */
 export interface PretablePivotOptions {
   readonly scope: PretablePivotScope;
-  /** Applied on entry and on semantic changes. Required with external settings only. */
+  /** Seeds the first report and applies semantic changes. Required and authoritative with external settings. */
   readonly config?: PretablePivotConfig;
   readonly messages?: Partial<PretablePivotMessages>;
 }

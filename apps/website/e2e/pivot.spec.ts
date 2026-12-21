@@ -91,6 +91,12 @@ test("reconciles fulfilled orders, navigates totals and preserves drafts while i
   await expect(dialog).toHaveCount(0);
   await expect(tab).toBeFocused();
   await expect(cell(/^Q2, West,/)).toHaveText("30");
+
+  await button("Table").click();
+  await button("Pivot").click();
+  await expect(cell(/^Q2, West,/)).toHaveText("30");
+  await expect(dialog).toHaveCount(0);
+  await expect(tab).toBeFocused();
 });
 
 test("replaces stale records, explains excluded amounts and withdraws access", async ({
@@ -182,4 +188,41 @@ test("pages through 201 matches and returns to the scrolled table", async ({
   await button("Table").click();
   await expect(table).toBeVisible();
   await expect.poll(() => table.evaluate((el) => el.scrollTop)).toBe(800);
+});
+
+test("rebuilds the last applied pivot on return until access changes", async ({
+  page,
+}) => {
+  const { figure, button, cell, dialog } = await example(page);
+  await button("Pivot").click();
+  await expect(cell(/^West, Q2,/)).toHaveText("30");
+  await button("Swap").click();
+  const measure = figure.getByRole("combobox", { name: "Measure" });
+  await measure.selectOption("count");
+  await button("Apply").click();
+  const count = cell(/^Q2, West, Count rows/);
+  await expect(count).toHaveText("3");
+
+  // An abandoned draft must not replace the applied report.
+  await button("Swap").click();
+  await measure.selectOption("avg");
+  await button("Table").click();
+  await button("Add missing amount").click();
+  await button("Pivot").click();
+  await expect(count).toHaveText("4");
+  await expect(measure).toHaveValue("count");
+  await expect(figure.getByRole("combobox", { name: "Rows" })).toHaveValue(
+    "quarter",
+  );
+  await count.press("Enter");
+  await expect(dialog.locator("tbody tr")).toHaveCount(4);
+  await page.keyboard.press("Escape");
+
+  await button("Table").click();
+  await button("Revoke inspection").click();
+  await expect(button("Pivot")).toHaveCount(0);
+  await button("Allow inspection").click();
+  await button("Pivot").click();
+  await expect(cell(/^West, Q2, Average/)).toHaveText("30");
+  await expect(measure).toHaveValue("avg");
 });

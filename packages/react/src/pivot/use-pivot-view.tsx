@@ -67,6 +67,7 @@ export function usePivotView({
     options?.scope,
     options?.config,
     complete && (settings || !!options?.config),
+    settings,
     schema,
   );
   const visible = !!pivot.active && pivot.eligible;
