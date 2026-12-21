@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed: 2026-12-20
+Last reviewed: 2026-12-21 (UTC)
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -20,12 +20,13 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.24.0`. The shipped grid includes local
+The aligned public-package baseline is `0.24.1`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
 streaming transactions. It also includes native number and canonical calendar-date
 formatting, a configurable tool panel and replaceable UI components.
+Local grids support undo and redo, summaries, and pivot tables with drill-through.
 For server data, applications can supply a flat window of rows or use a
 managed remote model for read-only grouped browsing.
 
@@ -58,6 +59,15 @@ See the current [core changelog](packages/core/CHANGELOG.md),
   [#647](https://github.com/cacheplane/pretable/pull/647) released all four
   public packages. [#648](https://github.com/cacheplane/pretable/pull/648)
   added the [hosted orders example](https://pretable.ai/docs/server-data/remote-grouped).
+- **0.24.1** improved [local pivots and drill-through](https://pretable.ai/docs/grid/pretable-surface#local-pivots-and-drill-through).
+  With [#650](https://github.com/cacheplane/pretable/pull/650), paging keeps
+  keyboard focus inside the dialog and announces the new record range.
+  The toolbar and details distinguish a single value such as `"East,West"`
+  from the two values `"East", "West"`. Returning from Table
+  rebuilds the last applied axes and measure using current data and filters.
+  This memory ends on unmount or a change in model, column IDs or types,
+  or access scope. [#652](https://github.com/cacheplane/pretable/pull/652)
+  released all four public packages.
 
 ## Grouped remote browsing
 
@@ -81,17 +91,41 @@ and screen-reader checks remain open in the
 See the [research](docs/research/2026-11-19-remote-datasets-research.md) and
 [grouped browsing design](docs/superpowers/specs/2026-11-19-remote-datasets-design.md).
 
+## Recommended next step
+
+**Finish remote browser validation, then design opt-in live updates for
+read-only grouped data.** A user watching an order should be able to see its
+amount change without losing their place or seeing a total from a different
+version. Today's [notifications](status/remote-datasets/notifications.md)
+already signal changes and detect gaps. They leave the displayed data alone.
+
+1. **Establish the baseline.** Run the [remote acceptance workloads](docs/superpowers/specs/2026-11-19-remote-datasets-design.md)
+   at 1 million and 100 million logical leaves with fixed cache limits. Record
+   frame cadence, memory, requests and scroll position through 10,000 expansion
+   and eviction cycles. Keep the 8 ms processing limits. Check loading, retry
+   and focus restoration with NVDA/Firefox and VoiceOver/Safari.
+2. **Start with a value change at a stable position.** Require the server to
+   confirm that membership and order are unchanged. Publish the row, affected
+   group aggregates and both summary scopes together at one version. Preserve
+   focus and the scroll anchor. Keep existing exports on their original version.
+3. **Prove recovery.** Compare the updated view with a fresh query at the same
+   version. Test duplicates, missed changes, disconnects, eviction and access
+   revocation. Keep explicit Refresh as the default and the fallback for gaps
+   or structural changes. Clear inaccessible data immediately on revocation.
+
+This tests the version checks needed for future remote edits before adding
+write conflicts or rollback. Existing flat windows retain their current
+behavior. Grouped column headers are the next independent UI candidate. They
+would help wide tables now and give multi-measure pivots a place to show
+related values together.
+
 ## Future work — remote scale, analytics, and collaboration
 
-Saved views are deferred. Their portable document, migration and storage
-contracts can evolve independently of local editing.
+**Saved views remain deferred.** Portable documents, migrations, storage and
+view management are outside this sequence.
 
-These priorities replace the older financial field-schema and application UI
-track. Applications continue to own domain schemas and policy.
-
-1. Extend read-only browsing to continuous row updates with ordered replay and
-   resynchronization. Keep rows, summaries and drill-through on the same
-   result version.
+1. Extend live updates to inserts, deletes and moves with server-supplied
+   membership, positions and group counts. Reconcile missed changes on reconnect.
 2. Add revisioned mutations with command IDs, base revisions, optimistic and
    pessimistic execution, conflicts, rollback, retries, and resync.
 3. Add grouped column headers, native Excel export and more expressive filter
@@ -101,32 +135,49 @@ track. Applications continue to own domain schemas and policy.
    Applications own formulas and scenario semantics.
 4. Add provider-backed durable audit/version history, history UI,
    revert-as-new-command, redaction, retention hooks, and collaborative updates.
-5. Continue shared/personal configuration, capability-aware UI, tree data,
-   localization, and accessibility hardening.
+5. Continue capability-aware controls, tree data, localization and accessibility
+   improvements.
 
 ## Capability gaps to track
 
-This is a gap inventory against broader grids such as AG Grid Community and
-Enterprise, not a commitment to match every feature or a claim of performance
-parity. The current prioritization above governs delivery.
+The comparison spans AG Grid Community and Enterprise. AG Grid offers
+[server-side transactions][transactions], [advanced filtering][advanced-filter]
+and [Excel export][excel] in Enterprise. The links document AG Grid behavior.
+The remaining work reflects Pretable's own priorities.
 
-| Area                     | Shipped foundation                                                                                                            | Remaining gap                                                                                                               |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Remote datasets          | Flat windows, managed server grouping, bounded cache, request scheduling and cancellation, notifications and explicit refresh | Continuous row updates with replay and resynchronization, revisioned mutations                                              |
-| Saved views              | Controlled query and presentation state                                                                                       | Portable versioned documents, migration/reconciliation, stores, view-management UI                                          |
-| Editing and manipulation | Typed async editing, validated paste, multi-range selection, local undo and redo                                              | Fill, general multi-cell editing, cut, HTML paste, row drag/reorder                                                         |
-| Analytics                | Local grouping, summaries, pivot tables and drill-through, server group aggregates and totals                                 | Remote pivots and server drill-through                                                                                      |
-| Export                   | Loaded-row CSV with partial-result reporting and full-result server CSV jobs                                                  | Native Excel workbooks and summary export policy                                                                            |
-| Filtering                | Typed query expressions and per-column filter controls                                                                        | Advanced cross-column expression-builder UI and remote capability-aware controls                                            |
-| Layout and hierarchy     | Column pin/resize/reorder, variable-height rows, local groups                                                                 | Grouped column headers, spanning cells, arbitrary tree data, master/detail                                                  |
-| Navigation and actions   | Keyboard navigation including unloaded remote targets, header menus, tool panels                                              | Built-in remote pagination controls and general context actions                                                             |
-| Ecosystem and assurance  | React integration, headless primitives, locale formatting/messages, browser and accessibility tests                           | Packaged translations, broader assistive-technology evidence. Other framework renderers require a separate product decision |
+| Area                           | Pretable 0.24.1                                                                                  | Remaining gap                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Remote updates                 | Bounded ranges, server grouping, notifications and explicit refresh                              | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result          |
+| Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection. | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                         |
+| Analytics                      | One local row dimension, one column dimension and one measure, with totals and drill-through     | Multiple [pivot dimensions and measures][pivot], [server-computed pivots][remote-pivot] and version-bound server drill-through       |
+| Editing                        | Typed async editing, multi-range selection, validated paste and local undo/redo                  | [Fill handle][fill], range editing, cut, HTML paste and [row reordering][row-drag]                                                   |
+| Export                         | Local and loaded-row CSV, plus full-result server CSV jobs                                       | [Excel workbooks][excel] with typed cells, formatting and explicit rules for summaries and pivots                                    |
+| Filtering                      | Typed, nested expressions, column menus and readable pivot filter descriptions                   | [Quick text search][quick-filter], a [visual expression builder][advanced-filter] and controls limited to server-supported operators |
+| Layout                         | Pinned, resizable and reorderable columns, variable row heights                                  | [Grouped column headers][column-groups] and [spanning cells][spanning]                                                               |
+| Hierarchy                      | Grouping by field values and pivot record inspection                                             | [Parent-child trees][tree] and [embedded detail grids][detail]                                                                       |
+| Navigation and actions         | Keyboard navigation to unloaded targets, header menus and tool panels                            | Built-in [server pagination][pagination] and [cell context menus][context]                                                           |
+| Localization and accessibility | Locale formatting, customizable messages and keyboard tests                                      | [Packaged translations][locales] and broader assistive-technology evidence                                                           |
 
-CSV export, multi-range selection, grouping, clipboard paste, and tool panels
-are already shipped and must not be listed as wholly missing. Integrated charts
-and formula engines remain outside the current product scope; adding them would
-require a deliberate scope change. Commercial support and ecosystem maturity are
-not features that a source-code checklist can establish.
+Integrated charts and formula engines remain outside the current product
+scope. Additional framework renderers require a separate product decision.
+
+[refresh]: https://www.ag-grid.com/react-data-grid/server-side-model-updating-refresh/
+[transactions]: https://www.ag-grid.com/react-data-grid/server-side-model-updating-transactions/
+[remote-selection]: https://www.ag-grid.com/react-data-grid/server-side-model-selection/
+[pivot]: https://www.ag-grid.com/react-data-grid/pivoting/
+[remote-pivot]: https://www.ag-grid.com/react-data-grid/server-side-model-pivoting/
+[fill]: https://www.ag-grid.com/react-data-grid/cell-selection-fill-handle/
+[row-drag]: https://www.ag-grid.com/react-data-grid/row-dragging/
+[excel]: https://www.ag-grid.com/react-data-grid/excel-export/
+[quick-filter]: https://www.ag-grid.com/react-data-grid/filter-quick/
+[advanced-filter]: https://www.ag-grid.com/react-data-grid/filter-advanced/
+[column-groups]: https://www.ag-grid.com/react-data-grid/column-groups/
+[spanning]: https://www.ag-grid.com/react-data-grid/column-spanning/
+[tree]: https://www.ag-grid.com/react-data-grid/tree-data/
+[detail]: https://www.ag-grid.com/react-data-grid/master-detail/
+[pagination]: https://www.ag-grid.com/react-data-grid/server-side-model-pagination/
+[context]: https://www.ag-grid.com/react-data-grid/context-menu/
+[locales]: https://www.ag-grid.com/react-data-grid/localisation/
 
 ## Not planned
 
