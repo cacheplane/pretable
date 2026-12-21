@@ -91,6 +91,12 @@ test("reconciles fulfilled orders, navigates totals and preserves drafts while i
   await expect(dialog).toHaveCount(0);
   await expect(tab).toBeFocused();
   await expect(cell(/^Q2, West,/)).toHaveText("30");
+
+  await button("Table").click();
+  await button("Pivot").click();
+  await expect(cell(/^Q2, West,/)).toHaveText("30");
+  await expect(dialog).toHaveCount(0);
+  await expect(tab).toBeFocused();
 });
 
 test("replaces stale records, explains excluded amounts and withdraws access", async ({
@@ -98,7 +104,10 @@ test("replaces stale records, explains excluded amounts and withdraws access", a
 }) => {
   const { figure, button, cell, dialog } = await example(page);
   await button("Pivot").click();
+  const filters = 'Source filters · Status equals "Fulfilled"';
+  await expect(figure.getByText(filters, { exact: true })).toBeVisible();
   await cell(/^West, Q2,/).click();
+  await expect(dialog.getByText(filters, { exact: true })).toBeVisible();
   await expect(dialog.locator("tbody tr")).toHaveCount(3);
   // The article uses a scrollable block table and display headings. Keep
   // those styles on prose and let the component style its own records.
@@ -150,24 +159,70 @@ test("pages through 201 matches and returns to the scrolled table", async ({
     )
     .toBe(800);
   await button("Pivot").click();
-  await cell(/^West, Q2,.*201 matches/).click();
+  const origin = cell(/^West, Q2,.*201 matches/);
+  await origin.press("Enter");
   for (const [start, end] of [
     [1, 100],
     [101, 200],
     [201, 201],
   ] as const) {
-    if (start > 1) await button("Next").click();
+    if (start === 101) await button("Next").press("Enter");
+    if (start === 201) await page.keyboard.press("Enter");
     await expect(dialog).toContainText(start + "–" + end);
+    if (start > 1)
+      await expect(button(start === 201 ? "Previous" : "Next")).toBeFocused();
     const rows = dialog.locator("tbody tr");
     await expect(rows).toHaveCount(end - start + 1);
     await expect(rows.first()).toContainText("Order " + start);
     await expect(rows.last()).toContainText("Order " + end);
   }
   await expect(button("Next")).toBeDisabled();
-  await button("Previous").click();
+  await page.keyboard.press("Enter");
   await expect(dialog).toContainText("101–200");
+  await expect(button("Previous")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("1–100");
+  await expect(button("Next")).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(origin).toBeFocused();
   await button("Table").click();
   await expect(table).toBeVisible();
   await expect.poll(() => table.evaluate((el) => el.scrollTop)).toBe(800);
+});
+
+test("rebuilds the last applied pivot on return until access changes", async ({
+  page,
+}) => {
+  const { figure, button, cell, dialog } = await example(page);
+  await button("Pivot").click();
+  await expect(cell(/^West, Q2,/)).toHaveText("30");
+  await button("Swap").click();
+  const measure = figure.getByRole("combobox", { name: "Measure" });
+  await measure.selectOption("count");
+  await button("Apply").click();
+  const count = cell(/^Q2, West, Count rows/);
+  await expect(count).toHaveText("3");
+
+  // An abandoned draft must not replace the applied report.
+  await button("Swap").click();
+  await measure.selectOption("avg");
+  await button("Table").click();
+  await button("Add missing amount").click();
+  await button("Pivot").click();
+  await expect(count).toHaveText("4");
+  await expect(measure).toHaveValue("count");
+  await expect(figure.getByRole("combobox", { name: "Rows" })).toHaveValue(
+    "quarter",
+  );
+  await count.press("Enter");
+  await expect(dialog.locator("tbody tr")).toHaveCount(4);
+  await page.keyboard.press("Escape");
+
+  await button("Table").click();
+  await button("Revoke inspection").click();
+  await expect(button("Pivot")).toHaveCount(0);
+  await button("Allow inspection").click();
+  await button("Pivot").click();
+  await expect(cell(/^West, Q2, Average/)).toHaveText("30");
+  await expect(measure).toHaveValue("avg");
 });

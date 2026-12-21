@@ -124,3 +124,80 @@ test("scrolls a sparse 10,000 by 50 local pivot with aligned totals", async ({
     expect(result.p95Ms).toBeLessThanOrEqual(cadence.budgetMs);
   }
 });
+
+test("keeps RTL pivot values and filters readable across the drawer breakpoint", async ({
+  page,
+}) => {
+  const desktop = { width: 780, height: 1200 };
+  await page.setViewportSize(desktop);
+  await page.goto("/?pivot=1&layout=rtl");
+  await page.getByRole("button", { name: "الجدول المحوري" }).click();
+  const grid = page.getByRole("grid", { name: /الجدول المحوري/ });
+  const settings = page.locator('[data-pretable-pivot="settings"]');
+  const drawer = page.locator('[data-pretable-pivot="drawer"]');
+  const swap = settings.getByRole("button", { name: /تبديل/ });
+  const apply = settings.getByRole("button", { name: /تطبيق/ });
+  const filter = page.locator('[data-pretable-pivot="toolbar"] > span');
+
+  async function checkAlignment() {
+    // In RTL the numeric text itself should line up on the left, including
+    // the last column and the footer, even when header and body fonts differ.
+    await expect(grid.getByRole("row")).toHaveCount(4);
+    const edges = await grid.getByRole("row").evaluateAll((rows) =>
+      rows.map((row) =>
+        Array.from(row.children)
+          .slice(1)
+          .map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return range.getBoundingClientRect().left;
+          }),
+      ),
+    );
+    expect(edges[0]).toHaveLength(3);
+    expect(edges[0][0]).toBeGreaterThan(edges[0][1]);
+    expect(edges[0][1]).toBeGreaterThan(edges[0][2]);
+    for (const row of edges.slice(1)) expect(row).toEqual(edges[0]);
+  }
+
+  await expect(page.getByRole("separator")).toBeVisible();
+  await checkAlignment();
+  await expect(swap).toBeInViewport({ ratio: 1 });
+  await swap.click();
+  await expect(apply).toBeEnabled();
+  // Match the effective CSS viewport at 200% browser zoom.
+  await page.setViewportSize({
+    width: desktop.width / 2,
+    height: desktop.height / 2,
+  });
+  await expect(drawer).toBeVisible();
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await expect(drawer.getByRole("combobox").first()).toHaveValue("quarter");
+  await apply.click();
+  await expect(drawer).toHaveCount(0);
+  await checkAlignment();
+  expect(await filter.innerText()).toContain("North  East");
+  await expect(filter).toHaveCSS("text-overflow", "ellipsis");
+  expect(await filter.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    true,
+  );
+  const first = grid.getByRole("gridcell", { name: /^Q1, East,/ });
+  const second = grid.getByRole("gridcell", { name: /^Q1, West,/ });
+  await first.press("ArrowLeft");
+  await expect(second).toBeFocused();
+  await second.press("Enter");
+  const details = page.getByRole("dialog");
+  await expect(details.getByRole("table")).toBeVisible();
+  expect(await details.locator("p").innerText()).toContain("North  East");
+  expect(await details.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(second).toBeFocused();
+  await page.getByRole("tab", { name: /إعدادات/ }).click();
+  await expect(drawer).toBeVisible();
+  await page.setViewportSize(desktop);
+  await expect(drawer).toHaveCount(0);
+  await expect(swap).toBeInViewport({ ratio: 1 });
+  await checkAlignment();
+});
