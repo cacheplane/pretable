@@ -1,0 +1,67 @@
+name: Remote publication benchmark
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  publication:
+    name: Remote publication (8 ms)
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'blove/remote-publication-check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24.19.0
+      - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/__tests__/publication-probe-accounting.test.mjs
+      - name: Record runner conditions and measure six serial probes
+        shell: bash
+        run: |
+          mkdir -p measurements
+          {
+            git rev-parse HEAD
+            node --version
+            pnpm --version
+            lscpu
+            vmstat -w 1 5
+          } | tee measurements/host.txt
+          observe() {
+            date -u
+            cat /proc/loadavg
+            grep '^cpu ' /proc/stat
+            grep -E '^(pswpin|pswpout|pgmajfault) ' /proc/vmstat
+          }
+          observe | tee measurements/before.txt
+          status=0
+          node scripts/probe-remote-publication-series.mjs --check > measurements/series.json || status=$?
+          observe | tee measurements/after.txt
+          if [[ -s measurements/series.json ]]; then
+            jq '.groups[] | {
+              blockSize, independentRuns, observedGate,
+              admissionCommit, commitTurn, expansionNearCapacity, toggle,
+              runs: [.runs[] | {
+                recordedAt, loadBefore, loadavg, fillMs, scheduledPreparationTurnMs,
+                initialEntries: .initial.payloadEntries, finalEntries: .final.payloadEntries,
+                overruns: [.measurementSamples.preparationMs[] | select(. > 8)],
+                longestTurns
+              }]
+            }' measurements/series.json
+          fi
+          exit "$status"
+      - name: Preserve timing and host evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          path: measurements/
+          if-no-files-found: warn
+          retention-days: 14
