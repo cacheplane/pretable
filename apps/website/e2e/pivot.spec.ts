@@ -150,23 +150,32 @@ test("pages through 201 matches and returns to the scrolled table", async ({
     )
     .toBe(800);
   await button("Pivot").click();
-  await cell(/^West, Q2,.*201 matches/).click();
+  const origin = cell(/^West, Q2,.*201 matches/);
+  await origin.press("Enter");
   for (const [start, end] of [
     [1, 100],
     [101, 200],
     [201, 201],
   ] as const) {
-    if (start > 1) await button("Next").click();
+    if (start === 101) await button("Next").press("Enter");
+    if (start === 201) await page.keyboard.press("Enter");
     await expect(dialog).toContainText(start + "–" + end);
+    if (start > 1)
+      await expect(button(start === 201 ? "Previous" : "Next")).toBeFocused();
     const rows = dialog.locator("tbody tr");
     await expect(rows).toHaveCount(end - start + 1);
     await expect(rows.first()).toContainText("Order " + start);
     await expect(rows.last()).toContainText("Order " + end);
   }
   await expect(button("Next")).toBeDisabled();
-  await button("Previous").click();
+  await page.keyboard.press("Enter");
   await expect(dialog).toContainText("101–200");
+  await expect(button("Previous")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("1–100");
+  await expect(button("Next")).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(origin).toBeFocused();
   await button("Table").click();
   await expect(table).toBeVisible();
   await expect.poll(() => table.evaluate((el) => el.scrollTop)).toBe(800);

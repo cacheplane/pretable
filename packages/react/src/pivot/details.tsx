@@ -1,6 +1,7 @@
 import {
   createElement,
   type ReactElement,
+  type RefObject,
   Fragment,
   useLayoutEffect,
   useRef,
@@ -8,6 +9,7 @@ import {
 } from "react";
 import type {
   PretablePivotDetailResult,
+  PretablePivotDetailPage,
   PretablePivotCell,
   PretablePivotReport,
   PretablePivotRequest,
@@ -35,11 +37,21 @@ interface DetailsProps {
   title: string;
   measure: string;
   value: (cell: PretablePivotCell) => string;
+  formatNumber: (value: number) => string;
   label: (id: string) => string;
   filter: string;
   m: PretablePivotMessages;
   dismiss: () => void;
   reopen: () => void;
+}
+
+// Removing or disabling a focused control can leave focus on the document.
+// Never override a deliberate move to another control while a page loads.
+function recoverFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  const { activeElement, body } = button.ownerDocument;
+  if (activeElement === body || activeElement?.matches("button:disabled"))
+    button.focus();
 }
 
 export function Details({
@@ -51,6 +63,7 @@ export function Details({
   title,
   measure,
   value,
+  formatNumber,
   label,
   filter,
   m,
@@ -61,11 +74,20 @@ export function Details({
   const active = current === owner && owner.valid;
   const cell = current?.lookup(row, column);
   const canReopen = cell?.address === address && cell.matchCount > 0;
+  const close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    recoverFocus(close.current);
+  }, [active, canReopen]);
   return (
     <Modal name={active ? name : m.details} dismiss={dismiss}>
       <div className="pt-pivot-line">
         <h3>{active ? title : m.details}</h3>
-        <button type="button" aria-label={m.close} onClick={dismiss}>
+        <button
+          ref={close}
+          type="button"
+          aria-label={m.close}
+          onClick={dismiss}
+        >
           ×
         </button>
       </div>
@@ -83,6 +105,8 @@ export function Details({
           </p>
           <Records
             inspection={inspection}
+            close={close}
+            formatNumber={formatNumber}
             fields={fields}
             numeric={numeric}
             label={label}
@@ -104,114 +128,150 @@ export function Details({
   );
 }
 
+type RecordFields = Pick<DetailsProps, "fields" | "numeric" | "label" | "m">;
+
 function Records({
   inspection,
-  fields,
-  numeric,
-  label,
-  m,
-}: Pick<DetailsProps, "inspection" | "fields" | "numeric" | "label" | "m">) {
-  const [result, setResult] = useState<PretablePivotDetailResult>();
-  const pending = useRef<
-    PretablePivotRequest<PretablePivotDetailResult> | undefined
+  close,
+  formatNumber,
+  ...fields
+}: RecordFields &
+  Pick<DetailsProps, "inspection" | "formatNumber"> & {
+    close: RefObject<HTMLButtonElement | null>;
+  }) {
+  const { m } = fields;
+  const pager = useRef<HTMLDivElement>(null);
+  // Keep only the direction while paging. The old page has been retired,
+  // but the initiating button must remain focusable until its replacement arrives.
+  const [result, setResult] = useState<
+    PretablePivotDetailResult | "previous" | "next"
+  >();
+  const owned = useRef<
+    | PretablePivotRequest<PretablePivotDetailResult>
+    | PretablePivotDetailPage
+    | undefined
   >(undefined);
   function load(request: PretablePivotRequest<PretablePivotDetailResult>) {
-    pending.current = request;
+    owned.current = request;
     void request.finished.then((page) => {
-      if (pending.current === request) setResult(page);
-      else if (page.status === "ready") page.close();
+      if (owned.current !== request) {
+        if (page.status === "ready") page.close();
+        return;
+      }
+      // Escape can unmount Records before React commits this update.
+      owned.current = page.status === "ready" ? page : undefined;
+      setResult(page);
     });
   }
   useLayoutEffect(() => {
     const { owner, row, column } = inspection;
     load(owner.details(row, column));
     return () => {
-      pending.current?.cancel();
-      pending.current = undefined;
+      const handle = owned.current;
+      owned.current = undefined;
+      if (handle && "cancel" in handle) handle.cancel();
+      else handle?.close();
     };
   }, [inspection]);
-  useLayoutEffect(
-    () => () => {
-      if (result?.status === "ready" && result.valid) result.close();
-    },
-    [result],
-  );
+  const settled = typeof result === "object" ? result : undefined;
+  const page = settled?.status === "ready" ? settled : undefined;
+  useLayoutEffect(() => {
+    if (result)
+      recoverFocus(
+        pager.current?.querySelector("button:enabled") ?? close.current,
+      );
+  }, [result, close]);
+
   if (!result) return <p role="status">{m.preparing}</p>;
-  if (result.status !== "ready")
-    return <p role="alert">{m.failure(result.reason)}</p>;
-  const { records, previous, next, start } = result;
+  if (settled && settled.status !== "ready")
+    return <p role="alert">{m.failure(settled.reason)}</p>;
+
+  function move(direction: "previous" | "next") {
+    const request = page?.[direction]?.();
+    if (!request) return;
+    setResult(direction);
+    load(request);
+  }
   return (
     <>
-      <div
-        className="pt-pivot-records"
-        role="region"
-        aria-label={m.details}
-        tabIndex={0}
-      >
-        <table aria-label={m.details}>
-          <thead>
-            <tr>
-              {fields.map((id) => (
-                <th data-number={numeric.has(id) ? "" : undefined} key={id}>
-                  {label(id)}
-                </th>
-              ))}
-              <th>{m.contribution}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map((record, index) => (
-              <tr key={start + index}>
-                {fields.map((id) => (
-                  <td data-number={numeric.has(id) ? "" : undefined} key={id}>
-                    {String(record.values[id] ?? m.blank)}
-                  </td>
-                ))}
-                <td>
-                  {record.contributes
-                    ? m.included
-                    : record.reason === "nan"
-                      ? m.nan
-                      : record.reason === "non-numeric"
-                        ? m.nonNumeric
-                        : m.missing}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {(previous || next) && (
-        <div className="pt-pivot-line">
+      {page && <RecordTable key={page.start} page={page} {...fields} />}
+      {(!page || page.previous || page.next) && (
+        <div className="pt-pivot-line" ref={pager}>
           <button
             type="button"
-            disabled={!previous}
-            onClick={() => {
-              if (previous) {
-                setResult(undefined);
-                load(previous());
-              }
-            }}
+            disabled={!page?.previous && result !== "previous"}
+            aria-disabled={result === "previous" || undefined}
+            onClick={() => move("previous")}
           >
             {m.previous}
           </button>
-          <span role="status">
-            {start + 1}–{start + records.length}
+          <span role="status" aria-atomic="true" aria-label={m.details}>
+            {page
+              ? formatNumber(page.start + 1) +
+                "–" +
+                formatNumber(page.start + page.records.length)
+              : m.preparing}
           </span>
           <button
             type="button"
-            disabled={!next}
-            onClick={() => {
-              if (next) {
-                setResult(undefined);
-                load(next());
-              }
-            }}
+            disabled={!page?.next && result !== "next"}
+            aria-disabled={result === "next" || undefined}
+            onClick={() => move("next")}
           >
             {m.next}
           </button>
         </div>
       )}
     </>
+  );
+}
+
+function RecordTable({
+  page: { records, start },
+  fields,
+  numeric,
+  label,
+  m,
+}: RecordFields & { page: PretablePivotDetailPage }) {
+  return (
+    <div
+      className="pt-pivot-records"
+      role="region"
+      aria-label={m.details}
+      tabIndex={0}
+    >
+      <table aria-label={m.details}>
+        <thead>
+          <tr>
+            {fields.map((id) => (
+              <th data-number={numeric.has(id) ? "" : undefined} key={id}>
+                {label(id)}
+              </th>
+            ))}
+            <th>{m.contribution}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {records.map((record, index) => (
+            <tr key={start + index}>
+              {fields.map((id) => (
+                <td data-number={numeric.has(id) ? "" : undefined} key={id}>
+                  {String(record.values[id] ?? m.blank)}
+                </td>
+              ))}
+              <td>
+                {record.contributes
+                  ? m.included
+                  : record.reason === "nan"
+                    ? m.nan
+                    : record.reason === "non-numeric"
+                      ? m.nonNumeric
+                      : m.missing}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

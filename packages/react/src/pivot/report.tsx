@@ -403,6 +403,7 @@ export function Report({
           }
           measure={measure}
           value={(cell) => display(cell, m, format)}
+          formatNumber={format.format}
           filter={filter}
           m={m}
           dismiss={() => {

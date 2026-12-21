@@ -17,6 +17,8 @@ import {
 } from "@pretable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { Pretable, PretableSurface } from "../public_api";
+import { Details } from "../pivot/details";
+import { defaults } from "../pivot/messages";
 
 afterEach(() => {
   cleanup();
@@ -156,13 +158,21 @@ test("includes collapsed groups, stale details reopen only while populated and f
   expect(grand).toHaveFocus();
   expect(grand).toHaveTextContent("6");
   fireEvent.click(await cell(/West.*Q2/));
+  const dialog = within(screen.getByRole("dialog"));
+  const close = dialog.getByRole("button", { name: "Close" });
   expect(screen.getByRole("dialog")).toHaveTextContent("Sent");
+  (await dialog.findByRole("region")).focus();
   act(() => {
     model.setRows([...rows].reverse());
   });
   expect(screen.getByRole("dialog")).toHaveTextContent(/changed/i);
-  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  expect(close).toHaveFocus();
+  const reopen = await dialog.findByRole("button", { name: "Reopen" });
+  reopen.focus();
+  fireEvent.click(reopen);
+  expect(close).toHaveFocus();
   await screen.findByText("Missing value");
+  expect(close).toHaveFocus();
   act(() => {
     model.setRows([rows[2]!, rows[0]!]);
   });
@@ -237,17 +247,132 @@ test("only offers Pivot on explicitly authorized complete local sources", () => 
   fireEvent.click(screen.getByRole("tab", { name: "Old" }));
   expect(screen.getByText("Custom")).toBeInTheDocument();
 });
-test("pages through authorized records with external config, disabled rail and localized labels", async () => {
-  const many = Array.from({ length: 101 }, (_, id) => ({
-    ...rows[0]!,
-    id,
-    amount: id,
-  }));
+function orders(length: number) {
+  return Array.from({ length }, (_, id) => ({ ...rows[0]!, id, amount: id }));
+}
+
+test("paging keeps keyboard focus, announces ranges and resets scroll in both directions", async () => {
   render(
     <Pretable
       {...props}
-      rows={many}
+      rows={orders(201)}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  click("Pivot");
+  const source = await cell(/West.*Q1/);
+  fireEvent.keyDown(source, { key: "Enter" });
+  const dialog = within(screen.getByRole("dialog"));
+  const range = await dialog.findByText("1–100");
+  const button = (name: string) => dialog.getByRole("button", { name });
+  button("Next").focus();
+  for (const [direction, page, focus] of [
+    ["Next", "101–200", "Next"],
+    ["Next", "201–201", "Previous"],
+    ["Previous", "101–200", "Previous"],
+    ["Previous", "1–100", "Next"],
+  ] as const) {
+    dialog.getByRole("region").scrollTop = 120;
+    const control = button(direction);
+    fireEvent.click(control);
+    expect(control).toHaveFocus();
+    expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(dialog.queryByRole("table")).toBeNull();
+    fireEvent.click(control); // A repeated activation must not start another page.
+    expect(await dialog.findByText(page)).toBe(range);
+    expect(dialog.getByRole("region").scrollTop).toBe(0);
+    expect(button(focus)).toHaveFocus();
+  }
+  // A pointer click can leave focus in the region that's about to unmount.
+  dialog.getByRole("region").focus();
+  fireEvent.click(button("Next"));
+  expect(button("Next")).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(source).toHaveFocus();
+});
+
+test("Escape releases a resolved page before React commits its records", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  const session = model.createPivot!(store());
+  const report = await session.build(config).finished;
+  if (report.status !== "ready") throw new Error(report.reason);
+  const request = report.details(null, null);
+  const owner = { ...report, details: () => request };
+  const view = render(
+    <Details
+      inspection={{
+        owner,
+        r: 0,
+        c: 0,
+        row: null,
+        column: null,
+        address: report.lookup(null, null)!.address,
+        name: "Total",
+      }}
+      current={owner}
+      liveRegion={null}
+      title="Total"
+      fields={["amount"]}
+      numeric={new Set(["amount"])}
+      label={String}
+      measure="Average"
+      value={(cell) => String(cell.value)}
+      formatNumber={String}
+      filter=""
+      m={defaults}
+      dismiss={() => view.unmount()}
+      reopen={() => {}}
+    />,
+  );
+  await act(async () => {
+    // Records registered its completion callback first. Hold its render until dismissal.
+    const page = await request.finished;
+    if (page.status !== "ready") throw new Error(page.reason);
+    expect(page.valid).toBe(true);
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(page.valid).toBe(false);
+  });
+  session.dispose();
+});
+
+test("a failed page leaves focus on Close and clears the prior records", async () => {
+  const scope = store();
+  scope.publish({ detailFields: ["status"] });
+  const status = {
+    ...columns[3],
+    accessor: (row: Order) => {
+      if (row.id === 100) throw new Error("private");
+      return row.status;
+    },
+  };
+  render(
+    <Pretable
+      {...props}
+      rows={orders(101)}
+      columns={[columns[0], columns[1], columns[2], status]}
+      pivot={{ scope, config, messages: { failure: () => "Page unavailable" } }}
+    />,
+  );
+  click("Pivot");
+  fireEvent.click(await cell(/West.*Q1/));
+  const dialog = within(screen.getByRole("dialog"));
+  const next = await dialog.findByRole("button", { name: "Next" });
+  next.focus();
+  fireEvent.click(next);
+  expect(await dialog.findByRole("alert")).toHaveTextContent(
+    "Page unavailable",
+  );
+  expect(dialog.queryByRole("table")).toBeNull();
+  expect(dialog.getByRole("button", { name: "Close" })).toHaveFocus();
+});
+test("pages through authorized records with external config, disabled rail and localized labels", async () => {
+  render(
+    <Pretable
+      {...props}
+      rows={orders(101)}
       toolPanel={false}
+      locale="ar-EG-u-nu-arab"
       pivot={{ scope: store(), config, messages: { pivot: "Informe" } }}
     />,
   );
@@ -256,8 +381,14 @@ test("pages through authorized records with external config, disabled rail and l
   const dialog = within(screen.getByRole("dialog"));
   await dialog.findByText("99");
   expect(dialog.queryByText("100")).toBeNull();
-  click("Next");
+  const next = dialog.getByRole("button", { name: "Next" });
+  next.focus();
+  fireEvent.click(next);
+  const close = dialog.getByRole("button", { name: "Close" });
+  close.focus();
   await dialog.findByText("100");
+  expect(close).toHaveFocus();
+  expect(dialog.getByText("١٠١–١٠١")).toHaveAttribute("role", "status");
   expect(dialog.queryByText("99")).toBeNull();
   click("Previous");
   await dialog.findByText("99");
