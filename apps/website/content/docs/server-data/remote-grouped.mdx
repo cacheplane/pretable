@@ -30,6 +30,8 @@ The server handles this export without filling the browser cache. The demo keeps
 
 ## How the example works
 
+Follow [Remote datasets](/docs/server-data/remote) to connect your own provider, manage access and configure server exports.
+
 Use [windowing](/docs/server-data/windowing) when your application supplies a slice of a flat list. Here, `PretableSurface` receives a `remoteModel` that asks for ranges **within each group**. The server returns exact child counts and computes both totals against the same version. The grid is read-only.
 
 The [query contract](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/contract.ts) lists the fields, filters and ordering the server accepts. The [request handlers](https://github.com/cacheplane/pretable/blob/main/apps/website/lib/remote-demo/hosted.ts) use a fixed set of synthetic orders. A signed, browser-bound receipt lets any instance reproduce the same CSV when you download it. Browsing sessions last ten minutes, and a new deployment invalidates existing receipts.

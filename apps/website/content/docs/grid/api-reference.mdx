@@ -89,7 +89,7 @@ query, aggregate, precedence, SSR, and migration rules.
 
 Rows with a conventional string or number `id` do not require `getRowId`. Otherwise it is required, and omitting it is a compile error rather than a runtime failure. This is one contract across every entry point that takes rows — `<Pretable>`, `<PretableSurface>`, `usePretable`, `useLocalRowModel`, and `createLocalRowModel` all treat the accessor the same way. Identity survives row-array replacements and is used by selection, focus, editing, expansion, and transactions.
 
-Important shared props include `ariaLabel`, `viewportHeight`, `overscan`, `locale`, `state`, `onSelectionChange`, `onRowSelectionChange`, `onFocusChange`, `onPaste`, `onCopy`, `copyToClipboard`, `csvOptions`, `onExport`, `saveFile`, `groupPanel`, `groupColumn`, `hideGroupedColumns`, `summaries`, and cell/header/row render hooks. Rows mode alone accepts the exact controlled `query`/`onQueryChange` pair, `onRowChange`, `initialExpansion`, and `aggregateFilteredRows`. Explicit-model mode alone accepts `beforeRowChange`.
+The two local modes share props including `ariaLabel`, `viewportHeight`, `overscan`, `locale`, `state`, `onSelectionChange`, `onRowSelectionChange`, `onFocusChange`, `onPaste`, `onCopy`, `copyToClipboard`, `csvOptions`, `onExport`, `saveFile`, `groupPanel`, `groupColumn`, `hideGroupedColumns`, `summaries`, and cell/header/row render hooks. Rows mode alone accepts the exact controlled `query`/`onQueryChange` pair, `onRowChange`, `initialExpansion`, and `aggregateFilteredRows`. Explicit-model mode alone accepts `beforeRowChange`.
 
 Both grids accept [`history`](/docs/grid/undo-redo) for local edits and pastes.
 With application-owned rows it replaces `onRowChange` and `onPaste`.
@@ -97,6 +97,18 @@ With application-owned rows it replaces `onRowChange` and `onPaste`.
 The `processing`, `resultMeta`, `dataState`, and `renderBodyState` props describe external filter/sort authority, total and dataset identity, and consumer-owned loading/error presentation. They do not move row or query ownership into the UI grid: the query is still published, reported, and reflected in the header exactly as before. What `processing.filter: "external"` does change, in rows mode only, is that the engine stops applying `query.filters` to the rows it was handed; `processing.sort` suppresses nothing, and an explicit model decides its own query. See [Server-side data](/docs/server-data) for the complete contract.
 
 See [Row grouping and aggregation](/docs/grid/grouping) for grouping, expansion, aggregate formatting, and group-panel behavior.
+
+## Remote ownership
+
+For read-only server groups, both `<PretableSurface>` and `<Pretable>` accept
+`remoteProvider` with `remoteQuery` and optional `remoteOptions`, or an
+application-owned `remoteModel`. Both components require `columns` and
+`ariaLabel`. Supply `viewportHeight` on `<PretableSurface>`. The `<Pretable>`
+preset sets its own height. These modes have their own props for
+server totals and CSV. Leave out `rows`, `model`, `processing` and
+`resultMeta`. See [Remote datasets](/docs/server-data/remote) for the
+provider contract and [the React controls](/docs/grid/pretable-surface#remote-datasets)
+for display and export options.
 
 ## Explicit row model
 
@@ -139,7 +151,7 @@ interface SerializeRangesArgs<TRow, TRowId, TColumns> {
 
 ## Hooks and components
 
-- `PretableSurface` — full production surface, in rows or explicit-model mode.
+- `PretableSurface` — full surface for rows, an explicit local model or a [remote dataset](/docs/server-data/remote).
 - `Pretable` — concise declarative preset.
 - `usePretable` — surface internals for advanced custom rendering.
 - `PretableBadge`, `PretableDelta`, `PretableEntity`, `PretableStatus` — shared cell presentations.

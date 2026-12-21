@@ -52,6 +52,20 @@ rowModel.applyTransaction({
 });
 ```
 
+## Remote datasets
+
+Use `createRemoteModel(provider, options)` for read-only server groups with
+exact child counts and versioned range access. A headless renderer calls
+`setQuery`, subscribes to changes, and requests visible positions with
+`demandViewport`. Read the current state with `getSnapshot()` and inspect
+individual slots with `getSlot(index)`. Drive `checkExpiry()` even while
+idle, unsubscribe and call `dispose()` when finished.
+
+The [provider guide](https://pretable.ai/docs/server-data/remote) covers
+version consistency, cache limits and authorization. The
+[hosted orders grid](https://pretable.ai/docs/server-data/remote-grouped)
+shows the React surface using an application-owned model.
+
 ## Local undo and redo
 
 Bind one controller to one local dataset. Give every surface for that dataset

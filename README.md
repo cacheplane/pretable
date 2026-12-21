@@ -202,6 +202,7 @@ shared packages and can contend with each other when launched in parallel.
 - Grid API reference: [pretable.ai/docs/grid/api-reference](https://pretable.ai/docs/grid/api-reference)
 - Number formatting: [locale-aware decimal, money, and accounting](https://pretable.ai/docs/grid/number-formatting) across cells, aggregates, and clipboard.
 - Date formatting: [strict calendar dates with locale-aware display](https://pretable.ai/docs/grid/date-formatting) across cells, aggregates, copy, and CSV.
+- [Remote datasets](https://pretable.ai/docs/server-data/remote) and [interactive grouped orders](https://pretable.ai/docs/server-data/remote-grouped) cover read-only browsing and full-result CSV export.
 - Streaming docs: [pretable.ai/docs/streaming](https://pretable.ai/docs/streaming)
 
 ## Contributing

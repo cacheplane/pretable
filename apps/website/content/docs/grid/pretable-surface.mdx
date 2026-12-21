@@ -1,6 +1,6 @@
 ---
 title: The PretableSurface component
-description: "The full React grid surface with declarative and explicit row-model ownership."
+description: "Render local rows, supply a row model or browse a read-only remote dataset with the React grid."
 nav: Grid
 ---
 
@@ -65,7 +65,27 @@ const connection = connectElementStream(rowModel, stream);
 
 The modes are mutually exclusive: do not pass `rows` or `getRowId` with `model`. Optional columns in model mode may change presentation, not accessors, comparators, filters, aggregates, or IDs.
 
+## Remote datasets
+
+For [read-only remote data](/docs/server-data/remote), pass a stable
+`remoteProvider` and a `remoteQuery`. React creates and disposes the model.
+Configure it with `remoteOptions`. If your application owns the model, pass
+`remoteModel` alone in place of those three props. Both paths require
+`columns`, `ariaLabel` and `viewportHeight`.
+
+| Goal                             | Remote props                                                                                                                                   |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Show group aggregates and totals | Map display column IDs to server aggregate IDs with `remoteAggregateIds`. Choose `"filtered"`, `"all"` or both in the `remoteSummaries` array. |
+| Export loaded records            | Enable `remoteLoadedCsv` for loaded and loaded-selected actions. Supply `saveFile` to customize delivery.                                      |
+| Export the complete result       | Set `remoteExport` with a registry version and ordered column IDs. Supply an `exportAdapter` when creating the model.                          |
+
+Try the [grouped orders example](/docs/server-data/remote-grouped). The grid
+manages focus, selection and expansion in this mode. Changes to ordering or
+filters go through the remote query.
+
 ## Configuration
+
+The table below applies to the local rows and explicit local model modes.
 
 | Area               | Props                                                                                      |
 | ------------------ | ------------------------------------------------------------------------------------------ |

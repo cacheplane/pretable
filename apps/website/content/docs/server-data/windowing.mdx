@@ -8,7 +8,7 @@ The [overview](/docs/server-data) grid holds the whole answer — 480 records co
 
 `resultMeta.window` is where you say so. It is two numbers you already have — where you asked from, and whether the response left anything behind — and handing them over is what lets the grid describe the population rather than its own memory: a scrollbar the size of the result, and a position on every row that means what a person would think it means.
 
-For a hierarchy with a separate range inside each group, use [grouped remote data](/docs/server-data/remote-grouped). Windowing places one flat block at a time.
+For a hierarchy with a separate range inside each group, see [Remote datasets](/docs/server-data/remote) and the [grouped orders example](/docs/server-data/remote-grouped). Windowing places one flat block at a time.
 
 The grid below loads one block of a hundred orders at a time and scrolls over all 480. Scroll to the bottom of the loaded block and keep going: the grid reports the gap, the next block is fetched with the endpoint's usual 500&nbsp;ms pause, and the block it replaces is dropped. Watch the readout while you do it — the dataset position climbs, the number of rows fetched climbs, and the number of rows in memory does not.
 

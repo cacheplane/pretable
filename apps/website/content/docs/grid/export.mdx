@@ -91,21 +91,15 @@ export function ProductGrid({ products }: { products: Product[] }) {
 }
 ```
 
-Two things there are load-bearing. `<PretableSurface<Product>` needs its type
-argument written out — inference from `rows` alone widens the row to `object`
-and the column types stop lining up. And `exportCsv` lives on the handle
-`onGridReady` gives you rather than on a ref to the component, because the
-surface ships no toolbar: the button is yours, so the trigger has to be too.
+In this local grid, write the row type explicitly on `<PretableSurface<Product>`
+so the column types match. Supply your own export button and call `exportCsv`
+on the handle from `onGridReady`.
 
-`onlySelected` restricts the file to the checked rows, as in the example
-above. **An empty selection exports everything**, deliberately — a button
-that silently downloads a zero-row file is indistinguishable from one that is
-broken. Pass `rowIds` instead to name the rows yourself; passing both throws,
-because they are two ways to say the same thing and quietly preferring one
-would drop rows you asked for.
+With `onlySelected`, the local exporter uses the checked rows. **An empty
+selection exports everything** in this mode. To name the exact rows, pass
+`rowIds`. Passing both options throws.
 
-Three props on the surface shape every export from it, mirroring `onCopy` and
-`copyToClipboard` on the clipboard side: `csvOptions` sets defaults that a
+Three props configure local exports. `csvOptions` sets defaults that a
 per-call option overrides, `onExport` replaces the serialization step and can
 return `null` to cancel, and `saveFile` replaces delivery — upload it, hand it
 to a worker, or call `defaultSaveFile(file, { name })` to keep the download and
@@ -114,6 +108,17 @@ choose the name.
 A failed save is not thrown. It is warned and announced, because by then the
 user has already pressed the button and needs to be told rather than to have an
 exception raised behind them.
+
+## Export a remote dataset
+
+For [remote datasets](/docs/server-data/remote), choose the scope explicitly.
+Enable `remoteLoadedCsv` for the built-in buttons to export loaded rows or loaded selected rows. With no loaded selected rows, the selection button produces no file.
+These actions use the browser cache and request no additional ranges.
+
+To include every matching leaf, supply `remoteExport` and a server export
+adapter. The server uses the version captured when the job started, including
+orders in collapsed groups. Try [downloading the original result after changing
+the filter](/docs/server-data/remote-grouped#download-orders-you-havent-opened).
 
 ## The file tells you what it could not contain
 
