@@ -50,6 +50,11 @@ function App() {
 
 ## Grouped remote data
 
+Try the [hosted orders grid](https://pretable.ai/docs/server-data/remote-grouped)
+to inspect the cache, retry a failed request or download a filtered CSV. The
+[remote datasets guide](https://pretable.ai/docs/server-data/remote) explains
+how to connect your own provider and handle access changes.
+
 Run `pnpm --filter @pretable/app-bench dev` and open `/?remote=1` for a
 [working range provider](../../apps/bench/src/remote-harness.tsx) with a million
 groups. Expand a store, select an order and export the selected rows. Use
@@ -101,9 +106,11 @@ function Orders(props: {
 
 The query defines grouping, sorting, filters, projection and aggregate IDs.
 The provider must support exact sibling counts, ordinal ranges and a stable
-result version. Refresh opens a new version. For application-owned state,
+result version. Refresh opens a new session, which can return the same version.
+For application-owned state,
 pass `remoteModel={model}` instead of the three provider inputs. The application
-calls `model.setQuery(query)` and disposes the model when finished. Both
+calls `model.setQuery(query)`, schedules `model.checkExpiry()` when a session
+supplies `expiresAt`, and disposes the model when finished. Both
 `PretableSurface` and `Pretable` accept either mode. Continue using the existing
 manual window API for application-supplied pages. Remote grids reject local
 rows, manual windows, history and edit callbacks.

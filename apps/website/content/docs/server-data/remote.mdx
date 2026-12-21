@@ -1,0 +1,199 @@
+---
+title: Remote datasets
+description: "Connect a React grid to a versioned server result. Load groups on demand, show server totals, recover from expiry and export matching records."
+nav: Server-side data
+---
+
+Use a remote dataset when your server can count the children of each group exactly and return any range of those children in a stable order. Pretable requests the ranges needed for the viewport as the reader scrolls or expands groups. Your server applies the query and keeps rows, counts and totals on one version.
+
+Try the [grouped orders example](/docs/server-data/remote-grouped). Filter to **East**, expand the region, then open **Alder Studio**. You can inspect ten orders and export all 60 matching orders without opening another customer.
+
+## Choose how to load data
+
+- Keep [manual windowing](/docs/server-data/windowing) if your application supplies a flat block of `rows` and owns paging. For a cursor-only service or an unknown count, keep the [application-managed path](/docs/server-data) until the server can serve arbitrary ranges and exact counts.
+- To move a grid to a remote provider, remove `rows`, `getRowId`, `resultMeta` (including `window`), `processing`, `dataState`, `query`, `onQueryChange`, `onTelemetryChange` and `state`. Pass filters and ordering in `remoteQuery`. Remote grids are read-only and exclude local models, editing, paste, history and pivot props.
+
+## Connect the React grid
+
+Install matching versions of `@pretable/react`, `@pretable/core` and `@pretable/ui`. Import `@pretable/ui/themes/pretable.css` and `@pretable/ui/grid.css` once at your application entry point.
+
+This component runs alongside the example's [contract](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/contract.ts), [columns](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/columns.ts) and [fetch provider](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/provider.ts). The provider calls the website's same-origin `/api/docs/remote` and `/api/docs/remote-export` routes. The iframe gives the browser a target for the download.
+
+```tsx
+"use client";
+
+import { PretableSurface } from "@pretable/react";
+import { useId, useMemo, useState } from "react";
+import { columns } from "./columns";
+import { hostedExport, hostedQuery, type OrderRow } from "./contract";
+import { createExportAdapter, createProvider } from "./provider";
+
+export function Orders({ region = "" }: { region?: string }) {
+  const target = "orders-" + useId();
+  const [provider] = useState(() => createProvider(() => undefined));
+  const [exportAdapter] = useState(() => createExportAdapter(target));
+  const query = useMemo(() => hostedQuery(region), [region]);
+
+  return (
+    <>
+      <iframe hidden name={target} title="Order downloads" />
+      <PretableSurface<OrderRow, typeof columns>
+        ariaLabel="Orders by region and customer"
+        columns={columns}
+        viewportHeight={320}
+        remoteProvider={provider}
+        remoteQuery={query}
+        remoteOptions={{ exportAdapter, limits: { payloadEntries: 80 } }}
+        remoteAggregateIds={{ amount: "amount.sum@1" }}
+        remoteSummaries={["filtered", "all"]}
+        remoteLoadedCsv
+        remoteExport={hostedExport}
+      />
+    </>
+  );
+}
+```
+
+Render `<Orders region="East" />` and change the prop to update the filter. `PretableSurface` manages the model, submits `remoteQuery` after commit, schedules expiry checks and disposes the model on unmount. Keep the provider, adapter and callbacks stable. Changing their identities, model settings, `source` or `authScope` creates a fresh model. For preset viewport dimensions, use `Pretable` and omit `viewportHeight`.
+
+### When your application owns the model
+
+Use `createRemoteModel(provider, options)` from `@pretable/core` when other controls need the same snapshot or diagnostics. Pass only `remoteModel={model}` in place of `remoteProvider`, `remoteQuery` and `remoteOptions`. The surface drives viewport demand.
+
+1. Create one model per grid. Call `model.setQuery(query)` outside render on mount and when the query changes. Reading a snapshot never starts a request.
+2. Use `useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot)` for custom UI. If the ready session supplies `expiresAt` in epoch milliseconds, schedule `model.checkExpiry()` for that deadline even while idle. Replace the timer when the session changes.
+3. Clear timers and subscriptions on teardown. Use `useDisposeOnUnmount(model)` from `@pretable/react` in the owning component or call `model.dispose()` when the owner finishes.
+
+See [RemoteGroupedGrid.tsx](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/RemoteGroupedGrid.tsx) for the complete timer and subscription.
+For a headless renderer, call `model.demandViewport({ start, end })` with the visible positions in the expanded view, including `start` and excluding `end`. On each change, read `model.getSnapshot()` and inspect `snapshot.readSlot(index)`. For a loaded group, call `model.setExpanded(slot.node.id, true)` and request the visible range again. Use `model.requestSummary("filtered")` to request a total and read `snapshot.getSummary("filtered")` from the latest snapshot.
+
+## Implement the provider
+
+Before connecting a private dataset, remove the demo’s `remoteExport` prop, `exportAdapter` option, adapter initialization and download iframe. This keeps session details and filters away from the example routes. Restore [full-result export](#run-a-full-result-csv-job) with an adapter bound to your own service.
+
+Replace `createProvider(() => undefined)` with `ordersProvider(post, release)`. Bind `post` to your browse endpoint and use `release` to free session resources. This separate module reuses the orders contract. Update `hostedCapabilities` to match your server.
+
+```ts
+import type {
+  PretableRemoteProvider,
+  PretableRemoteResult,
+  PretableRemoteSignal,
+} from "@pretable/core";
+import {
+  hostedCapabilities,
+  type OrderRow,
+  type OrdersColumns,
+} from "./contract";
+
+type Provider = PretableRemoteProvider<OrderRow, OrdersColumns>;
+type Post = <T>(
+  body: object,
+  signal: PretableRemoteSignal,
+) => Promise<PretableRemoteResult<T>>;
+
+export function ordersProvider(
+  post: Post,
+  release: Provider["release"],
+): Provider {
+  return {
+    capabilities: hostedCapabilities,
+    open: (query, queryKey, signal) =>
+      post({ action: "open", query, queryKey }, signal),
+    read: (request, signal) => post({ action: "read", request }, signal),
+    summary: (session, scope, signal) =>
+      post({ action: "summary", session, scope }, signal),
+    release,
+  };
+}
+```
+
+Return `{ ok: true, value }` or `{ ok: false, error }`. Validate decoded data, including your row schema. Return plain data and leave it unchanged after delivery. Preserve typed failures on non-success HTTP responses. Bridge `signal` to an `AbortController` for fetch, handle an already aborted signal, remove listeners in cleanup and settle cancelled operations promptly. Outstanding requests keep their resources until they settle.
+
+### Validate the query and open a session
+
+Declare `rangeAccess: "ordinal"`, `exactCounts: true`, the consistency strategy, supported fields and operators, comparisons, aggregates, search, summary scopes, maximum group depth and range size. The model calls `prepareRemoteQuery(query, capabilities)` before opening. The [orders handlers](https://github.com/cacheplane/pretable/blob/main/apps/website/lib/remote-demo/hosted.ts) repeat that check on the server, compare the canonical `queryKey` and allow only supported combinations. Reject invalid or unsupported requests with `invalid-query` or `unsupported-query`.
+
+Use plain data and version the schema and registry. Put sibling ordering for every grouping level in `groupSort` and leaf ordering in `sort`. Specify comparison and null placement, then break ties by stable ID on the server. In the demo, sorting by amount changes the order of records within each customer. Regions stay ranked by total.
+
+Authenticate every operation. Derive access from server-side permissions and bind sessions to the user and tenant. Give `authScope` a new opaque, credential-free identity when access changes. On logout, dispose of the model and clear application-held snapshots and download controls. Keep session IDs, tokens and query keys out of logs and URLs. The key can contain filter values.
+
+Return a unique `sessionId`, the verified `queryKey`, a `resultToken` identifying the version, the exact `rootCount` and optionally `expiresAt`. Choose the consistency guarantee your backend can enforce.
+
+| Strategy         | Server responsibility                                                              |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `immutable`      | Serve fixed data for the lifetime of the result.                                   |
+| `versioned`      | Retain a snapshot or materialized result for subsequent reads.                     |
+| `revision-fence` | Check the revision atomically with each read and reject reads that cross a change. |
+
+Return `expired` when the version is no longer available and `consistency` for contradictory data. Keep reads repeatable even after the browser evicts a range. Make `release(session)` safe to repeat and expire abandoned sessions on the server.
+
+## Return a range inside a group
+
+The root route is `[]`. With **East** selected, `rootCount` is 1. The East group has `childCount: 6` customers and an optional `leafCount: 60` orders. Alder Studio has `childCount: 10`. Counts are nonnegative safe integers.
+
+For Alder Studio's first block, `PretableRemoteRangeRequest` extends the session with this route and range.
+
+```json
+{
+  "route": [
+    { "columnId": "region", "key": "East" },
+    { "columnId": "customer", "key": "Alder Studio" }
+  ],
+  "start": 0,
+  "end": 20
+}
+```
+
+`[start, end)` counts immediate siblings under this route. Validate the route and bounds against the session and `maxRangeSize`. Echo the session, route and requested bounds, including `end: 20`. Return `siblingCount: 10` and ten ordered leaf entries. Only the exact end of the sibling list permits a short response.
+
+Return groups until the last grouping level, then leaves with a stable unique ID and projected `row`. Extend the parent route by one typed key for each group. The number `7` and string `"7"` identify different groups even if both display **7**. Use `canonicalRemoteRoute(route)` for lookups, `remoteGroupId(route)` for group IDs and `remoteLeafId(sourceId)` to encode record IDs. The [orders evaluator](https://github.com/cacheplane/pretable/blob/main/apps/website/lib/remote-demo/evaluate.ts) shows how to construct both entry kinds.
+
+## Show totals for the right population
+
+Map display columns to aggregate IDs with `remoteAggregateIds`. Compute group values over matching descendant leaves. Return exactly one entry per requested aggregate ID in each group’s `aggregates` and each summary’s `values`. Each entry carries `authority: "server"` and an `aggregateDefinitionKey` from `remoteAggregateDefinitionKey(registryVersion, columnId, aggregateId)`.
+
+`remoteSummaries` requests totals in display order. **Filtered** covers matching records. **All** covers the entire authorized base dataset at the same version, including records excluded by filters. Advertise each scope as `"same-version"` or `"unavailable"`. An unavailable scope skips the request. Never substitute a total from cached rows or a newer version.
+
+Echo the session identity, scope, registry version and aggregate IDs. Set `authority: "server"` and `completeness` (`"complete"` or `"partial"`) on the summary itself. Each `ready` entry needs its own `completeness` and `value`. Use `unavailable` or `error` for missing answers so a real zero stays distinguishable. The surface labels partial and stale totals.
+
+## Handle loading, failure and expiry
+
+- **Loading** reserves positions for missing rows. A ready result with zero rows displays **No matching rows**.
+- **Retry** requests failed work again. A failed child range can coexist with a ready session. Use `model.retry()` for custom controls.
+- **Refresh** opens a new session. After expiry the last accepted view can stay visible as stale. Call `model.refresh()` to replace it. Resubmitting the same query can reuse the current session.
+- **Access denied** requires an authorization decision. Return `unauthorized` with `scope: "session"` for lost access to the result. Use `scope: "range"` only for a denial confined to one range. The model removes protected data.
+
+### Bound the cache
+
+`blockSize` defaults to the smaller of 100 and `maxRangeSize`. Choose a positive integer no greater than 1,000 or the provider limit, whichever is smaller. The example loads up to 20 siblings at a time and budgets 80 resident entries, including groups. Collapsed branches can still occupy cache space. Size `limits.payloadEntries` and `payloadBytes` for the visible blocks and overscan. Budget metadata, expansions, selected IDs and incoming responses separately.
+
+Reserve at least twice `responseBytes` in `ingressBytes`, plus 1 KiB if you enable notifications. Enforce a separate decoded byte limit in the transport before parsing. These limits account for model work and exclude application-held snapshots.
+
+If **View limit reached** appears, inspect `model.getDiagnostics().capacity`. When the viewport needs more than 64 blocks, reduce overscan or viewport height. Larger blocks can help when adjacent rows share a route. For a payload or metadata limit, size the corresponding budget for the visible working set.
+
+### Optional change notifications
+
+Enable `notifications: true` only when the provider implements `notifications.open` and `notifications.watch`.
+
+1. Open the session and capture its stream position at the same revision.
+2. Resume strictly after the requested cursor. Link each `changed` notice to its predecessor. Report a `gap` if replay is impossible.
+3. Send the first `caught-up` checkpoint at the current cursor within 45 seconds of starting each watch, even during continuous changes. Repeat every 15 seconds while idle to avoid reconnects. Stop on abort.
+
+The built-in `PretableRemoteUpdates` toolbar control announces **Updates available** or **Refresh required**. A notice leaves rows, selection, totals and exports untouched. The reader chooses when to refresh. For custom controls, subscribe to `model.getNotificationStatus()` via `model.subscribe`. The data snapshot can stay unchanged during a notice.
+
+## Select, copy and export
+
+The header checkbox selects loaded leaves in the expanded view. Selected IDs can outlive a cached row, so the selected and loaded counts can differ. A new query or Refresh clears selection. Copy uses the focused cell or a fully loaded rectangle. If a cell is missing, the grid copies nothing.
+
+| Action                              | What the reader receives                                                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `remoteLoadedCsv`                   | Loaded entries in the expanded view, including group rows, or only loaded selected leaves. The grid reports omitted rows and collapsed branches. Use `saveFile` for custom delivery. |
+| `remoteExport` with `exportAdapter` | All matching leaves in server order, including unopened branches, without fetching them into the grid. Group headers and summary rows stay out of the file.                          |
+
+### Run a full-result CSV job
+
+Pass the server registry version and ordered column IDs in `remoteExport`. The grid supplies a fresh idempotency key. Implement `PretableRemoteExportAdapter` with `create`, `status`, `cancel` and `download`. At creation, bind the key to the authorized request and pin the original version independently of the browsing session. If you cannot retain it, return `expired` and require Refresh.
+
+The controller tracks one job, polls status and offers cancellation, retry and download when applicable. A same-scope query change can leave a **Previous view** export available. Disposing the model stops local tracking. To cancel server work explicitly, call `model.exportJob?.cancel()`.
+
+The hosted demo regenerates a small synthetic CSV from a signed browser receipt. For production, persist jobs and files in durable tenant-scoped storage. Validate permitted columns, stream records through a bounded worker, publish only complete files and recheck permissions on every operation including download. Quote fields for the chosen delimiter, protect text from spreadsheet formula execution and keep the header for an empty result. Expire jobs and clean up retained versions, temporary files and artifacts even after a restart.

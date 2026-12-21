@@ -74,6 +74,7 @@ export const docsNav: DocsNavSection[] = [
       { title: "Totals and honesty", href: "/docs/server-data/totals" },
       { title: "Windowing", href: "/docs/server-data/windowing" },
       { title: "Eviction", href: "/docs/server-data/eviction" },
+      { title: "Remote datasets", href: "/docs/server-data/remote" },
       {
         title: "Grouped remote data",
         href: "/docs/server-data/remote-grouped",

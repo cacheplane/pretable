@@ -11,17 +11,17 @@ const DOCS_ROOT = path.join(__dirname, "../../../content/docs");
 
 describe("SEO route registry", () => {
   it("contains the canonical route set in navigation order", () => {
-    expect(routes).toHaveLength(53);
-    expect(routes.map((route) => route.path)).toContain(
-      "/docs/server-data/remote-grouped",
-    );
-    expect(routes.map((route) => route.path)).toContain("/docs/grid/undo-redo");
-    expect(routes.map((route) => route.path)).toEqual([
+    const paths = routes.map((route) => route.path);
+    expect(paths).toHaveLength(54);
+    expect(paths).toContain("/docs/server-data/remote");
+    expect(paths).toContain("/docs/server-data/remote-grouped");
+    expect(paths).toContain("/docs/grid/undo-redo");
+    expect(paths).toEqual([
       "/",
       "/bench",
       ...docsNav.flatMap((section) => section.items.map((item) => item.href)),
     ]);
-    expect(new Set(routes.map((route) => route.path)).size).toBe(routes.length);
+    expect(new Set(paths).size).toBe(routes.length);
     expect(routes.some((route) => route.path === "/docs")).toBe(false);
     expect(routes.every((route) => route.sources.length > 0)).toBe(true);
   });
