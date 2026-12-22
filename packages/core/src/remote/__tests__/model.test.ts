@@ -1046,7 +1046,7 @@ it("reserves one owned-copy stage before dispatch so physical responses cannot c
   const f = setup({ limits: { responseBytes: 4096, ingressBytes: 16384 } });
   await f.ready(query, 10);
   const pending = f.model.demandViewport({ start: 0, end: 10 });
-  await tick();
+  await expect.poll(() => f.model.getDiagnostics().active).toBe(3);
   const active = f.model.getDiagnostics().active;
   const ingress = f.model.getDiagnostics().ingressBytes;
   f.model.dispose();
@@ -1351,3 +1351,129 @@ it("puts a newly requested child target ahead of queued sibling reads", async ()
   expect(f.reads.slice(1).map((r) => r.request.start)).toEqual([0, 6, 2, 4]);
   f.model.dispose();
 });
+
+it("bounds viewport setup per turn and shares staged reads across repeated demand", async () => {
+  const f = setup();
+  await f.ready(query, 40);
+  vi.useFakeTimers();
+  try {
+    const viewport = { start: 0, end: 26 };
+    const first = f.model.demandViewport(viewport);
+    let done = false;
+    const same = f.model.demandViewport(viewport).then(() => {
+      done = true;
+    });
+    await tick();
+    expect(done).toBe(false);
+    expect(f.model.readSlot(25)?.kind).toBe("loading");
+    expect(f.reads).toHaveLength(1);
+    const admitted = () => {
+      const { active, queued } = f.model.getDiagnostics();
+      return active + queued;
+    };
+    await vi.advanceTimersToNextTimerAsync();
+    expect(admitted()).toBeGreaterThan(0);
+    expect(admitted()).toBeLessThanOrEqual(4);
+    const nextRead = f.reads.length;
+    const promoted = f.model.demandViewport({ ...viewport, focusIndex: 25 });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(admitted()).toBe(12);
+    vi.useRealTimers();
+    await f.read(1);
+    await expect.poll(() => f.reads[nextRead]?.request.start).toBe(24);
+    for (let i = 2; i <= 12; i++) {
+      await expect.poll(() => f.reads.length).toBeGreaterThan(i);
+      expect(done).toBe(false);
+      await f.read(i);
+    }
+    await Promise.all([first, same, promoted]);
+    expect(f.model.getSnapshot().residentCount).toBe(26);
+    expect(new Set(f.reads.map((r) => r.request.start)).size).toBe(13);
+  } finally {
+    f.model.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it("drops superseded staged reads while retaining overlapping completion", async () => {
+  const f = setup();
+  await f.ready(query, 40);
+  const first = f.model.demandViewport({ start: 2, end: 34 });
+  const next = f.model.demandViewport({ start: 30, end: 32 });
+  let done = false;
+  void first.then(() => {
+    done = true;
+  });
+  await tick();
+  expect(done).toBe(false);
+  expect(f.reads.map((r) => r.request.start)).toEqual([0, 30]);
+  expect(f.model.readSlot(2)?.kind).toBe("unloaded");
+  await f.read(1);
+  await Promise.all([first, next]);
+  expect(f.reads).toHaveLength(2);
+  f.model.dispose();
+});
+
+it("cancels unstarted viewport work on disposal without waiting for a timer", async () => {
+  const f = setup();
+  await f.ready(query, 40);
+  vi.useFakeTimers();
+  try {
+    const first = f.model.demandViewport({ start: 2, end: 34 });
+    f.model.dispose();
+    await first;
+    expect(f.reads).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(f.model.getDiagnostics().metadataBytes).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["collapse", "denial"] as const)(
+  "discards staged descendants on parent %s",
+  async (reason) => {
+    const f = setup({ blockSize: 1, limits: { payloadEntries: 1 } });
+    const route = [{ columnId: "value", key: 1 }];
+    const id = remoteGroupId(route);
+    await f.ready({ ...groupedQuery, aggregates: [] }, 1, [
+      {
+        kind: "group",
+        id,
+        route,
+        label: "one",
+        childCount: 12,
+        aggregates: {},
+      },
+    ]);
+    f.model.setExpanded(id, true);
+    const evict = f.model.demandViewport({ start: 1, end: 2 });
+    await f.read(1, undefined, 12);
+    await evict;
+    vi.useFakeTimers();
+    try {
+      const work = f.model.demandViewport(
+        reason === "denial"
+          ? { start: 0, end: 13, focusIndex: 0 }
+          : { start: 1, end: 13 },
+      );
+      if (reason === "denial") {
+        f.reads[2]!.resolve({
+          ok: false,
+          error: { code: "unauthorized", scope: "range" },
+        });
+        await tick();
+      } else f.model.setExpanded(id, false);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(
+        f.reads.slice(2).filter((r) => r.request.route.length),
+      ).toHaveLength(0);
+      await work;
+      expect(f.model.getSnapshot().displayCount).toBe(1);
+    } finally {
+      f.model.dispose();
+      vi.useRealTimers();
+    }
+  },
+);
