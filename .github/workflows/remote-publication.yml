@@ -50,6 +50,7 @@ jobs:
               admissionCommit, commitTurn, expansionNearCapacity, toggle,
               runs: [.runs[] | {
                 recordedAt, loadBefore, loadavg, fillMs, scheduledPreparationTurnMs,
+                demandCommandMs, demandModelProcessingMs,
                 initialEntries: .initial.payloadEntries, finalEntries: .final.payloadEntries,
                 overruns: [.measurementSamples.preparationMs[] | select(. > 8)],
                 longestTurns
@@ -57,6 +58,18 @@ jobs:
             }' measurements/series.json
           fi
           exit "$status"
+      - name: Trace initial viewport requests separately from the measured series
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [[ ! -s measurements/series.json ]]; then exit 0; fi
+          for attempt in 1 2 3; do
+            for size in 1000 200 100; do
+              name="measurements/demand-$size-$attempt"
+              REMOTE_BLOCK_SIZE="$size" node --import tsx scripts/trace-remote-demand.mjs "$name-trace.json" > "$name-probe.json"
+              jq -s '.[0] + (.[1] | {demandCommandMs, demandModelProcessingMs})' "$name-trace.json" "$name-probe.json"
+            done
+          done
       - name: Preserve timing and host evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
