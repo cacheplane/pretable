@@ -1,3 +1,4 @@
+import { createViewportReads } from "./viewport-reads";
 import { createNotificationWatch } from "./notification-watch";
 import { wireBytesSteps } from "./wire-cost";
 import {
@@ -64,7 +65,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
   const listeners = new Set<() => void>();
   const listenerKeys = new Map<() => void, string>();
   let listenerSequence = 0;
-  const pending = new Map<string, Promise<void>>();
+  const reads = createViewportReads((key) => {
+    const block = wanted.get(key)!;
+    return sessionController.read(block.route, block.start, block.end);
+  }, publish);
+  const { pending } = reads;
   const summaryPending = new Map<string, Promise<void>>();
   const refusedSummaries = new Set<"filtered" | "all">();
   const requests = new Map<string, { physical: number; callerDone: boolean }>();
@@ -87,8 +92,13 @@ export function createRemoteModel<TRow extends object, TColumns>(
     scheduledViewport = undefined;
     retention.dropGlobal("viewport-intent");
   }
-  type ViewportBlock = ModelBlock & { readonly focused?: true };
-  let wanted = new Map<string, ViewportBlock>();
+  let focusedKey: string | undefined;
+  let wanted = new Map<string, ModelBlock>();
+  function clearViewportReads() {
+    reads.retain();
+    wanted.clear();
+    focusedKey = undefined;
+  }
   const requestKey = (op: RemoteInvocation) =>
     JSON.stringify(["request", op.generation, op.kind, op.key, op.ownership]);
   function finishRequest(key: string) {
@@ -187,13 +197,20 @@ export function createRemoteModel<TRow extends object, TColumns>(
             group.ordinal >= range.start &&
             group.ordinal < range.end,
         );
-        const affected = [...retention.groups.values()].filter((group) =>
+        // The session cancels issued reads. Retire unstarted descendants too.
+        const deniedBranch = (route: ModelBlock["route"]) =>
           denied.some(
             (parent) =>
-              canonicalRemoteRoute(
-                group.route.slice(0, parent.route.length),
-              ) === canonicalRemoteRoute(parent.route),
-          ),
+              canonicalRemoteRoute(route.slice(0, parent.route.length)) ===
+              canonicalRemoteRoute(parent.route),
+          );
+        for (const [key, block] of wanted) {
+          if (deniedBranch(block.route)) wanted.delete(key);
+        }
+        reads.retain(wanted);
+        if (focusedKey && !wanted.has(focusedKey)) focusedKey = undefined;
+        const affected = [...retention.groups.values()].filter((group) =>
+          deniedBranch(group.route),
         );
         const expanded = new Set(retention.expanded);
         const drops: { scope: number; key: string }[] = [];
@@ -223,10 +240,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
       ) {
         retention.close(event.generation);
         retention.clearIntent();
-        pending.clear();
+        clearViewportReads();
         summaryPending.clear();
         refusedSummaries.clear();
-        wanted.clear();
         // A retiring denial must not discard demand for a newer staged root.
         if (pendingViewport?.generation === event.generation)
           clearPendingViewport();
@@ -455,7 +471,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
           {
             ...operation,
             priority:
-              operation.kind === "read" && wanted.get(operation.key)?.focused
+              operation.kind === "read" && operation.key === focusedKey
                 ? "focused"
                 : undefined,
             scope:
@@ -706,11 +722,10 @@ export function createRemoteModel<TRow extends object, TColumns>(
         retention.dropGlobal("configuration");
         invalidateExport = true;
       }
-      pending.clear();
+      clearViewportReads();
       summaryPending.clear();
       refusedSummaries.clear();
       clearPendingViewport();
-      wanted.clear();
       viewport = undefined;
       refusedViewport = undefined;
       retention.dropGlobal("viewport");
@@ -735,11 +750,10 @@ export function createRemoteModel<TRow extends object, TColumns>(
     retention.dropGlobal("configuration");
     query = next;
     queryKey = prepared.queryKey;
-    pending.clear();
+    clearViewportReads();
     summaryPending.clear();
     refusedSummaries.clear();
     clearPendingViewport();
-    wanted.clear();
     viewport = undefined;
     refusedViewport = undefined;
     retention.capacity = undefined;
@@ -824,7 +838,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     const index = snapshot.displayCount
       ? retention.index(snapshot.rootCount)
       : undefined;
-    const demands = new Map<string, ViewportBlock>();
+    const demands = new Map<string, ModelBlock>();
     function blockAt(rank: number) {
       const address = index!.spanAt(rank)!;
       const route =
@@ -843,6 +857,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         ? blockAt(next.focusIndex)
         : undefined;
     function prioritize() {
+      focusedKey = focus?.key;
       scheduler.replaceDemand(
         "viewport",
         [...wanted.keys()].map((key) => ({
@@ -858,11 +873,12 @@ export function createRemoteModel<TRow extends object, TColumns>(
     if (!changed) {
       viewport = requestedViewport;
       prioritize();
+      reads.dispatch(wanted.size, focusedKey);
       await Promise.all(pending.values());
       return;
     }
     // Scheduling can dispatch synchronously, so insert the target first.
-    if (focus) demands.set(focus.key, { ...focus.block, focused: true });
+    if (focus) demands.set(focus.key, focus.block);
     for (
       let rank = next.start;
       index && rank < Math.min(next.end, index.rowCount);
@@ -899,38 +915,17 @@ export function createRemoteModel<TRow extends object, TColumns>(
     scheduledViewport = undefined;
     if (!replay) refusedViewport = undefined;
     wanted = demands;
+    reads.retain(demands);
     sessionController.cancelReadsExcept(new Set(demands.keys()));
-    if (disposed || expectedCommand !== command) return;
+    if (disposed || wanted !== demands || expectedCommand !== command) return;
     prioritize();
-    for (const key of [...pending.keys()])
-      if (!demands.has(key)) pending.delete(key);
-    const generation = snapshot.generation;
-    for (const [key, block] of demands) {
-      if (pending.has(key) || retention.cache.get(retention.visible, key))
-        continue;
-      const promise = sessionController.read(
-        block.route,
-        block.start,
-        block.end,
-      );
-      if (disposed || expectedCommand !== command) {
-        await promise;
-        return;
-      }
-      pending.set(key, promise);
-      void promise.finally(() => {
-        if (
-          !disposed &&
-          sessionController.getSnapshot().generation === generation &&
-          pending.get(key) === promise
-        ) {
-          pending.delete(key);
-          publish();
-        }
-      });
+    for (const key of demands.keys()) {
+      if (!retention.cache.get(retention.visible, key)) reads.stage(key);
     }
-    publish();
-    await Promise.all(pending.values());
+    const completion = Promise.all(pending.values());
+    reads.dispatch(demands.size, focusedKey);
+    if (!disposed && wanted === demands) publish();
+    await completion;
   }
   function setExpanded(id: string, expanded: boolean) {
     if (disposed || typeof id !== "string" || !id) return false;
@@ -983,8 +978,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     );
     sessionController.cancelReadsExcept(reachable);
     if (disposed || expectedCommand !== command) return true;
-    for (const key of pending.keys())
-      if (!reachable.has(key)) pending.delete(key);
+    reads.retain(reachable);
     viewport = undefined;
     refusedViewport = undefined;
     publish();
@@ -1119,11 +1113,10 @@ export function createRemoteModel<TRow extends object, TColumns>(
       listeners.clear();
       for (const key of listenerKeys.values()) retention.dropGlobal(key);
       listenerKeys.clear();
-      pending.clear();
+      clearViewportReads();
       summaryPending.clear();
       refusedSummaries.clear();
       clearPendingViewport();
-      wanted.clear();
       viewport = undefined;
       refusedViewport = undefined;
       feedStatus = "off";
