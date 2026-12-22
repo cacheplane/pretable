@@ -36,6 +36,13 @@ function store(page: Page, index: number) {
   });
 }
 
+// macOS WebKit skips native buttons on plain Tab by default.
+function tabToButton(browserName: string) {
+  return browserName === "webkit" && process.platform === "darwin"
+    ? "Alt+Tab"
+    : "Tab";
+}
+
 function inspect(page: Page) {
   return page.evaluate(() => window.__pretableRemoteHarness!.inspect());
 }
@@ -80,6 +87,18 @@ test("root failure and Retry keep the body unindexed until the session opens", a
   await expect(store(page, 0)).toBeInViewport();
   await expect(grid(page)).toHaveAttribute("aria-rowcount", "1000001");
   expect((await inspect(page)).opens).toBe(2);
+});
+
+test("keyboard Retry after a failed open returns focus to the grid", async ({
+  page,
+}) => {
+  await page.goto("/?remote=1&hold=root");
+  await complete(page, false);
+  await page.getByRole("button", { name: "Retry" }).press("Enter");
+  await expect(store(page, 0)).toBeInViewport();
+  await expect(viewport(page)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(row(page, 0).getByRole("gridcell").first()).toBeFocused();
 });
 
 test("loading slots keep their ranks and navigation restores the requested column", async ({
@@ -132,6 +151,7 @@ test("loading slots keep their ranks and navigation restores the requested colum
 
 test("one failed child range exposes one keyboard Retry without taking focus", async ({
   page,
+  browserName,
 }) => {
   await enterPendingBranch(page);
   await complete(page, false);
@@ -148,11 +168,12 @@ test("one failed child range exposes one keyboard Retry without taking focus", a
   await expect(row(page, 5)).toContainText("Store 1");
   await expect(viewport(page)).toBeFocused();
   await expect(page.locator('[aria-live="polite"]')).toContainText(/retry/i);
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tabToButton(browserName));
   await expect(retry).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(orderCell(page, 4)).toHaveText("Order 3");
   await expect(retry).toHaveCount(0);
+  await expect(viewport(page)).toBeFocused();
   expect(await inspect(page)).toMatchObject({
     branchReads: 2,
     opens: 1,
@@ -160,12 +181,36 @@ test("one failed child range exposes one keyboard Retry without taking focus", a
   });
 });
 
+test("Retry preserves a scrolled viewport", async ({ page }) => {
+  await page.goto("/?remote=1&hold=branch");
+  await expect(store(page, 0)).toBeInViewport();
+  const body = viewport(page);
+  await body.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect(store(page, 999999)).toBeInViewport();
+  const parent = store(page, 999995);
+  await parent.click();
+  await complete(page, false);
+  const retry = body.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeInViewport();
+  await retry.focus();
+  expect(await body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  const top = () => parent.evaluate((node) => node.getBoundingClientRect().top);
+  const before = await top();
+  await page.keyboard.press("Enter");
+  await expect(orderCell(page, 999996)).toHaveText("Order 3999980");
+  await expect(body).toBeFocused();
+  expect(await top()).toBe(before);
+});
+
 for (const key of ["Escape", "Tab"]) {
   test(`${key} cancels pending navigation before a late completion`, async ({
     page,
+    browserName,
   }) => {
     await enterPendingBranch(page);
-    await page.keyboard.press(key);
+    await page.keyboard.press(key === "Tab" ? tabToButton(browserName) : key);
     const target =
       key === "Tab"
         ? page.getByRole("button", { name: "Detach grid" })

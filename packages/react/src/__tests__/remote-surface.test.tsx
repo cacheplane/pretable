@@ -8,7 +8,7 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
-import { afterEach, it, expect, vi } from "vitest";
+import { afterEach, it, expect, onTestFinished, vi } from "vitest";
 import { createRemoteModel } from "@pretable/core";
 import { PretableSurface, Pretable } from "../public_api";
 import { fixture, remoteColumns } from "./remote-fixture";
@@ -226,6 +226,89 @@ it("deduplicates failed ranges without exposing records, then retries explicitly
   view.unmount();
   model.dispose();
 });
+
+async function failedSurface(scope: "root" | "child") {
+  const { model, provider, query, read } = fixture(true, 1);
+  onTestFinished(() => model.dispose());
+  const failure = { ok: false, error: { code: "timeout" } } as const;
+  if (scope === "root")
+    vi.spyOn(provider, "open").mockResolvedValueOnce(failure);
+  await model.setQuery(query);
+  const view = render(
+    <>
+      <PretableSurface
+        ariaLabel="Teams"
+        remoteModel={model}
+        columns={remoteColumns}
+        viewportHeight={240}
+      />
+      <button>Leave</button>
+    </>,
+  );
+  const viewport = view.container.querySelector<HTMLElement>(
+    "[data-pretable-scroll-viewport]",
+  )!;
+  if (scope === "child") {
+    await screen.findByRole("button", { name: /Team 0/ });
+    read.mockResolvedValueOnce(failure);
+    viewport.focus();
+    fireEvent.keyDown(viewport, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  }
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  if (scope === "child") {
+    expect(viewport).toHaveFocus();
+    fireEvent.keyDown(viewport, { key: "Tab" });
+  }
+  const recovered = () =>
+    scope === "root"
+      ? screen.findByRole("button", { name: /Team 0/ })
+      : screen.findByText("42");
+  return { viewport, retry, leave: screen.getByText("Leave"), recovered };
+}
+
+it.each(["root", "child"] as const)(
+  "moves focus to the viewport before removing the focused %s Retry",
+  async (scope) => {
+    const { viewport, retry, recovered } = await failedSurface(scope);
+    act(() => retry.focus());
+    const onFocus = vi.fn(() => retry.isConnected);
+    viewport.addEventListener("focus", onFocus);
+    fireEvent.click(retry);
+    expect(onFocus).toHaveReturnedWith(true);
+    expect(viewport).toHaveFocus();
+    await recovered();
+    expect(retry).not.toBeInTheDocument();
+    expect(viewport).toHaveFocus();
+  },
+);
+
+it.each(["root", "child"] as const)(
+  "does not reclaim focus after Tab leaves the viewport during %s Retry",
+  async (scope) => {
+    const { viewport, retry, leave, recovered } = await failedSurface(scope);
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    expect(viewport).toHaveFocus();
+    expect(fireEvent.keyDown(viewport, { key: "Tab" })).toBe(true);
+    act(() => leave.focus());
+    await recovered();
+    expect(leave).toHaveFocus();
+  },
+);
+
+it.each(["root", "child"] as const)(
+  "preserves outside focus when a pointer activates an unfocused %s Retry",
+  async (scope) => {
+    const { retry, leave, recovered } = await failedSurface(scope);
+    act(() => leave.focus());
+    fireEvent.click(retry, { detail: 1 });
+    expect(leave).toHaveFocus();
+    await recovered();
+    expect(leave).toHaveFocus();
+  },
+);
 
 it("discards cell coordinates on field replacement while retaining row IDs", async () => {
   const { model, query } = fixture();
