@@ -9,7 +9,10 @@ permissions:
 
 jobs:
   publication:
-    name: Remote publication (8 ms)
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'blove/remote-publication-check'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -17,6 +20,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: 4d6235dcca1d118073a41308de5453179d58f7fb # blove/bounded-viewport
+      - name: Check out the benchmark scripts from the draft
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts
+          path: harness
+      - name: Install only the exit-status wrapper and its tests
+        run: |
+          cp harness/scripts/probe-remote-publication-series.mjs scripts/
+          cp harness/scripts/__tests__/publication-probe-accounting.test.mjs scripts/__tests__/
+          git diff --exit-code -- packages scripts/probe-remote-publication-performance.mjs scripts/publication-probe-accounting.mjs pnpm-lock.yaml
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -29,6 +45,7 @@ jobs:
           mkdir -p measurements
           {
             git rev-parse HEAD
+            git -C harness rev-parse HEAD
             node --version
             pnpm --version
             lscpu
@@ -58,23 +75,11 @@ jobs:
             }' measurements/series.json
           fi
           exit "$status"
-      - name: Trace initial viewport requests separately from the measured series
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          if [[ ! -s measurements/series.json ]]; then exit 0; fi
-          for attempt in 1 2 3; do
-            for size in 1000 200 100; do
-              name="measurements/demand-$size-$attempt"
-              REMOTE_BLOCK_SIZE="$size" node --import tsx scripts/trace-remote-demand.mjs "$name-trace.json" > "$name-probe.json"
-              jq -s '.[0] + (.[1] | {demandCommandMs, demandModelProcessingMs})' "$name-trace.json" "$name-probe.json"
-            done
-          done
       - name: Preserve timing and host evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: remote-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          name: remote-publication-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.replica }}
           path: measurements/
           if-no-files-found: warn
           retention-days: 14
