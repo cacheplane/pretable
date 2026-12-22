@@ -8,6 +8,11 @@ shipped browser tests in each engine. The extended local suite adds
 three timed reader scenarios. The five manual paths below still need
 spoken observations on each platform.
 
+The separate offline kit for 0.24.3 uses the published packages with
+extended fixtures from `f05f9dda`. Build `3a1e1b0e-4051-4dd7-a74f-632ec3a46a23`
+completed the five keyboard paths in Chromium, WebKit and Firefox with
+network access disabled, no external requests and no page errors.
+
 ## December 22 recheck on the 0.24.2 baseline
 
 All 13 [remote scenarios](../../apps/bench/tests/remote-datasets.spec.ts)
