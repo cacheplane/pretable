@@ -1,0 +1,429 @@
+{
+  "dateUTC": "2026-12-22",
+  "revision": "1b74e8256ac9f3d25250c6a6a9b2c344574890e5",
+  "buildId": "5868b60c-7bd1-4368-b308-0f2a19c299a1",
+  "runtime": "Chromium 160.0.8195.19, macOS 26.5, Playwright 1.66.0, one worker",
+  "calibrated": false,
+  "memory": [
+    {
+      "leaves": 1000000,
+      "cycles": 10000,
+      "stores": 1600,
+      "departmentsPerStore": 25,
+      "ordersPerDepartment": 25,
+      "limits": {
+        "payloadEntries": 48,
+        "payloadBytes": 1048576,
+        "metadataBytes": 2097152,
+        "responseBytes": 262144,
+        "ingressBytes": 1048576,
+        "stores": 8,
+        "expansions": 8,
+        "topology": 128
+      },
+      "blockSize": 16,
+      "refetches": 5000,
+      "peak": {
+        "payloadEntries": 48,
+        "payloadBytes": 50496,
+        "metadataBytes": 108584,
+        "ingressBytes": 524288,
+        "stores": 3,
+        "topology": 35,
+        "expansions": 2,
+        "active": 1,
+        "queued": 0,
+        "subscribers": 1,
+        "evidenceNodes": 48
+      },
+      "settled": {
+        "scopes": 1,
+        "payloadEntries": 48,
+        "payloadBytes": 48780,
+        "metadataBytes": 86018,
+        "measurements": 0,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 33,
+        "expansions": 0,
+        "stores": 3,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 48,
+        "listeners": 1,
+        "opens": 1,
+        "reads": 30003,
+        "releases": 0,
+        "residentCount": 48,
+        "residentLeafCount": 16,
+        "residentGroupCount": 32
+      },
+      "amplification": 1,
+      "disposed": {
+        "scopes": 0,
+        "payloadEntries": 0,
+        "payloadBytes": 0,
+        "metadataBytes": 0,
+        "measurements": 0,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 0,
+        "expansions": 0,
+        "stores": 0,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 0,
+        "listeners": 0,
+        "opens": 1,
+        "reads": 30003,
+        "releases": 1,
+        "residentCount": 0,
+        "residentLeafCount": 0,
+        "residentGroupCount": 0
+      },
+      "retained": [],
+      "heapBytes": {
+        "before": 6623228,
+        "after": 7452804,
+        "afterDispose": 7074344
+      }
+    },
+    {
+      "leaves": 100000000,
+      "cycles": 10000,
+      "stores": 160000,
+      "departmentsPerStore": 25,
+      "ordersPerDepartment": 25,
+      "limits": {
+        "payloadEntries": 48,
+        "payloadBytes": 1048576,
+        "metadataBytes": 2097152,
+        "responseBytes": 262144,
+        "ingressBytes": 1048576,
+        "stores": 8,
+        "expansions": 8,
+        "topology": 128
+      },
+      "blockSize": 16,
+      "refetches": 5000,
+      "peak": {
+        "payloadEntries": 48,
+        "payloadBytes": 51584,
+        "metadataBytes": 109860,
+        "ingressBytes": 524288,
+        "stores": 3,
+        "topology": 35,
+        "expansions": 2,
+        "active": 1,
+        "queued": 0,
+        "subscribers": 1,
+        "evidenceNodes": 48
+      },
+      "settled": {
+        "scopes": 1,
+        "payloadEntries": 48,
+        "payloadBytes": 48812,
+        "metadataBytes": 86026,
+        "measurements": 0,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 33,
+        "expansions": 0,
+        "stores": 3,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 48,
+        "listeners": 1,
+        "opens": 1,
+        "reads": 30003,
+        "releases": 0,
+        "residentCount": 48,
+        "residentLeafCount": 16,
+        "residentGroupCount": 32
+      },
+      "amplification": 1,
+      "disposed": {
+        "scopes": 0,
+        "payloadEntries": 0,
+        "payloadBytes": 0,
+        "metadataBytes": 0,
+        "measurements": 0,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 0,
+        "expansions": 0,
+        "stores": 0,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 0,
+        "listeners": 0,
+        "opens": 1,
+        "reads": 30003,
+        "releases": 1,
+        "residentCount": 0,
+        "residentLeafCount": 0,
+        "residentGroupCount": 0
+      },
+      "retained": [],
+      "heapBytes": {
+        "before": 6623252,
+        "after": 7452284,
+        "afterDispose": 7073680
+      }
+    }
+  ],
+  "mountedSmoke": [
+    {
+      "leaves": 1000000,
+      "cycles": 8,
+      "browser": "160.0.8195.19",
+      "stores": 1600,
+      "blockSize": 16,
+      "limits": {
+        "payloadEntries": 48,
+        "payloadBytes": 1048576,
+        "metadataBytes": 2097152,
+        "responseBytes": 262144,
+        "ingressBytes": 1048576,
+        "stores": 8,
+        "expansions": 8,
+        "topology": 128
+      },
+      "peak": {
+        "payloadEntries": 48,
+        "payloadBytes": 57088,
+        "metadataBytes": 181714,
+        "ingressBytes": 524288,
+        "stores": 2,
+        "topology": 49,
+        "expansions": 1
+      },
+      "settled": {
+        "scopes": 1,
+        "payloadEntries": 48,
+        "payloadBytes": 56824,
+        "metadataBytes": 154822,
+        "measurements": 40,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 49,
+        "expansions": 0,
+        "stores": 2,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 48,
+        "listeners": 2,
+        "opens": 1,
+        "reads": 11,
+        "releases": 0
+      },
+      "middleTop": 28824,
+      "frames": {
+        "samples": 32,
+        "p95Ms": 16.7,
+        "maxMs": 16.800000000000182
+      },
+      "visibleFillMs": {
+        "seek": {
+          "samples": 8,
+          "p95Ms": 33.5,
+          "maxMs": 33.5
+        },
+        "expand": {
+          "samples": 8,
+          "p95Ms": 17.3,
+          "maxMs": 17.299999952316284
+        },
+        "collapse": {
+          "samples": 8,
+          "p95Ms": 16.5,
+          "maxMs": 16.5
+        }
+      },
+      "displacementPx": 0,
+      "scrollCorrectionPx": 0,
+      "heapBytes": {
+        "before": 7126800,
+        "after": 8581480
+      }
+    },
+    {
+      "leaves": 100000000,
+      "cycles": 8,
+      "browser": "160.0.8195.19",
+      "stores": 160000,
+      "blockSize": 16,
+      "limits": {
+        "payloadEntries": 48,
+        "payloadBytes": 1048576,
+        "metadataBytes": 2097152,
+        "responseBytes": 262144,
+        "ingressBytes": 1048576,
+        "stores": 8,
+        "expansions": 8,
+        "topology": 128
+      },
+      "peak": {
+        "payloadEntries": 48,
+        "payloadBytes": 57792,
+        "metadataBytes": 183314,
+        "ingressBytes": 524288,
+        "stores": 2,
+        "topology": 49,
+        "expansions": 1
+      },
+      "settled": {
+        "scopes": 1,
+        "payloadEntries": 48,
+        "payloadBytes": 57264,
+        "metadataBytes": 155570,
+        "measurements": 40,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 49,
+        "expansions": 0,
+        "stores": 2,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 48,
+        "listeners": 2,
+        "opens": 1,
+        "reads": 11,
+        "releases": 0
+      },
+      "middleTop": 2880024,
+      "frames": {
+        "samples": 32,
+        "p95Ms": 16.8,
+        "maxMs": 16.799999999999955
+      },
+      "visibleFillMs": {
+        "seek": {
+          "samples": 8,
+          "p95Ms": 33.5,
+          "maxMs": 33.5
+        },
+        "expand": {
+          "samples": 8,
+          "p95Ms": 17.5,
+          "maxMs": 17.5
+        },
+        "collapse": {
+          "samples": 8,
+          "p95Ms": 16.7,
+          "maxMs": 16.700000047683716
+        }
+      },
+      "displacementPx": 0,
+      "scrollCorrectionPx": 0,
+      "heapBytes": {
+        "before": 7132268,
+        "after": 8609904
+      }
+    }
+  ],
+  "scrollSmoke": [
+    {
+      "mode": "smoke",
+      "leaves": 1000000,
+      "browser": "160.0.8195.19",
+      "scroll": {
+        "frames": 120,
+        "p95Ms": 16.700000000000273,
+        "rows": 10,
+        "reads": 7,
+        "blockSize": 16
+      },
+      "department": {
+        "providerDelayMs": 170.5,
+        "visibleFillMs": 17.600000023841858,
+        "aborted": false,
+        "displacementPx": 0,
+        "scrollCorrectionPx": 32
+      },
+      "leaf": {
+        "providerDelayMs": 155.89999997615814,
+        "visibleFillMs": 17,
+        "aborted": false,
+        "displacementPx": 0,
+        "scrollCorrectionPx": 0
+      },
+      "late": {
+        "opens": 3,
+        "reads": 17,
+        "releases": 2,
+        "held": {
+          "sessionId": "2",
+          "depth": 0,
+          "start": 0,
+          "end": 16
+        },
+        "concurrent": {
+          "sessionId": "3",
+          "depth": 0,
+          "start": 0,
+          "end": 16
+        },
+        "aborted": true,
+        "staleVisible": false
+      }
+    },
+    {
+      "mode": "smoke",
+      "leaves": 100000000,
+      "browser": "160.0.8195.19",
+      "scroll": {
+        "frames": 120,
+        "p95Ms": 16.700000000000273,
+        "rows": 10,
+        "reads": 7,
+        "blockSize": 16
+      },
+      "department": {
+        "providerDelayMs": 157.40000009536743,
+        "visibleFillMs": 16.199999928474426,
+        "aborted": false,
+        "displacementPx": 0,
+        "scrollCorrectionPx": 32
+      },
+      "leaf": {
+        "providerDelayMs": 150.10000002384186,
+        "visibleFillMs": 17.700000047683716,
+        "aborted": false,
+        "displacementPx": 0,
+        "scrollCorrectionPx": 0
+      },
+      "late": {
+        "opens": 3,
+        "reads": 17,
+        "releases": 2,
+        "held": {
+          "sessionId": "2",
+          "depth": 0,
+          "start": 0,
+          "end": 16
+        },
+        "concurrent": {
+          "sessionId": "3",
+          "depth": 0,
+          "start": 0,
+          "end": 16
+        },
+        "aborted": true,
+        "staleVisible": false
+      }
+    }
+  ]
+}

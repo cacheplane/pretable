@@ -9,6 +9,7 @@ import {
   type PretableRemoteSignal,
 } from "@pretable/core";
 import { PretableSurface, useDisposeOnUnmount } from "@pretable/react";
+import { createRemoteScale } from "./remote-fixture";
 
 type Order = { store: number; order: string };
 const columns = [
@@ -62,7 +63,14 @@ function storeRoute(key: number) {
 
 // Only the first chosen request waits. The next attempt (including Retry)
 // always resolves, and cancellation settles even if the test never releases it.
-function createFixture(hold: string | null) {
+function createFixture(params: URLSearchParams) {
+  const reader = params.has("hold") ? null : params.get("reader");
+  const hold =
+    reader === "root-failure"
+      ? "root"
+      : reader === "branch-failure" || reader === "branch-success"
+        ? "branch"
+        : params.get("hold");
   let finish: ((success: boolean) => void) | undefined;
   let opens = 0;
   let branchReads = 0;
@@ -162,6 +170,7 @@ function createFixture(hold: string | null) {
   const model = createRemoteModel(provider, { blockSize: 32 });
   return {
     model,
+    reader,
     controls: {
       complete: (success: boolean) => finish?.(success),
       collapse: () => model.setExpanded(remoteGroupId(storeRoute(0)), false),
@@ -183,19 +192,106 @@ declare global {
 }
 
 export function RemoteHarness() {
-  const [fixture] = useState(() =>
-    createFixture(new URLSearchParams(location.search).get("hold")),
+  const params = new URLSearchParams(location.search);
+  const leaves = Number(params.get("leaves"));
+  if (leaves === 1_000_000 || leaves === 100_000_000)
+    return (
+      <RemoteScaleHarness
+        leaves={leaves}
+        headless={params.get("headless") === "1"}
+      />
+    );
+  return <InteractiveHarness params={params} />;
+}
+
+function RemoteScaleHarness({
+  leaves,
+  headless,
+}: {
+  leaves: 1_000_000 | 100_000_000;
+  headless: boolean;
+}) {
+  const [fixture] = useState(() => createRemoteScale(leaves));
+  useDisposeOnUnmount(fixture.model);
+  useEffect(() => {
+    window.__pretableRemoteScale = fixture;
+    if (fixture.model.getStatus().state === "idle")
+      void fixture.model.setQuery(fixture.query);
+    return () => {
+      delete window.__pretableRemoteScale;
+    };
+  }, [fixture]);
+  return headless ? null : (
+    <PretableSurface
+      ariaLabel="Store orders"
+      columns={fixture.columns}
+      remoteModel={fixture.model}
+      overscan={0}
+      viewportHeight={360}
+    />
   );
+}
+
+function InteractiveHarness({ params }: { params: URLSearchParams }) {
+  const [fixture] = useState(() => createFixture(params));
   const [mounted, setMounted] = useState(true);
   useDisposeOnUnmount(fixture.model);
   useEffect(() => {
     window.__pretableRemoteHarness = fixture.controls;
     if (fixture.model.getStatus().state === "idle")
       void fixture.model.setQuery(query);
+    const timer =
+      fixture.reader === "root-failure"
+        ? window.setTimeout(() => fixture.controls.complete(false), 5_000)
+        : undefined;
     return () => {
+      window.clearTimeout(timer);
       delete window.__pretableRemoteHarness;
     };
   }, [fixture]);
+  useEffect(() => {
+    const { reader, controls, model } = fixture;
+    if (
+      !mounted ||
+      (reader !== "branch-failure" && reader !== "branch-success")
+    )
+      return;
+
+    // Start the demonstration on Down. The read still has the model's
+    // 30-second deadline from expansion.
+    const viewport = document.querySelector<HTMLElement>(
+      "[data-pretable-scroll-viewport]",
+    );
+    let timer: number | undefined;
+    function onDown(event: KeyboardEvent) {
+      if (
+        event.key !== "ArrowDown" ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !(event.target instanceof Element) ||
+        !event.target.hasAttribute("data-pretable-remote-column")
+      )
+        return;
+      const row = event.target.closest<HTMLElement>(
+        "[data-pretable-remote-index]",
+      );
+      const next = Number(row?.dataset.pretableRemoteIndex) + 1;
+      if (!row || model.readSlot(next)?.kind !== "loading") return;
+      viewport?.removeEventListener("keydown", onDown);
+      timer = window.setTimeout(() => {
+        if (!controls.inspect().waiting) return;
+        const success = reader === "branch-success";
+        controls.complete(success);
+        if (success) timer = window.setTimeout(controls.collapse, 10_000);
+      }, 5_000);
+    }
+    viewport?.addEventListener("keydown", onDown);
+    return () => {
+      viewport?.removeEventListener("keydown", onDown);
+      window.clearTimeout(timer);
+    };
+  }, [fixture, mounted]);
   return (
     <>
       {mounted && (

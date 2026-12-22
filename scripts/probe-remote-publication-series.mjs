@@ -1,10 +1,25 @@
 import { publicationGate } from "./publication-probe-accounting.mjs";
 // Independent full-residency repetitions, serially on the same host.
-// Run: node scripts/probe-remote-publication-series.mjs > result.json
+// Run: node scripts/probe-remote-publication-series.mjs [--check] > result.json
 import { spawnSync } from "node:child_process";
+const args = process.argv.slice(2);
+const check = args.length === 1 && args[0] === "--check";
+if (args.length && !check)
+  throw new Error(
+    "Usage: node scripts/probe-remote-publication-series.mjs [--check]",
+  );
 const count = Number(process.env.REMOTE_PROBE_RUNS ?? 3);
+if (check && count !== 3)
+  throw new RangeError("--check requires REMOTE_PROBE_RUNS=3");
 if (!Number.isSafeInteger(count) || count < 1 || count > 20)
   throw new RangeError("Expected 1–20 probe runs");
+const sampleKeys = [
+  "admissionCommitMs",
+  "commitTurnMs",
+  "preparationMs",
+  "expansionNearCapacityMs",
+  "toggleMs",
+];
 const groups = [];
 const stats = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -29,7 +44,23 @@ for (const blockSize of [1000, 100]) {
     );
     if (result.status !== 0)
       throw new Error(result.stderr || `Probe exit ${result.status}`);
-    runs.push(JSON.parse(result.stdout));
+    const run = JSON.parse(result.stdout);
+    if (check) {
+      if (run.blockSize !== blockSize)
+        throw new Error(`Expected a ${blockSize}-row probe`);
+      for (const key of sampleKeys) {
+        const samples = run.measurementSamples?.[key];
+        if (
+          !Array.isArray(samples) ||
+          !samples.length ||
+          !samples.every((ms) => Number.isFinite(ms) && ms >= 0)
+        )
+          throw new Error(
+            `Invalid ${key} for block ${blockSize}, run ${index + 1}`,
+          );
+      }
+    }
+    runs.push(run);
   }
   const commit = stats(
     runs.flatMap((run) => run.measurementSamples.commitTurnMs),
@@ -79,3 +110,5 @@ console.log(
     2,
   ),
 );
+if (check && groups.some((group) => !group.observedGate.pass))
+  process.exitCode = 1;

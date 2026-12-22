@@ -412,6 +412,11 @@ selection. Tasks 14–17 still cover the hosted example and release checks.
 
 ### Task 16: Accessibility and performance release evidence
 
+December 22 follow-up for 0.24.3 — see the [acceptance record](../../../status/remote-datasets/acceptance.md)
+for the exact revisions, browser results and open gates. The hosted 8 ms
+checks, calibrated scrolling and both 10,000-cycle workloads passed.
+Human reader observations are still outstanding.
+
 **Files:** Create `apps/bench/src/remote-fixture.ts`; modify `apps/bench/src/bench-app.tsx` only for fixture routing; create `apps/bench/tests/remote-memory.spec.ts`, `remote-performance.spec.ts`; create `status/remote-datasets/accessibility.md` and `performance.md`.
 
 - [ ] **Step 1:** Build deterministic 1M/100M logical fixtures at fixed residency, with deep/wide groups, distant seeks, 10,000 expansion/eviction cycles, rapid queries and slow/failing reads. Do not allocate all logical records in the fixture.
