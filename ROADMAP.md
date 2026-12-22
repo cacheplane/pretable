@@ -118,9 +118,10 @@ signal changes and detect gaps. Readers still choose when to refresh.
 1. **Verify screen-reader behavior.** Use the five grouped browsing scenarios.
    Record loading, Retry, expansion and focus restoration using
    [NVDA/Firefox and VoiceOver/Safari](status/remote-datasets/accessibility.md#human-checks-still-required).
-2. **Review the first live update.** Keep explicit Refresh as the default.
-   For opt-in providers, use an ordered notice to request one consistent
-   update. Require proof that identities, membership, order and group counts
+2. **Review the [live values design](docs/superpowers/specs/2026-12-22-live-remote-values-design.md).**
+   Keep explicit Refresh as the default. With both app and provider opt-in,
+   automatically fetch a consistent update after an ordered notice. Offer Pause
+   and Resume. Require proof that identities, membership, order and group counts
    are unchanged across the entire authorized result. Present the changed
    values, ancestor aggregates and requested totals together. Preserve focus
    and the scroll anchor. Keep existing exports on their original version.
