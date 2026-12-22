@@ -1,5 +1,36 @@
 # Task 9b — integrated publication processing budget
 
+## December 21 — bounded viewport requests
+
+The [hosted benchmark](https://github.com/cacheplane/pretable/actions/runs/50955629073)
+tested the core at `4d6235dc` on two fresh Ubuntu 24.04 runners with Node 24.19.0.
+Each runner used `node scripts/probe-remote-publication-series.mjs --check`
+with the exit-status wrapper from [#664](https://github.com/cacheplane/pretable/pull/664).
+On main, run `REMOTE_PROBE_RUNS=3 node scripts/probe-remote-publication-series.mjs`
+and inspect both groups' `observedGate` results. The probe, timing calculations
+and both 8 ms limits are unchanged.
+
+All 12 independent processes started and ended at 5,000 resident entries and
+5,001 topology nodes. All 11,241 preparation samples met the limit. Each row
+pools three processes and reports the largest p95 across admission, commit
+turns, expansion and toggle. Full fill includes time waiting for timers.
+
+| Runner                                                                                        | Rows per block | Command p95 | Max preparation | Preparation samples |      Full fill |
+| --------------------------------------------------------------------------------------------- | -------------: | ----------: | --------------: | ------------------: | -------------: |
+| [EPYC 7763](https://github.com/cacheplane/pretable/actions/runs/50955629073/job/157305491424) |          1,000 |    5.793 ms |        4.649 ms |               1,244 |     678–727 ms |
+| EPYC 7763                                                                                     |            100 |    4.323 ms |        3.635 ms |               4,398 | 2,513–2,578 ms |
+| [EPYC 9V45](https://github.com/cacheplane/pretable/actions/runs/50955629073/job/157305490945) |          1,000 |    5.284 ms |        4.640 ms |               1,228 |     620–645 ms |
+| EPYC 9V45                                                                                     |            100 |    5.726 ms |        5.000 ms |               4,371 | 2,355–2,397 ms |
+
+In the [first](https://github.com/cacheplane/pretable/actions/runs/50930234733)
+and [second](https://github.com/cacheplane/pretable/actions/runs/50931631428)
+baseline runs, all six 100-row probes exceeded the preparation limit on the
+first commit turn. Synchronous viewport setup took 8.61–10.86 ms there and
+1.44–2.55 ms with batching. The machines differed across runs. A separate
+local comparison alternated baseline and candidate order in four pairs per
+fixture. Median full fill changed from 637 to 641 ms for 1,000-row blocks and
+from 2,662 to 2,595 ms for 100-row blocks.
+
 ## December 20 confirmation
 
 **Both fixtures passed the unchanged 8 ms processing gate** at `d98dfff5`.
