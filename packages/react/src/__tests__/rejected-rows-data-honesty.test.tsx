@@ -590,6 +590,12 @@ describe("a rejected rows update leaves the grid's counts honest", () => {
       latest: () => Verdict,
     ) => Promise<void>;
 
+    function waitForSelection(latest: () => Verdict, expected: string | null) {
+      return waitFor(() => expect(latest().selectedRowId).toBe(expected), {
+        timeout: 15_000,
+      });
+    }
+
     async function leg(
       third: readonly Holding[],
       keepWindow: boolean,
@@ -624,6 +630,9 @@ describe("a rejected rows update leaves the grid's counts honest", () => {
         }),
       );
       await settledWindow(view.container, windowIds(ALL, 10, 10), 10);
+
+      // Establish the retained span before either removal can report null.
+      await waitForSelection(latest, "s1");
 
       // The step under test.
       view.rerender(
@@ -681,13 +690,13 @@ describe("a rejected rows update leaves the grid's counts honest", () => {
     // CONTROL: a VALID update that removes the window is local mode, so the
     // rows the grid no longer holds read as deleted.
     //
-    // Observable: dropping `resultMeta.window` takes `windowSpacers` to null,
-    // so the plan the controller draws for the bumped revision places the
-    // same ten rows under NO leading spacer. `sort: "external"` keeps the
-    // rows where they are, so the spacer is the only thing that moves.
-    const control = await leg(SECOND, false, (container) =>
-      settledWindow(container, windowIds(ALL, 10, 10), 0),
-    );
+    // refreshWindowSpacers can redraw the old revision at zero offset while
+    // setQuery is still pending. Wait for the engine to clear the evicted
+    // selection too, before sliding back can supersede that revision.
+    const control = await leg(SECOND, false, async (container, latest) => {
+      await settledWindow(container, windowIds(ALL, 10, 10), 0);
+      await waitForSelection(latest, null);
+    });
     expect(control.selected).toEqual(SELECTED);
     expect(control.after).toEqual([]);
     // The same verdict as read through telemetry AT the step — so the refused
@@ -708,9 +717,7 @@ describe("a rejected rows update leaves the grid's counts honest", () => {
     // answer-agnostic; a leg that never reconciles times out here instead of
     // being re-supplied by the slide back.
     const refused = await leg(REFUSED, false, (_, latest) =>
-      waitFor(() => expect(latest().selectedRowId).toBe(control.verdict), {
-        timeout: 15_000,
-      }),
+      waitForSelection(latest, control.verdict),
     );
     expect(refused.selected).toEqual(SELECTED);
     expect(refused.after).toEqual(control.after);
