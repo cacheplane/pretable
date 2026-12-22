@@ -1,5 +1,14 @@
 # @pretable/react
 
+## 0.24.3
+
+### Patch Changes
+
+- Keep keyboard focus in the remote grid after Retry restores the initial rows or a failed group range. Retrying preserves the scroll position and leaves focus alone if it has moved elsewhere. ([#670](https://github.com/cacheplane/pretable/pull/670))
+- Updated dependencies []:
+  - @pretable/core@0.24.3
+  - @pretable/ui@0.24.3
+
 ## 0.24.2
 
 ### Patch Changes
