@@ -16,6 +16,7 @@ import {
   useRef,
   useSyncExternalStore,
   type CSSProperties,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { remoteText, groupText, type ReadColumn } from "./remote-text";
@@ -231,6 +232,13 @@ function RemoteView<
   );
   const ready = snapshot.status.state === "ready";
   const retries = new Set<string>();
+  function onRetry(event: MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget;
+    // Retrying can remove the focused button synchronously.
+    if (button.ownerDocument.activeElement === button)
+      viewportRef.current?.focus({ preventScroll: true });
+    void model.retry();
+  }
   const { range } = selection;
   const unavailable = capacity || snapshot.capacity;
   return (
@@ -295,7 +303,7 @@ function RemoteView<
         {unavailable && <span>View limit reached</span>}
         {(unavailable || snapshot.status.state === "error") &&
           snapshot.refreshState !== "unavailable" && (
-            <button type="button" onClick={() => void model.retry()}>
+            <button type="button" onClick={onRetry}>
               Retry
             </button>
           )}
@@ -530,10 +538,7 @@ function RemoteView<
                         "Loading…"
                       )}
                       {retry && (
-                        <button
-                          type="button"
-                          onClick={() => void model.retry()}
-                        >
+                        <button type="button" onClick={onRetry}>
                           Retry
                         </button>
                       )}
