@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.24.2
+
+### Patch Changes
+
+- Prepare large remote viewports in smaller batches to keep the grid responsive. Keyboard targets take priority, overlapping requests share work, and obsolete reads are cancelled before dispatch. ([#666](https://github.com/cacheplane/pretable/pull/666))
+
 ## 0.24.1
 
 No changes in this release.

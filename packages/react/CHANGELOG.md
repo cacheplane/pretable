@@ -1,5 +1,13 @@
 # @pretable/react
 
+## 0.24.2
+
+### Patch Changes
+
+- Updated dependencies [[`ce08701`](https://github.com/cacheplane/pretable/commit/ce0870118e40462955f96a17787732ad0b1f07a3)]:
+  - @pretable/core@0.24.2
+  - @pretable/ui@0.24.2
+
 ## 0.24.1
 
 ### Patch Changes
