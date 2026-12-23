@@ -9,7 +9,23 @@ import type {
 
 type Message = PretableRemoteResult<PretableRemoteNotice>;
 type Status = PretableRemoteNotificationStatus;
+/** Private to the model. A cursor may advance during replay, but only a
+ * caught-up watch can dispatch a pull. Never expose positions as UI status. */
+export interface NotificationReplay {
+  readonly cursor: string;
+  readonly required?: string;
+  readonly caughtUp: boolean;
+  readonly reconnecting: boolean;
+}
+interface LiveWatch {
+  /** Last linked cursor beyond the swap target, on this same stream. */
+  readonly required?: string;
+  /** Invalidate staging on reconnect, even when the public status is unchanged. */
+  update(state: NotificationReplay): void;
+}
 type Subscription = {
+  update?: LiveWatch["update"];
+  required?: string;
   session: PretableRemoteWatchedSession;
   fail(error: PretableRemoteError): void;
   release(): void;
@@ -156,6 +172,9 @@ export function createNotificationWatch(
     let closeDeadline = 0;
     let resume: (() => void) | undefined;
     let caughtUp = false;
+    // Changes before the required edge belong only to this attempt. Abandoning
+    // it must leave the subscription positioned at the accepted session.
+    let { cursor, previous } = owner;
     let deadline = performance.now() + timeout;
     physical = { owner, retire };
 
@@ -183,13 +202,33 @@ export function createNotificationWatch(
       changed(status);
     }
 
+    function updateReplay() {
+      if (desired === owner)
+        owner.update?.({
+          cursor: owner.cursor,
+          required: owner.required,
+          caughtUp,
+          reconnecting: owner.retries > 0,
+        });
+    }
+
     function reconnect() {
       if (closing) return;
       const delay = retryDelays[owner.retries++];
       if (delay === undefined) return refreshRequired();
       owner.retryAt = performance.now() + delay;
-      retire();
-      publish(owner.previous ? "updates-reconnecting" : "reconnecting");
+      caughtUp = false;
+      // Invalidate staged pulls before provider abort handlers can reenter.
+      try {
+        updateReplay();
+      } finally {
+        retire();
+      }
+      publish(
+        owner.previous || owner.required
+          ? "updates-reconnecting"
+          : "reconnecting",
+      );
     }
 
     function failSession(error: PretableRemoteError) {
@@ -222,18 +261,23 @@ export function createNotificationWatch(
       const notice = result.value;
       if (notice.kind === "gap") return refreshRequired();
       if (notice.kind === "caught-up") {
-        if (notice.cursor !== owner.cursor) return reconnect();
+        if (owner.required || notice.cursor !== cursor) return reconnect();
         caughtUp = true;
         owner.retries = 0;
         deadline = performance.now() + timeout;
+        updateReplay();
         publish(owner.previous ? "updates-available" : "watching");
         return;
       }
-      if (notice.previous === owner.previous && notice.cursor === owner.cursor)
-        return;
-      if (notice.previous !== owner.cursor) return reconnect();
-      owner.previous = notice.previous;
-      owner.cursor = notice.cursor;
+      if (notice.previous === previous && notice.cursor === cursor) return;
+      if (notice.previous !== cursor) return reconnect();
+      previous = notice.previous;
+      cursor = notice.cursor;
+      if (owner.required && cursor !== owner.required) return;
+      owner.required = undefined;
+      owner.previous = previous;
+      owner.cursor = cursor;
+      updateReplay();
       if (caughtUp) deadline = performance.now() + timeout;
       publish(owner.retries ? "updates-reconnecting" : "updates-available");
     }
@@ -251,7 +295,7 @@ export function createNotificationWatch(
         if (closing) return;
         checkExpiry();
         if (closing) return;
-        const { session, cursor } = owner;
+        const { session } = owner;
         iterator = watch({
           session,
           after: { streamId: session.changes.streamId, cursor },
@@ -302,6 +346,7 @@ export function createNotificationWatch(
       session: PretableRemoteWatchedSession,
       fail: Subscription["fail"],
       release: Subscription["release"],
+      live?: LiveWatch,
     ) {
       if (disposed) return release();
       replace({
@@ -309,6 +354,8 @@ export function createNotificationWatch(
         fail,
         release,
         cursor: session.changes.cursor,
+        required: live?.required,
+        update: live?.update,
         retries: 0,
         retryAt: 0,
         status: "checking",

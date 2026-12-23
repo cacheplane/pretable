@@ -76,6 +76,7 @@ export function createRemoteScheduler(options: Options = {}) {
     run: (signal: PretableRemoteSignal) => Promise<Result>;
     finalizeDiscarded?: (value: unknown) => void;
     attempts: number;
+    maxAttempts: number;
     releaseIngress?: () => void;
     active: boolean;
     closed: boolean;
@@ -89,7 +90,11 @@ export function createRemoteScheduler(options: Options = {}) {
   const identity = (d: Pick<RemoteInvocation, "generation" | "kind" | "key">) =>
     JSON.stringify([d.generation, d.kind, d.key]);
   const priority = (d: RemoteDemand) =>
-    ranks[d.priority ?? (d.kind === "open" || d.root ? "focused" : "visible")];
+    d.kind === "live"
+      ? ranks.prefetch + 1
+      : ranks[
+          d.priority ?? (d.kind === "open" || d.root ? "focused" : "visible")
+        ];
   const queued = () => [...jobs].filter((j) => !j.closed && !j.active);
   const activeCount = () => [...jobs].filter((j) => j.active).length;
   function safe(callback: () => void) {
@@ -203,7 +208,7 @@ export function createRemoteScheduler(options: Options = {}) {
         !(
           !result.ok &&
           result.error.code === "transient" &&
-          j.attempts < 3 &&
+          j.attempts < j.maxAttempts &&
           queued().length <= maxQueued
         )
           ? subscribers
@@ -225,7 +230,7 @@ export function createRemoteScheduler(options: Options = {}) {
     if (
       !result.ok &&
       result.error.code === "transient" &&
-      j.attempts < 3 &&
+      j.attempts < j.maxAttempts &&
       queued().length <= maxQueued
     ) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -347,6 +352,9 @@ export function createRemoteScheduler(options: Options = {}) {
             run,
             finalizeDiscarded: demand.onDiscardedResult,
             attempts: 0,
+            // Only a coverage change can trigger a second live call. It must
+            // be a separate operation subject to the model's start interval.
+            maxAttempts: demand.kind === "live" ? 1 : 3,
             active: false,
             closed: false,
             ready: true,

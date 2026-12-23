@@ -38,7 +38,7 @@ import type {
  * returns descriptor-validated envelopes so retry logic never reads raw provider
  * accessors. Success payload validation remains the acceptance layer's job. */
 export interface RemoteInvocation {
-  readonly kind: "open" | "read" | "summary";
+  readonly kind: "open" | "read" | "summary" | "live";
   /** Resolves after consumer acceptance/discard, independently of transport settlement. */
   readonly acceptanceDone?: Promise<void>;
   readonly onDeadline?: (deadline: AcceptanceDeadline) => void;
