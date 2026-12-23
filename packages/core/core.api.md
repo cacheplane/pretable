@@ -2055,6 +2055,7 @@ export interface PretableRemoteViewBudget {
 
 // @public
 export interface PretableRemoteViewHooks<TRow extends object> {
+    readonly deferRevocationRelease?: boolean;
     // (undocumented)
     prepare(candidate: PretableRemoteModelSnapshot<TRow>, signal: PretableRemoteSignal): Promise<PretableRemotePreparedFrame>;
     revoke(generation: number): void;
