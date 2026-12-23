@@ -1,4 +1,8 @@
-import { ResponseCapacityError, wireStringLengthSteps } from "./wire-cost";
+import {
+  ResponseCapacityError,
+  wireStringLengthSteps,
+  wireBytesSteps,
+} from "./wire-cost";
 import { equalWireSteps } from "./wire-equality";
 import {
   prepareCooperatively,
@@ -241,7 +245,15 @@ export function createResponseValidator<TRow extends object, TColumns>(
   // Retained topology can outlive a block. Its certified live values must
   // agree with a later read of that position until the group is forgotten.
   const certified = new Map<string, PretableRemoteGroup>();
-  const certifiedOrdinals = new Map<string, number>();
+  const certifiedById = new Map<
+    string,
+    {
+      ordinal: number;
+      group: PretableRemoteGroup;
+      indexBytes: number;
+      payloadBytes: number;
+    }
+  >();
   const positionKey = (route: string, ordinal: number) => ordinal + ":" + route;
   const ranges = new Map<string, PretableRemoteRange<TRow>>();
   const summaries = new Map<string, PretableRemoteSummary>();
@@ -384,7 +396,7 @@ export function createResponseValidator<TRow extends object, TColumns>(
         yield* aggregateValues(node.aggregates);
         // The group descriptor also supplies the count when neither topology
         // nor an already retained child range can establish it.
-        const certifiedOrdinal = certifiedOrdinals.get(node.id);
+        const certifiedOrdinal = certifiedById.get(node.id)?.ordinal;
         if (certifiedOrdinal !== undefined && certifiedOrdinal !== ordinal)
           fail("consistency");
         position = indexed.find(node);
@@ -601,10 +613,32 @@ export function createResponseValidator<TRow extends object, TColumns>(
         });
       }
     },
-    retainGroup(group: PretableRemoteGroup, ordinal: number) {
-      const parent = canonicalRemoteRoute(group.route.slice(0, -1));
-      certified.set(positionKey(parent, ordinal), group);
-      certifiedOrdinals.set(group.id, ordinal);
+    *retainGroupSteps(
+      group: PretableRemoteGroup,
+      ordinal: number,
+    ): Generator<void, number> {
+      if (certifiedById.has(group.id)) return 0;
+      const key = positionKey(
+        canonicalRemoteRoute(group.route.slice(0, -1)),
+        ordinal,
+      );
+      // Two 64-byte map entries plus a 64-byte descriptor, both variable
+      // keys and the same payload multiplier used for range admission.
+      const indexBytes = 192 + 2 * (key.length + group.id.length);
+      const payloadBytes = 2 * (yield* wireBytesSteps(group));
+      certified.set(key, group);
+      certifiedById.set(group.id, { ordinal, group, indexBytes, payloadBytes });
+      return indexBytes + payloadBytes;
+    },
+    /** Add to the topology record charge. Pass the admitted payload to
+     * exclude an identical shared node. Recompute when its block changes. */
+    groupEvidenceBytes(id: string, resident?: PretableRemoteGroup) {
+      const evidence = certifiedById.get(id);
+      if (!evidence) return 0;
+      return (
+        evidence.indexBytes +
+        (evidence.group === resident ? 0 : evidence.payloadBytes)
+      );
     },
     retainTopology(nodes: typeof topology, lookup?: typeof topologyLookup) {
       if (certified.size && (!lookup || lookup !== topologyLookup)) {
@@ -618,7 +652,7 @@ export function createResponseValidator<TRow extends object, TColumns>(
         for (const [key, group] of certified)
           if (!retained.has(group.id)) {
             certified.delete(key);
-            certifiedOrdinals.delete(group.id);
+            certifiedById.delete(group.id);
           }
       }
       topology = nodes;
@@ -663,7 +697,7 @@ export function createResponseValidator<TRow extends object, TColumns>(
       ranges.clear();
       indexed.clear();
       certified.clear();
-      certifiedOrdinals.clear();
+      certifiedById.clear();
       topologyLookup = undefined;
       summaries.clear();
       topology = [];

@@ -161,6 +161,7 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
     check(!byAddress.has(key));
     byAddress.set(key, evidence);
   }
+  let groupEvidenceBytes = 0;
   const ranges: PretableRemoteRange<TRow>[] = [];
   for (const prior of capture.ranges) {
     yield;
@@ -198,6 +199,10 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
             before.leafCount === node.leafCount,
         );
         yield* complete(node.aggregates);
+        groupEvidenceBytes += yield* validator.retainGroupSteps(
+          node,
+          start + index,
+        );
       }
     }
     validator.commitRange(next);
@@ -236,8 +241,9 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
       false,
     );
     yield* complete(group.aggregates);
-    validator.retainGroup(group, ordinal);
+    groupEvidenceBytes += yield* validator.retainGroupSteps(group, ordinal);
   }
+  check(Number.isSafeInteger(groupEvidenceBytes));
   const scopes = new Set(request.scopes);
   for (const summary of proof.summaries) {
     check(scopes.delete(summary.scope) && summary.completeness === "complete");
@@ -252,5 +258,7 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
     summaries: proof.summaries,
     validator,
     ownedBytes,
+    // Worst case if every certified block is evicted while its topology remains.
+    groupEvidenceBytes,
   };
 }

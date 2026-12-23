@@ -94,32 +94,68 @@ describe("bounded live proof", () => {
       ).toThrow();
     },
   );
-  it("checks certified group values on reread until their topology is evicted", () => {
-    const input = capture("A", "B");
+  it.each([
+    ["A", "B", false],
+    ["A", "B", true],
+    ["B", "C", true],
+  ] as const)(
+    "checks %s to %s group values through block eviction (resident %s)",
+    (from, to, resident) => {
+      const input = capture(
+        from,
+        to,
+        resident ? [root, desks, leaves] : [root, leaves],
+      );
+      const proof = verified(
+        finish(validateLiveSteps(input, proveOrders(input.request), 1e6)),
+      );
+      const fresh = materializeOrders(to).read(desks);
+      const entries = fresh.entries.map((node) => {
+        if (node.kind !== "group" || node.label !== "North") return node;
+        const sum = node.aggregates.sum!;
+        if (sum.state !== "ready") throw Error("expected complete sum");
+        expect(sum.value).toBe(35);
+        return { ...node, aggregates: { sum: { ...sum, value: 999 } } };
+      });
+      const changed = { ...fresh, entries };
+      const { validator } = proof;
+      if (resident) validator.releaseRange(desks.route, desks.start, desks.end);
+      validator.retainTopology([...input.groups.values()], input.groups);
+      expect(validator.acceptRange(fresh, changed)).toEqual({
+        ok: false,
+        error: { code: "consistency" },
+      });
+      expect(validator.acceptRange(fresh, fresh).ok).toBe(true);
+      validator.releaseRange(desks.route, desks.start, desks.end);
+      expect(validator.acceptRange(fresh, changed).ok).toBe(false);
+      validator.releaseRange(leaves.route, leaves.start, leaves.end);
+      validator.retainTopology([], new Map());
+      expect(validator.acceptRange(fresh, changed).ok).toBe(true);
+    },
+  );
+  it("charges all group indexes and each distinct payload until its topology is lost", () => {
+    const input = capture("A", "B", [root, desks, leaves]);
     const proof = verified(
       finish(validateLiveSteps(input, proveOrders(input.request), 1e6)),
     );
-    const fresh = materializeOrders("B").read(desks);
-    const entries = fresh.entries.map((node) => {
-      if (node.kind !== "group" || node.label !== "North") return node;
-      const sum = node.aggregates.sum!;
-      if (sum.state !== "ready") throw Error("expected complete sum");
-      expect(sum.value).toBe(35);
-      return { ...node, aggregates: { sum: { ...sum, value: 999 } } };
-    });
-    const changed = { ...fresh, entries };
     const { validator } = proof;
-    validator.retainTopology([...input.groups.values()], input.groups);
-    expect(validator.acceptRange(fresh, changed)).toEqual({
-      ok: false,
-      error: { code: "consistency" },
-    });
-    expect(validator.acceptRange(fresh, fresh).ok).toBe(true);
-    validator.releaseRange(desks.route, desks.start, desks.end);
-    expect(validator.acceptRange(fresh, changed).ok).toBe(false);
-    validator.releaseRange(leaves.route, leaves.start, leaves.end);
+    const records = proof.ranges
+      .flatMap((r) => r.entries.filter((node) => node.kind === "group"))
+      .concat(proof.groups.map((record) => record.group));
+    expect(records.length).toBe(input.groups.size);
+    let bytes = 0;
+    for (const group of records) {
+      const full = validator.groupEvidenceBytes(group.id);
+      const shared = validator.groupEvidenceBytes(group.id, group);
+      expect(shared).toBeGreaterThan(2 * group.id.length);
+      expect(full - shared).toBe(2 * wireBytes(group));
+      expect(validator.groupEvidenceBytes(group.id, { ...group })).toBe(full);
+      bytes += full;
+    }
+    expect(proof.groupEvidenceBytes).toBe(bytes);
     validator.retainTopology([], new Map());
-    expect(validator.acceptRange(fresh, changed).ok).toBe(true);
+    for (const group of records)
+      expect(validator.groupEvidenceBytes(group.id)).toBe(0);
   });
   it("rejects a retained group moved to an uncached sibling position", () => {
     const input = capture("A", "B");
