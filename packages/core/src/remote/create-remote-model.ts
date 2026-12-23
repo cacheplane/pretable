@@ -77,6 +77,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
           kind: "read",
           key,
           priority: focus.has(key) ? "focused" : "visible",
+          focusOrder: focus.get(key),
         })),
       );
     },
@@ -452,13 +453,15 @@ export function createRemoteModel<TRow extends object, TColumns>(
         if (plan?.evictions.length) publish();
         if (disposed || operation.signal.aborted)
           return { ok: false, error: { code: "cancelled" } };
+        const focusOrder =
+          operation.kind === "read" && !operation.root
+            ? viewports.focusOrder(operation.key)
+            : undefined;
         return await scheduler.schedule(
           {
             ...operation,
-            priority:
-              operation.kind === "read" && viewports.focused(operation.key)
-                ? "focused"
-                : undefined,
+            priority: focusOrder === undefined ? undefined : "focused",
+            focusOrder,
             scope:
               operation.kind === "read" && !operation.root
                 ? "viewport"
@@ -792,11 +795,17 @@ export function createRemoteModel<TRow extends object, TColumns>(
       }
     }
   }
-  async function retry(run: () => Promise<void>) {
+  async function retry(
+    run: () => Promise<void>,
+    wantsSummary?: (scope: "filtered" | "all") => boolean,
+  ) {
     if (disposed) return;
     const expectedCommand = command;
-    retention.capacity = undefined;
-    publish();
+    // Direct retry owns the legacy model-wide refusal and one-shot summaries.
+    if (!wantsSummary) {
+      retention.capacity = undefined;
+      publish();
+    }
     if (disposed || command !== expectedCommand) return;
     if (snapshot.status.state !== "ready") {
       if (query) await setQuery(query, true);
@@ -804,8 +813,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
       const work: Promise<void>[] = [run()];
       for (const scope of ["filtered", "all"] as const)
         if (
-          refusedSummaries.has(scope) ||
-          snapshot.getSummary(scope).state === "error"
+          (!wantsSummary || wantsSummary(scope)) &&
+          (refusedSummaries.has(scope) ||
+            snapshot.getSummary(scope).state === "error")
         )
           work.push(requestSummary(scope));
       await Promise.all(work);

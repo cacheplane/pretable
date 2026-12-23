@@ -5,6 +5,8 @@ import { validateRemoteResult } from "./validate-response";
 export type RemotePriority = "focused" | "visible" | "overscan" | "prefetch";
 export interface RemoteDemand extends RemoteInvocation {
   readonly priority?: RemotePriority;
+  /** Demand order within the focused viewport tier, independent of enqueue time. */
+  readonly focusOrder?: number;
   readonly scope?: string;
 }
 export interface RemoteSchedulerClock {
@@ -71,6 +73,7 @@ export function createRemoteScheduler(options: Options = {}) {
     id: string;
     order: number;
     priority: number;
+    focusOrder: number;
     subscribers: Set<Subscriber>;
     controller: AbortController;
     run: (signal: PretableRemoteSignal) => Promise<Result>;
@@ -95,6 +98,19 @@ export function createRemoteScheduler(options: Options = {}) {
       : ranks[
           d.priority ?? (d.kind === "open" || d.root ? "focused" : "visible")
         ];
+  function updatePriority(job: Job) {
+    job.priority = Infinity;
+    job.focusOrder = Infinity;
+    for (const { done, demand } of job.subscribers) {
+      if (done) continue;
+      const rank = priority(demand);
+      job.priority = Math.min(job.priority, rank);
+      if (rank === ranks.focused)
+        job.focusOrder = Math.min(job.focusOrder, demand.focusOrder ?? 0);
+    }
+    if (job.priority !== ranks.focused) job.focusOrder = 0;
+    return job.priority !== Infinity;
+  }
   const queued = () => [...jobs].filter((j) => !j.closed && !j.active);
   const activeCount = () => [...jobs].filter((j) => j.active).length;
   function safe(callback: () => void) {
@@ -254,7 +270,12 @@ export function createRemoteScheduler(options: Options = {}) {
       while (!disposed && activeCount() < maxActive) {
         const j = queued()
           .filter((candidate) => candidate.ready)
-          .sort((a, b) => a.priority - b.priority || a.order - b.order)[0];
+          .sort(
+            (a, b) =>
+              a.priority - b.priority ||
+              a.focusOrder - b.focusOrder ||
+              a.order - b.order,
+          )[0];
         if (!j) break;
         if (remainingTime(j) === undefined) continue;
         // The clock may cancel, dispose, or replace demand. Selection and
@@ -347,6 +368,7 @@ export function createRemoteScheduler(options: Options = {}) {
             id,
             order: sequence++,
             priority: priority(demand),
+            focusOrder: demand.focusOrder ?? 0,
             subscribers: new Set(),
             controller: new AbortController(),
             run,
@@ -387,20 +409,13 @@ export function createRemoteScheduler(options: Options = {}) {
         done: false,
         abort: () => {
           const cleanup = stageSubscriber(job, s, cancelled);
-          const remaining = [...job.subscribers].filter(
-            (subscriber) => !subscriber.done,
-          );
-          if (!remaining.length) close(job, cancelled);
-          else
-            job.priority = Math.min(
-              ...remaining.map((subscriber) => priority(subscriber.demand)),
-            );
+          if (!updatePriority(job)) close(job, cancelled);
           cleanup();
         },
       };
       job.subscribers.add(s);
       subscriberCount++;
-      job.priority = Math.min(job.priority, priority(demand));
+      updatePriority(job);
       try {
         demand.signal.addEventListener("abort", s.abort, { once: true });
       } catch {
@@ -423,19 +438,23 @@ export function createRemoteScheduler(options: Options = {}) {
       scope: string,
       demands: readonly Pick<
         RemoteDemand,
-        "generation" | "kind" | "key" | "priority"
+        "generation" | "kind" | "key" | "priority" | "focusOrder"
       >[],
     ) {
-      const wanted = new Map(demands.map((d) => [identity(d), d.priority]));
+      const wanted = new Map(demands.map((d) => [identity(d), d]));
       for (const j of [...jobs]) {
         for (const s of [...j.subscribers]) {
           if (s.done || s.demand.scope !== scope) continue;
-          if (!wanted.has(j.id)) s.abort();
-          else s.demand = { ...s.demand, priority: wanted.get(j.id) };
+          const next = wanted.get(j.id);
+          if (!next) s.abort();
+          else
+            s.demand = {
+              ...s.demand,
+              priority: next.priority,
+              focusOrder: next.focusOrder,
+            };
         }
-        const remaining = [...j.subscribers].filter((s) => !s.done);
-        if (remaining.length)
-          j.priority = Math.min(...remaining.map((s) => priority(s.demand)));
+        updatePriority(j);
       }
       pump();
     },

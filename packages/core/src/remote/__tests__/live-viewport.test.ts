@@ -477,3 +477,101 @@ it("does not lend a fifth physical permit after the owner of all four active rea
   await next;
   f.model.dispose();
 });
+
+it("orders queued blocks by focus demand when all four slots are occupied", async () => {
+  const f = await ready();
+  vi.useFakeTimers();
+  const a = f.model.registerView!();
+  const b = f.model.registerView!();
+  const work = [
+    f.model.demandViewport({ start: 1, end: 5 }),
+    a.demandViewport({ start: 5, end: 6 }),
+    b.demandViewport({ start: 6, end: 7 }),
+  ];
+  await vi.advanceTimersByTimeAsync(20);
+  expect(f.model.getDiagnostics()).toMatchObject({ active: 4, queued: 2 });
+  work.push(
+    b.demandViewport({ start: 6, end: 7, focusIndex: 6 }),
+    a.demandViewport({ start: 5, end: 6, focusIndex: 5 }),
+  );
+  f.fill(1);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(f.starts()).toEqual([1, 2, 3, 4, 6]);
+  f.fill(2);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(f.starts()).toEqual([1, 2, 3, 4, 6, 5]);
+  f.model.dispose();
+  await Promise.all(work);
+});
+
+it("retries only the invoking view's continuing summary scopes", async () => {
+  const f = await ready();
+  const a = f.model.registerView!(),
+    b = f.model.registerView!();
+  a.setSummaryScopes(["all"]);
+  b.setSummaryScopes(["filtered"]);
+  const fail = (index: number) =>
+    f.summaries[index]!.resolve({
+      ok: false,
+      error: { code: "invalid-query" },
+    });
+  const all = f.model.requestSummary("all");
+  fail(0);
+  await all;
+  a.dispose();
+  const filtered = f.model.requestSummary("filtered");
+  fail(1);
+  await filtered;
+  const retry = b.retry();
+  expect(f.summaries.map((s) => s.request.scope)).toEqual([
+    "all",
+    "filtered",
+    "filtered",
+  ]);
+  fail(2);
+  await retry;
+  f.model.dispose();
+});
+
+it("preserves headless viewport capacity when a separate view retries", async () => {
+  const f = await ready();
+  const a = f.model.registerView!(),
+    b = f.model.registerView!();
+  const work = [
+    a.demandViewport({ start: 1, end: 64 }),
+    f.model.demandViewport({ start: 64, end: 65 }),
+  ];
+  await f.model.demandViewport({ start: 64, end: 66 });
+  expect(f.model.getSnapshot().capacity).toBe("minimum-visible-too-large");
+  await b.retry();
+  expect(f.model.getSnapshot().capacity).toBe("minimum-visible-too-large");
+  f.model.dispose();
+  await Promise.all(work);
+});
+
+it.each(["together", "separate", "reentrant"])(
+  "yields after a costly eager focus start across owners (%s)",
+  async (mode) => {
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const calls: string[] = [];
+    const targets = new Set(["1", "2", "3", "4"]);
+    const reads = createViewportReads(async (key) => {
+      calls.push(key);
+      if (mode === "reentrant" && key === "1") reads.dispatch(5, targets);
+      now += 2;
+    }, vi.fn());
+    for (let i = 0; i < 5; i++) reads.stage(String(i));
+    if (mode === "together") reads.dispatch(5, targets);
+    else {
+      reads.dispatch(5, new Set(["1"]));
+      if (mode === "separate") reads.dispatch(5, targets);
+    }
+    expect(calls).toEqual(["1"]);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(calls).toEqual(["1", "2"]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(calls).toEqual(["1", "2", "3", "4", "0"]);
+  },
+);

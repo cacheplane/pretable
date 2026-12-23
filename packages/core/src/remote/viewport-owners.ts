@@ -19,9 +19,15 @@ interface Options<TRow extends object> {
   apply(plan: ReturnType<ModelRetention<TRow>["prepare"]>): boolean;
   read(block: ModelBlock): Promise<void>;
   cancel(keys: ReadonlySet<string>): void;
-  prioritize(keys: ReadonlySet<string>, focus: ReadonlySet<string>): void;
+  prioritize(
+    keys: ReadonlySet<string>,
+    focus: ReadonlyMap<string, number>,
+  ): void;
   publish(): void;
-  retry(run: () => Promise<void>): Promise<void>;
+  retry(
+    run: () => Promise<void>,
+    wantsSummary?: (scope: Scope) => boolean,
+  ): Promise<void>;
 }
 
 type Scope = "filtered" | "all";
@@ -66,7 +72,7 @@ export function createViewportOwners<TRow extends object>(
   let sequence = 0;
   let disposed = false;
   let wanted = new Map<string, ModelBlock>();
-  let focused = new Set<string>();
+  const focused = new Map<string, number>();
   const reads = createViewportReads(
     (key) => options.read(wanted.get(key)!),
     (key) => {
@@ -130,13 +136,12 @@ export function createViewportOwners<TRow extends object>(
     return result;
   }
   function prioritize() {
-    focused = new Set(
-      [...owners]
-        .sort((a, b) => a.order - b.order)
-        .flatMap((owner) => (owner.focus ? [owner.focus] : [])),
-    );
+    focused.clear();
+    for (const owner of [...owners].sort((a, b) => a.order - b.order))
+      if (owner.focus && !focused.has(owner.focus))
+        focused.set(owner.focus, owner.order);
     options.prioritize(new Set(wanted.keys()), focused);
-    reads.dispatch(wanted.size, focused);
+    reads.dispatch(wanted.size, new Set(focused.keys()));
   }
   function sync(next: Map<string, ModelBlock>) {
     wanted = next;
@@ -316,10 +321,15 @@ export function createViewportOwners<TRow extends object>(
 
   function retry(owner: Owner) {
     if (!owners.has(owner)) return Promise.resolve();
-    return options.retry(() => {
-      const saved = owner.refused ?? owner.accepted;
-      return saved ? demand(owner, saved, "retry") : Promise.resolve();
-    });
+    return options.retry(
+      () => {
+        const saved = owner.refused ?? owner.accepted;
+        return saved ? demand(owner, saved, "retry") : Promise.resolve();
+      },
+      owner === direct
+        ? undefined
+        : (scope) => owners.has(owner) && owner.scopes.has(scope),
+    );
   }
 
   function scheduleReplay() {
@@ -435,7 +445,7 @@ export function createViewportOwners<TRow extends object>(
       new Set([...owners].flatMap((owner) => [...owner.scopes])),
     pending: reads.pending,
     has: (key: string) => wanted.has(key),
-    focused: (key: string) => focused.has(key),
+    focusOrder: (key: string) => focused.get(key),
     prepare: (
       candidate: PretableRemoteModelSnapshot<TRow>,
       signal: PretableRemoteSignal,

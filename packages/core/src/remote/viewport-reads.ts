@@ -12,7 +12,7 @@ export function createViewportReads(
   let timer: { handle: ReturnType<typeof setTimeout> } | undefined;
   let focused: ReadonlySet<string> = new Set();
   let revision = 0;
-  let eager: { count: number } | undefined;
+  let slice: { count: number; started: number; running: boolean } | undefined;
   function retain(keys?: Pick<ReadonlySet<string>, "has">) {
     revision++;
     for (const key of pending.keys()) {
@@ -22,7 +22,7 @@ export function createViewportReads(
     }
     if (!keys) {
       focused = new Set();
-      eager = undefined;
+      slice = undefined;
     }
     cancelIdleTimer();
   }
@@ -47,22 +47,41 @@ export function createViewportReads(
     };
     void read(key).then(finish, finish);
   }
+  // A provider can synchronously declare another owner's focus while starting
+  // a read. Leave the nested work staged until this start has been timed.
+  function drain(keys: ReadonlySet<string>, timed: boolean) {
+    if (!slice) {
+      const current = { count: 0, started: performance.now(), running: false };
+      slice = current;
+      void Promise.resolve().then(() => {
+        if (slice === current) slice = undefined;
+      });
+    }
+    const batch = slice,
+      expected = revision;
+    if (batch.running) return;
+    batch.running = true;
+    try {
+      for (const key of keys) {
+        if (revision !== expected || batch.count >= batchSize) break;
+        if (!staged.has(key)) continue;
+        if (timed && batch.count && performance.now() - batch.started >= 2)
+          break;
+        batch.count++;
+        start(key);
+      }
+    } finally {
+      batch.running = false;
+    }
+  }
   function schedule() {
     if (!staged.size || timer) return;
     const task = {
       handle: setTimeout(() => {
         if (timer !== task) return;
         timer = undefined;
-        // Starting a read may synchronously replace the entire generation.
-        const expected = revision;
-        const started = performance.now();
-        let count = 0;
-        for (const key of new Set([...focused, ...staged])) {
-          if (revision !== expected) break;
-          if (!staged.has(key)) continue;
-          start(key);
-          if (++count >= batchSize || performance.now() - started >= 2) break;
-        }
+        slice = undefined;
+        drain(new Set([...focused, ...staged]), true);
         schedule();
       }, 0),
     };
@@ -74,23 +93,9 @@ export function createViewportReads(
     retain,
     dispatch(size: number, focus: ReadonlySet<string>) {
       focused = focus;
-      // Synchronous declarations from several owners share one eager slice.
-      const expected = ++revision;
-      if (!eager) {
-        const slice = (eager = { count: 0 });
-        void Promise.resolve().then(() => {
-          if (eager === slice) eager = undefined;
-        });
-      }
-      const slice = eager;
-      for (const key of size <= batchSize
-        ? new Set([...focus, ...staged])
-        : focus) {
-        if (revision !== expected || slice.count >= batchSize) break;
-        if (!staged.has(key)) continue;
-        slice.count++;
-        start(key);
-      }
+      revision++;
+      const large = size > batchSize;
+      drain(large ? focus : new Set([...focus, ...staged]), large);
       cancelIdleTimer();
       schedule();
     },
