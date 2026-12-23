@@ -1,5 +1,19 @@
 # @pretable/react
 
+## 0.25.0
+
+### Minor Changes
+
+- Follow changing values in a read-only grouped remote grid with `notifications: true`, `liveValues: true` and a compatible provider. Pretable updates rows, group aggregates and requested totals together when the server confirms that membership, order and counts are unchanged. ([#672](https://github.com/cacheplane/pretable/pull/672))
+
+  Readers can pause and resume updates. Verified changes keep selected row IDs, focus and scroll position, and clear cell ranges. Structural changes and gaps require Refresh. Existing grids keep explicit Refresh by default.
+
+### Patch Changes
+
+- Updated dependencies [[`fa911c0`](https://github.com/cacheplane/pretable/commit/fa911c0ed5da0a1bcd1abee91bf25876e99651a6)]:
+  - @pretable/core@0.25.0
+  - @pretable/ui@0.25.0
+
 ## 0.24.3
 
 ### Patch Changes
