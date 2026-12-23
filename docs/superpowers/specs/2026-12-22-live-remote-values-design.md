@@ -1,6 +1,6 @@
 # Following live values in a grouped remote grid
 
-**Design for review · December 23, 2026 · baseline 0.24.3**
+**Approved design · December 23, 2026 · baseline 0.24.3**
 
 A reader following an order should see its amount and the totals change
 together without losing keyboard focus or scroll position.
@@ -27,7 +27,7 @@ describe [provider requirements](#what-the-server-must-confirm),
 [controls](#reader-controls), [selection](#selection-and-copy) and
 [acceptance checks](#acceptance-evidence-needed).
 
-## Proposals for review
+## View behavior
 
 | Question                      | Proposed behavior                                                                                                                                            |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -111,7 +111,7 @@ that checkpoint nor a list of changed IDs certifies stable ordering.
 ### Proposed integration
 
 Keep the [existing notification option](../../../packages/core/src/remote/model-types.ts)
-and its status union unchanged. The names below are proposals for review.
+and its status union unchanged. See the [provider reference](../../../status/remote-datasets/live-values.md) for the implemented API.
 
 - Require both `notifications: true` and `liveValues: true` on the model.
   Never turn on a subscription from `liveValues` alone. With a missing or
@@ -504,8 +504,9 @@ loaded records.
 
 The [0.24.3 baseline](../../../status/remote-datasets/acceptance.md) passed
 the release browser tests, calibrated scrolling and 10,000-cycle checks.
-Before implementation, record the outstanding speech and focus observations
-with NVDA/Firefox and VoiceOver/Safari. Repeat across live updates and recovery.
+Human speech and focus observations with NVDA/Firefox and VoiceOver/Safari
+remain outstanding for both the baseline and live updates. See the
+[validation record](../../../status/remote-datasets/live-validation.md).
 
 ### Controls and compatibility
 

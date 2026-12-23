@@ -82,8 +82,8 @@ See the current [core changelog](packages/core/CHANGELOG.md),
 ## Grouped remote browsing
 
 The grid requests visible ranges within groups and prioritizes keyboard
-targets. Rows, exact child counts and server aggregates stay on one version
-until readers refresh or change the query. Optional ordered notifications
+targets. By default, rows, exact child counts and server aggregates stay on one
+version until readers refresh or change the query. Optional ordered notifications
 signal when updates are available or a gap requires refresh.
 
 Row selection survives scrolling and collapse. Refreshing or changing the
@@ -108,35 +108,34 @@ Chromium, WebKit and Firefox.
 See the [research](docs/research/2026-11-19-remote-datasets-research.md) and
 [grouped browsing design](docs/superpowers/specs/2026-11-19-remote-datasets-design.md).
 
+## Live remote values for 0.25.0
+
+[Live values](status/remote-datasets/live-values.md) let readers follow an order
+without losing their place. [#672](https://github.com/cacheplane/pretable/pull/672)
+adds a separate opt-in alongside ordered notifications. The server must confirm
+that identities, membership, order and counts stayed fixed across the whole
+authorized result. Otherwise readers use Refresh.
+
+- One model starts at most one automatic pull per second. Pause and Resume
+  apply to every view that shares it.
+- Rows, ancestor aggregates and requested totals change together. Verified
+  updates preserve selected row IDs, focus and scroll position. They clear
+  cell ranges. An export already in progress keeps its original version.
+- Manual windows, notification-only providers and existing grids keep their
+  behavior. See the [design](docs/superpowers/specs/2026-12-22-live-remote-values-design.md)
+  and [validation record](status/remote-datasets/live-validation.md).
+
 ## Recommended next step
 
-**Finish grouped browsing validation and review opt-in live values.**
-Readers should be able to follow an order without losing their place or
-seeing a total from a different version. Today's [notifications](status/remote-datasets/notifications.md)
-signal changes and detect gaps. Readers still choose when to refresh.
-
-1. **Verify screen-reader behavior.** Use the five grouped browsing scenarios.
-   Record loading, Retry, expansion and focus restoration using
-   [NVDA/Firefox and VoiceOver/Safari](status/remote-datasets/accessibility.md#human-checks-still-required).
-2. **Review the [live values design](docs/superpowers/specs/2026-12-22-live-remote-values-design.md).**
-   Keep explicit Refresh as the default. With both app and provider opt-in,
-   automatically fetch a consistent update after an ordered notice. Start
-   at most one live pull per second per model, including retries. Offer Pause
-   and Resume. Keep selected row IDs and clear cell ranges on verified updates.
-   Require proof that identities, membership, order and group counts
-   are unchanged across the entire authorized result. Present the changed
-   values, ancestor aggregates and requested totals together. Preserve focus
-   and the scroll anchor. Keep existing exports on their original version.
-3. **Prove recovery.** Compare each updated view with a fresh query at the
-   same version. Test duplicate notices, missed changes, disconnects, eviction
-   and access revocation. Require Refresh for structural changes or gaps that
-   cannot be replayed. Clear inaccessible data immediately on revocation.
-
-This tests the version checks needed for future remote edits before adding
-write conflicts or rollback. Existing flat windows retain their current
-behavior. Grouped column headers are the next independent UI candidate. They
-would help wide tables now and give multi-measure pivots a place to show
-related values together.
+1. **Listen to the live controls.** Complete the
+   [NVDA/Firefox and VoiceOver/Safari checks](status/remote-datasets/accessibility.md#human-checks-still-required)
+   and repeat them through Pause, Resume, recovery and loss of access.
+2. **Profile larger live responses.** In the mounted fixture a visible
+   change took about 80 ms with 100-row blocks and about one second with
+   1,000-row blocks. Separate validation and layout time from time spent
+   yielding before tuning either. Keep the 8 ms processing limits.
+3. **Design grouped column headers.** They would help readers navigate wide
+   tables and give multi-measure pivots a place to show related values.
 
 ## Future work — remote scale, analytics, and collaboration
 
@@ -166,7 +165,7 @@ The remaining work reflects Pretable's own priorities.
 
 | Area                           | Pretable 0.24.3                                                                                  | Remaining gap                                                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Remote updates                 | Bounded ranges, server grouping, notifications and explicit refresh                              | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result       |
+| Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates              | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result       |
 | Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection. | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                      |
 | Analytics                      | One local row dimension, one column dimension and one measure, with totals and drill-through     | Multiple [pivot dimensions and measures][pivot], [server-computed pivots][remote-pivot] and version-bound server drill-through    |
 | Editing                        | Typed async editing, multi-range selection, validated paste and local undo/redo                  | [Fill handle][fill], range editing, cut, HTML paste and [row reordering][row-drag]                                                |
