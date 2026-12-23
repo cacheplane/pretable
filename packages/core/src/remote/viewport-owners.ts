@@ -24,6 +24,7 @@ interface Options<TRow extends object> {
     focus: ReadonlyMap<string, number>,
   ): void;
   publish(): void;
+  scopesChanged?(): void;
   retry(
     run: () => Promise<void>,
     wantsSummary?: (scope: Scope) => boolean,
@@ -393,12 +394,13 @@ export function createViewportOwners<TRow extends object>(
       demandViewport: (viewport) => demand(owner, viewport),
       retry: () => retry(owner),
       setSummaryScopes(scopes) {
-        if (owners.has(owner))
-          owner.scopes = new Set(
-            (["filtered", "all"] as const).filter((scope) =>
-              scopes.includes(scope),
-            ),
-          );
+        if (!owners.has(owner)) return;
+        owner.scopes = new Set(
+          (["filtered", "all"] as const).filter((scope) =>
+            scopes.includes(scope),
+          ),
+        );
+        options.scopesChanged?.();
       },
       presented(generation) {
         view?.presented(generation);
@@ -411,6 +413,7 @@ export function createViewportOwners<TRow extends object>(
         clearIntent(owner);
         retention.dropGlobal(owner.key);
         owner.release?.();
+        if (owner.scopes.size) options.scopesChanged?.();
         if (active && !disposed) {
           const next = union();
           options.apply(
@@ -434,9 +437,11 @@ export function createViewportOwners<TRow extends object>(
     }
   }
 
-  function reset(generation?: number) {
+  function reset(generation?: number, deferBarrier = false) {
     retire();
-    barrier.reset();
+    // On denial the facade must publish the purged model and export state
+    // before cancelling the attempt can invoke presentation callbacks.
+    if (!deferBarrier) barrier.reset();
     for (const owner of owners) {
       if (generation === undefined || owner.intent?.generation === generation)
         clearIntent(owner);
@@ -454,6 +459,14 @@ export function createViewportOwners<TRow extends object>(
     summaryScopes: () =>
       new Set([...owners].flatMap((owner) => [...owner.scopes])),
     pending: reads.pending,
+    // A verified successor has exactly the same resident intervals. Any
+    // accepted miss will be staged again, including an earlier failed read.
+    transferKeys: () =>
+      new Set(
+        [...wanted.keys()].filter(
+          (key) => !retention.cache.get(retention.visible, key),
+        ),
+      ),
     has: (key: string) => wanted.has(key),
     focusOrder: (key: string) => focused.get(key),
     prepare: (

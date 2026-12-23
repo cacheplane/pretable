@@ -62,6 +62,7 @@ export interface CacheRecord {
   readonly bytes?: number;
   readonly entries?: number;
   readonly metadataBytes?: number;
+  readonly evidenceBytes?: number;
   readonly address?: PayloadAddress;
   readonly protected?: boolean;
   readonly tier?: "cold" | "overscan" | "prefetch";
@@ -148,6 +149,23 @@ export class RemoteCache {
   private scopes = new Set<number>();
   private epoch = 0;
   private stamp = 0;
+  // Shared payloads are still reachable by a retiring presentation. A change
+  // to viewport protection must not make those entries evictable.
+  private pinned?: ReadonlySet<unknown>;
+  pin(values: ReadonlySet<unknown>) {
+    this.pinned = values;
+    this.changed();
+    return () => {
+      if (this.pinned === values) {
+        this.pinned = undefined;
+        this.changed();
+      }
+    };
+  }
+  isPinned(record: CacheRecord) {
+    return this.pinned?.has(record.value) ?? false;
+  }
+
   private plans = new WeakMap<CachePlan, Prepared>();
   private readonly leases = new Map<object, number>();
   private ingressBytes = 0;
@@ -288,6 +306,7 @@ export class RemoteCache {
       readonly key: string;
     }[];
     readonly releaseScopes?: readonly number[];
+    readonly openScope?: number;
     readonly expectedEpoch?: number;
   }): CachePreparation {
     // Even a refused successor revokes the previous speculative candidate.
@@ -320,6 +339,15 @@ export class RemoteCache {
         if (!scopes.delete(scope)) return failure("unknown-scope");
         for (const [key, retained] of records)
           if (retained.record.scope === scope) remove(key);
+      }
+      if (input.openScope !== undefined) {
+        if (
+          !safe(input.openScope) ||
+          scopes.size >= 2 ||
+          scopes.has(input.openScope)
+        )
+          return failure("unknown-scope");
+        scopes.add(input.openScope);
       }
       for (const drop of input.drops ?? [])
         remove(identity(drop.scope, drop.key));
@@ -413,6 +441,7 @@ export class RemoteCache {
               ([key, r]) =>
                 !added.has(key) &&
                 !r.record.protected &&
+                !this.isPinned(r.record) &&
                 !intentKinds.has(r.record.kind),
             )
             .sort(
@@ -483,6 +512,10 @@ export class RemoteCache {
     } catch {
       return failure(this.epoch !== epoch ? "stale-plan" : "invalid-cost");
     }
+  }
+
+  valid(plan: CachePlan) {
+    return this.plans.get(plan)?.epoch === this.epoch;
   }
 
   /** Adapter validates its own participants before commit and synchronously

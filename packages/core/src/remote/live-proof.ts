@@ -24,7 +24,7 @@ function check(condition: unknown): asserts condition {
   if (!condition) throw new Error("invalid live proof");
 }
 type Scope = PretableRemoteSummary["scope"];
-interface LiveCapture<TRow extends object, TColumns> {
+export interface LiveCapture<TRow extends object, TColumns> {
   readonly request: PretableRemoteLiveRequest<TColumns>;
   readonly ranges: readonly PretableRemoteRange<TRow>[];
   readonly groups: ReadonlyMap<string, ModelGroup>;
@@ -262,3 +262,13 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
     groupEvidenceBytes,
   };
 }
+
+export type VerifiedLiveProof<TRow extends object, TColumns> = Extract<
+  ReturnType<typeof validateLiveSteps<TRow, TColumns>> extends Generator<
+    void,
+    infer T
+  >
+    ? T
+    : never,
+  { kind: "verified" }
+>;

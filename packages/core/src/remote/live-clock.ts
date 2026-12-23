@@ -26,8 +26,11 @@ interface LiveOperation<T> {
     cursor: string,
     signal: PretableRemoteSignal,
   ): Promise<PretableRemoteResult<T>>;
-  /** Resolve after presentation or discard. For a coverage retry, wake without committing. */
-  accept(value: T, cursor: string): Promise<void>;
+  /** Return the presentation barrier after commit, or wake without committing for a coverage retry. */
+  accept(
+    value: T,
+    cursor: string,
+  ): Promise<void | { presented: Promise<void> }>;
   /** Release any uncommitted session, including an untrusted late success. */
   discard(value: unknown): void;
   /** Bound to the original owner. Denials can arrive after cancellation. */
@@ -150,33 +153,34 @@ export function createLiveClock<T>(options: Options<T>) {
       return operation.pull(cursor, signal);
     }
     try {
-      const result = await options.schedule<T>(
-        {
-          kind: "live",
-          generation,
-          key: "live",
-          signal: owner.signal,
-          acceptanceDone,
-          onDeadline(value) {
-            deadline = value;
+      let result: PretableRemoteResult<T> | undefined =
+        await options.schedule<T>(
+          {
+            kind: "live",
+            generation,
+            key: "live",
+            signal: owner.signal,
+            acceptanceDone,
+            onDeadline(value) {
+              deadline = value;
+            },
+            onLateResult(result) {
+              if (!result.ok && result.error.code === "unauthorized")
+                fail(result.error);
+            },
+            onDiscardedResult: (value) => operation.discard(value),
           },
-          onLateResult(result) {
-            if (!result.ok && result.error.code === "unauthorized")
-              fail(result.error);
+          (signal) => {
+            const request = dispatch(signal);
+            // Aborting settles the scheduler subscriber immediately. A provider
+            // ignoring abort still owns the only live pull until this settles.
+            physical = request.then(
+              () => {},
+              () => {},
+            );
+            return request;
           },
-          onDiscardedResult: (value) => operation.discard(value),
-        },
-        (signal) => {
-          const request = dispatch(signal);
-          // Aborting settles the scheduler subscriber immediately. A provider
-          // ignoring abort still owns the only live pull until this settles.
-          physical = request.then(
-            () => {},
-            () => {},
-          );
-          return request;
-        },
-      );
+        );
       if (!result.ok) return fail(result.error);
       try {
         if (!current()) return;
@@ -186,10 +190,18 @@ export function createLiveClock<T>(options: Options<T>) {
           () => !disposed,
           () => fail({ code: "timeout" }),
         );
-        if (current()) await operation.accept(result.value, cursor!);
+        const accepted =
+          current() && (await operation.accept(result.value, cursor!));
+        if (accepted && committed) {
+          // Presentation owns its retirement credit. Return the raw body and
+          // serialized copy workspace so viewport reads can continue on B.
+          result = undefined;
+          consumed();
+          await accepted.presented;
+        }
         current();
       } finally {
-        if (!committed) operation.discard(result.value);
+        if (!committed && result) operation.discard(result.value);
       }
     } catch {
       fail({ code: "invalid-response" });

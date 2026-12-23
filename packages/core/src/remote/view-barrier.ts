@@ -120,6 +120,7 @@ export function createViewBarrier<TRow extends object>() {
     }
     return {
       ready,
+      valid: () => active && checked === revision,
       cancel,
       commit() {
         // No callbacks between the caller's final readiness check and the

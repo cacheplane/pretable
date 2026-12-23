@@ -1,3 +1,5 @@
+import { createLiveCoordinator } from "./live-coordinator";
+import { watchRecord } from "./live-admission";
 import { createViewportOwners } from "./viewport-owners";
 import { createNotificationWatch } from "./notification-watch";
 import { wireBytesSteps } from "./wire-cost";
@@ -30,7 +32,10 @@ import type {
   PretableRemoteQuery,
   PretableRemoteResult,
   PretableRemoteSession,
+  PretableRemoteWatchedSession,
 } from "./types";
+
+let nextContinuity = 0;
 
 /** Creates an explicitly owned headless server read model. Construction and all
  * synchronous reads are inert; call setQuery and declare viewport demand.
@@ -40,12 +45,17 @@ export function createRemoteModel<TRow extends object, TColumns>(
   provider: PretableRemoteProvider<TRow, TColumns>,
   options: PretableRemoteModelOptions = {},
 ): PretableRemoteModel<TRow, TColumns> {
-  const feed = options.notifications ? provider.notifications : undefined;
+  let feed = options.notifications ? provider.notifications : undefined;
   if (
     options.notifications &&
     (typeof feed?.watch !== "function" || typeof feed.open !== "function")
-  )
-    throw new TypeError("Remote notifications are unsupported");
+  ) {
+    if (!options.liveValues)
+      throw new TypeError("Remote notifications are unsupported");
+    feed = undefined;
+  }
+  let continuityId = ++nextContinuity;
+  let rangeDenied = false;
   const blockSize =
     options.blockSize ?? Math.min(100, provider.capabilities.maxRangeSize);
   if (
@@ -63,6 +73,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     retention,
     blockSize,
     publish,
+    scopesChanged: () => live?.coverageChanged(),
     apply,
     retry,
     snapshot: () => snapshot,
@@ -155,10 +166,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
     );
     return true;
   }
+  const prepareResponse = createPreparationQueue();
   const sessionController = createRemoteSessionController(provider, {
     notifications: feed,
     onRetiredDenial: clearMatchingExport,
-    prepareResponse: createPreparationQueue(),
+    prepareResponse,
     responseBytes: retention.cache.limits.responseBytes,
     reserveAdmission: (input) =>
       retention.reserveIncomingSteps(
@@ -172,6 +184,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
     rootRangeSize: blockSize,
     now: options.now,
     onReset(event) {
+      continuityId = ++nextContinuity;
+      rangeDenied = event.reason === "range-unauthorized";
       // Measurement IDs do not encode branch membership. A range denial
       // invalidates derived identities but retains unrelated authorized rows.
       if (
@@ -232,7 +246,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       ) {
         retention.close(event.generation);
         retention.clearIntent();
-        viewports.reset(event.generation);
+        viewports.reset(event.generation, true);
         summaryPending.clear();
         refusedSummaries.clear();
       }
@@ -478,7 +492,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       }
     },
   });
-  const viewCache = new ModelViewCache<TRow>();
+  let viewCache = new ModelViewCache<TRow>();
   let snapshot = createModelView(
     sessionController.getSnapshot(),
     retention,
@@ -491,14 +505,46 @@ export function createRemoteModel<TRow extends object, TColumns>(
   );
   let watchGeneration: number | undefined;
   let feedStatus: PretableRemoteNotificationStatus = "off";
+  const live:
+    ReturnType<typeof createLiveCoordinator<TRow, TColumns>> | undefined =
+    options.liveValues
+      ? createLiveCoordinator<TRow, TColumns>({
+          source:
+            feed && typeof provider.liveValues?.pull === "function"
+              ? provider.liveValues
+              : undefined,
+          capabilities: provider.capabilities,
+          blockSize,
+          now: options.now ?? Date.now,
+          session: sessionController,
+          scheduler,
+          retention,
+          viewports,
+          prepareResponse,
+          snapshot: () => snapshot,
+          query: () => viewQuery,
+          notify,
+          clearDenied: clearMatchingExport,
+          install(candidate, projection) {
+            summaryPending.clear();
+            refusedSummaries.clear();
+            snapshot = candidate;
+            viewCache = projection;
+            watchGeneration = candidate.generation;
+            feedStatus = "checking";
+          },
+          startWatch,
+        })
+      : undefined;
   const watcher =
     feed &&
     createNotificationWatch(
-      (request) => feed.watch(request),
+      (request) => feed!.watch(request),
       (status) => {
         if (disposed || watchGeneration === undefined || feedStatus === status)
           return;
         feedStatus = status;
+        if (status === "refresh-required") live?.failed();
         notify();
       },
       sessionController.checkExpiry,
@@ -513,6 +559,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         snapshot.refreshState === "available"
           ? "refresh-required"
           : "off";
+      live?.stop(feedStatus === "refresh-required");
       watcher.stop();
       return;
     }
@@ -520,35 +567,36 @@ export function createRemoteModel<TRow extends object, TColumns>(
     const generation = (watchGeneration = snapshot.generation);
     const session = sessionController.watchedSession();
     feedStatus = "refresh-required";
-    if (!session) return;
+    if (!session) return live?.failed();
     // Leave enough ingress for at least one data read and its owned copy.
     // A retiring attempt can outlive its view, so its charge is independent.
     const cache = retention.cache;
     const { ingressBytes, responseBytes } = cache.limits;
-    if (ingressBytes < 2 * responseBytes + 1024) return;
+    if (ingressBytes < 2 * responseBytes + 1024) return live?.failed();
     const lease = cache.reserveIngress(1024);
-    if (!lease) return;
-    const key = "watch:" + generation;
+    if (!lease) return live?.failed();
     const previousCapacity = retention.capacity;
     const plan = retention.prepare({
-      additions: [
-        {
-          scope: -1,
-          kind: "external",
-          key,
-          value: undefined,
-          metadataBytes: 4096 + wireBytes(session),
-        },
-      ],
+      additions: [watchRecord(generation, session)],
     });
     retention.capacity = previousCapacity;
     if (!plan || plan.evictions.length || !plan.commit()) {
       plan?.discard();
       cache.releaseIngress(lease);
-      return;
+      return live?.failed();
     }
     feedStatus = "checking";
-    watcher.start(
+    startWatch(session, generation, lease);
+  }
+  function startWatch(
+    session: PretableRemoteWatchedSession,
+    generation: number,
+    lease: object,
+    required?: string,
+  ) {
+    const key = "watch:" + generation;
+    const { cache } = retention;
+    watcher!.start(
       session,
       (error) => {
         sessionController.watchError(generation, error);
@@ -559,6 +607,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         retention.dropGlobal(key);
         scheduler.wake();
       },
+      live?.watch(generation, session, required),
     );
   }
   const exportController =
@@ -585,6 +634,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   // A retired result can still own a CSV after the next view is accepted.
   // Apply session revocation first so its visible state clears atomically.
   function clearMatchingExport(denied: PretableRemoteSession) {
+    const revoke = () => live?.revoke(denied);
     const captured = exportController?.handle.getSnapshot().request?.session;
     if (
       captured &&
@@ -592,7 +642,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
       captured.queryKey === denied.queryKey &&
       captured.resultToken === denied.resultToken
     )
-      exportController?.clear();
+      exportController?.clear(revoke);
+    else revoke();
   }
   function publish() {
     if (disposed) return;
@@ -611,21 +662,38 @@ export function createRemoteModel<TRow extends object, TColumns>(
       viewCache,
       !!query && !queryRejected,
       projectionRevision,
+      continuityId,
     );
     const visible = snapshot;
     // Feed abort may synchronously trigger download. Stage the grid and
     // export snapshots first, then retire the feed before notifying observers.
     const clearExport = invalidateExport && exportController;
     invalidateExport = false;
-    if (clearExport) clearExport.clear(syncWatch);
-    else syncWatch();
+    const denied = rangeDenied;
+    rangeDenied = false;
+    const sync = () => {
+      if (denied) {
+        live?.failed();
+        viewports.revoke();
+      }
+      if (visible === snapshot) syncWatch();
+    };
+    if (clearExport) clearExport.clear(sync);
+    else sync();
+    if (visible === snapshot) live?.coverageChanged();
     if (visible === snapshot) notify();
   }
   function notify() {
     const expected = snapshot;
     const expectedFeed = feedStatus;
+    const expectedLive = live?.controller.getSnapshot();
     for (const listener of [...listeners]) {
-      if (disposed || snapshot !== expected || feedStatus !== expectedFeed)
+      if (
+        disposed ||
+        snapshot !== expected ||
+        feedStatus !== expectedFeed ||
+        expectedLive !== live?.controller.getSnapshot()
+      )
         break;
       if (listeners.has(listener)) {
         try {
@@ -687,7 +755,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         retention.dropGlobal("configuration");
         invalidateExport = true;
       }
-      viewports.reset();
+      viewports.reset(undefined, true);
       summaryPending.clear();
       refusedSummaries.clear();
       await sessionController.setQuery(input);
@@ -710,7 +778,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     retention.dropGlobal("configuration");
     query = next;
     queryKey = prepared.queryKey;
-    viewports.reset();
+    viewports.reset(undefined, true);
     summaryPending.clear();
     refusedSummaries.clear();
     retention.capacity = undefined;
@@ -826,6 +894,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   }
   return {
     ...(exportController && { exportJob: exportController.handle }),
+    ...(live && { liveValues: live.controller }),
     getSnapshot: () => snapshot,
     getNotificationStatus: () => feedStatus,
     getStatus: () => snapshot.status,
@@ -898,6 +967,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
     dispose() {
       if (disposed) return;
       disposed = true;
+      live?.dispose();
       retention.cache.views.dispose();
       command++;
       exportController?.dispose();

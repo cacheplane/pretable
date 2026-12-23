@@ -29,7 +29,7 @@ export function alignedModelBlock(
   return { route, start, end };
 }
 
-function projectResidents<TRow extends object>(
+function* projectResidentsSteps<TRow extends object>(
   ranges: RemoteSessionView<TRow>["ranges"],
   index: SparseIndex | undefined,
 ) {
@@ -46,17 +46,29 @@ function projectResidents<TRow extends object>(
     const branch =
       entries.get(routeKey) ?? new Map<number, PretableRemoteSlot<TRow>>();
     entries.set(routeKey, branch);
-    range.entries.forEach((node, offset) => {
+    for (const [offset, node] of range.entries.entries()) {
+      yield;
       if (node.kind === "leaf") leaves++;
       else groupCount++;
       branch.set(range.start + offset, Object.freeze({ kind: "loaded", node }));
       const rank = index?.rank(parent, range.start + offset);
       if (rank !== undefined) loaded.push(Object.freeze({ index: rank, node }));
-    });
+    }
   }
   loaded.sort((a, b) => a.index - b.index);
   Object.freeze(loaded);
   return { entries, loaded, leaves, groupCount };
+}
+
+function projectResidents<TRow extends object>(
+  ranges: RemoteSessionView<TRow>["ranges"],
+  index: SparseIndex | undefined,
+) {
+  const steps = projectResidentsSteps(ranges, index);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }
 
 /** A single projection per model. No snapshot, pending state or history is
@@ -72,6 +84,17 @@ export class ModelViewCache<TRow extends object> {
         residents: ReturnType<typeof projectResidents<TRow>>;
       }
     | undefined;
+
+  *stage(
+    { generation, view }: RemoteSessionSnapshot<TRow>,
+    groups: ModelRetention<TRow>["groups"],
+    index: SparseIndex,
+  ) {
+    if (!view) throw new Error("Missing remote candidate");
+    const { session, ranges } = view;
+    const residents = yield* projectResidentsSteps(ranges, index);
+    this.current = { generation, session, groups, index, ranges, residents };
+  }
 
   project(
     { generation, view }: RemoteSessionSnapshot<TRow>,
@@ -114,6 +137,8 @@ export function createModelView<TRow extends object, TColumns>(
   cache = new ModelViewCache<TRow>(),
   hasQuery = false,
   projectionRevision = 0,
+  continuityId?: number,
+  acceptedGeneration = retention.visible,
 ): PretableRemoteModelSnapshot<TRow> {
   const view = state.view;
   const groups = retention.groups;
@@ -175,7 +200,7 @@ export function createModelView<TRow extends object, TColumns>(
             !state.rootRefused
           ? ("pending" as const)
           : ("available" as const),
-    ...(view ? { acceptedGeneration: retention.visible } : {}),
+    ...(view ? { acceptedGeneration, continuityId } : {}),
     rootCount: view?.session.rootCount ?? 0,
     displayCount: index?.rowCount ?? 0,
     residentCount: leaves + groupCount,
