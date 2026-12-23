@@ -205,7 +205,7 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
   }
 
   // A retained ancestor can outlive its block. Validate it as a one-slot
-  // answer without recreating that block or adding it to resident evidence.
+  // answer and bind the evidence to the retained topology, not the block.
   const pending = new Set<string>();
   for (const { id } of request.groups) {
     yield;
@@ -218,7 +218,11 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
       prior &&
         pending.delete(group.id) &&
         ordinal === prior.ordinal &&
-        group.childCount === prior.childCount,
+        group.childCount === prior.childCount &&
+        group.leafCount === prior.leafCount &&
+        (group.leafCount === undefined ||
+          prior.route.length !== query.rowGroups.length ||
+          group.leafCount === group.childCount),
     );
     const route = prior.route.slice(0, -1);
     const siblingCount = route.length
@@ -232,6 +236,7 @@ export function* validateLiveSteps<TRow extends object, TColumns>(
       false,
     );
     yield* complete(group.aggregates);
+    validator.retainGroup(group, ordinal);
   }
   const scopes = new Set(request.scopes);
   for (const summary of proof.summaries) {

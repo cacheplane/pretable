@@ -142,6 +142,7 @@ export function materializeOrders(version: Version) {
           id,
           route: path,
           ordinal: entries.length,
+          leafCount: group.leafCount,
           childCount,
           parent: route.length ? key : null,
         });

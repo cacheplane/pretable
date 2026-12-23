@@ -79,6 +79,63 @@ describe("bounded live proof", () => {
       }
     },
   );
+  it.each(["North", "Europe"])(
+    "rejects a changed leaf count on retained %s",
+    (label) => {
+      const input = capture("A", "B", [leaves]);
+      const response = verified(proveOrders(input.request));
+      const groups = response.groups.map((item) =>
+        item.group.label === label
+          ? { ...item, group: { ...item.group, leafCount: 999 } }
+          : item,
+      );
+      expect(() =>
+        finish(validateLiveSteps(input, { ...response, groups }, 1e6)),
+      ).toThrow();
+    },
+  );
+  it("checks certified group values on reread until their topology is evicted", () => {
+    const input = capture("A", "B");
+    const proof = verified(
+      finish(validateLiveSteps(input, proveOrders(input.request), 1e6)),
+    );
+    const fresh = materializeOrders("B").read(desks);
+    const entries = fresh.entries.map((node) => {
+      if (node.kind !== "group" || node.label !== "North") return node;
+      const sum = node.aggregates.sum!;
+      if (sum.state !== "ready") throw Error("expected complete sum");
+      expect(sum.value).toBe(35);
+      return { ...node, aggregates: { sum: { ...sum, value: 999 } } };
+    });
+    const changed = { ...fresh, entries };
+    const { validator } = proof;
+    validator.retainTopology([...input.groups.values()], input.groups);
+    expect(validator.acceptRange(fresh, changed)).toEqual({
+      ok: false,
+      error: { code: "consistency" },
+    });
+    expect(validator.acceptRange(fresh, fresh).ok).toBe(true);
+    validator.releaseRange(desks.route, desks.start, desks.end);
+    expect(validator.acceptRange(fresh, changed).ok).toBe(false);
+    validator.releaseRange(leaves.route, leaves.start, leaves.end);
+    validator.retainTopology([], new Map());
+    expect(validator.acceptRange(fresh, changed).ok).toBe(true);
+  });
+  it("rejects a retained group moved to an uncached sibling position", () => {
+    const input = capture("A", "B");
+    const proof = verified(
+      finish(validateLiveSteps(input, proveOrders(input.request), 1e6)),
+    );
+    const fresh = materializeOrders("B").read(desks);
+    const retained = new Map(input.groups);
+    retained.delete(String(fresh.entries[1]!.id));
+    proof.validator.retainTopology([...retained.values()], retained);
+    const moved = { ...fresh, start: 1, entries: [fresh.entries[0]!] };
+    expect(proof.validator.acceptRange(moved, moved)).toEqual({
+      ok: false,
+      error: { code: "consistency" },
+    });
+  });
   it("refuses an equal-count reorder outside the only requested interval", () => {
     const input = capture("C", "D", [{ ...root, start: 1 }]);
     const request = { ...input.request, groups: [] };

@@ -18,6 +18,7 @@ import type {
 } from "./types";
 
 export interface ModelGroup extends SparseGroup {
+  readonly leafCount?: number;
   readonly route: PretableRemoteRoute;
 }
 const addressKey = (r: {
@@ -327,6 +328,9 @@ export class ModelRetention<TRow extends object> {
               ordinal: range.start + offset,
               route: node.route,
               childCount: node.childCount,
+              ...(node.leafCount === undefined
+                ? {}
+                : { leafCount: node.leafCount }),
             }),
           );
       }

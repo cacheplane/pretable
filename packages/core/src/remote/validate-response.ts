@@ -13,6 +13,7 @@ import {
 import type {
   PretableRemoteAggregateValue,
   PretableRemoteError,
+  PretableRemoteGroup,
   PretableRemoteQuery,
   PretableRemoteRange,
   PretableRemoteRangeRequest,
@@ -237,8 +238,11 @@ export function createResponseValidator<TRow extends object, TColumns>(
 ) {
   const query = snapshotWire(queryInput),
     session = snapshotWire(sessionInput);
-  // Evidence is owned by retained ranges, not a historical hash journal. Task7
-  // must account for these nodes/counts/summaries alongside the published cache.
+  // Retained topology can outlive a block. Its certified live values must
+  // agree with a later read of that position until the group is forgotten.
+  const certified = new Map<string, PretableRemoteGroup>();
+  const certifiedOrdinals = new Map<string, number>();
+  const positionKey = (route: string, ordinal: number) => ordinal + ":" + route;
   const ranges = new Map<string, PretableRemoteRange<TRow>>();
   const summaries = new Map<string, PretableRemoteSummary>();
   const indexed = new RangeEvidence<TRow>();
@@ -380,6 +384,9 @@ export function createResponseValidator<TRow extends object, TColumns>(
         yield* aggregateValues(node.aggregates);
         // The group descriptor also supplies the count when neither topology
         // nor an already retained child range can establish it.
+        const certifiedOrdinal = certifiedOrdinals.get(node.id);
+        if (certifiedOrdinal !== undefined && certifiedOrdinal !== ordinal)
+          fail("consistency");
         position = indexed.find(node);
         const childCount = routeCount(childRoute, () => position);
         if (childCount !== undefined && childCount !== node.childCount)
@@ -398,7 +405,11 @@ export function createResponseValidator<TRow extends object, TColumns>(
       }
       check(!newIds.has(id));
       newIds.add(id);
-      const old = indexed.at(route, ordinal);
+      const old =
+        indexed.at(route, ordinal) ??
+        (node.kind === "group" && certified.size
+          ? certified.get(positionKey(route, ordinal))
+          : undefined);
       if (
         (old && !(yield* equalWireSteps(old, node))) ||
         (position !== undefined &&
@@ -590,7 +601,26 @@ export function createResponseValidator<TRow extends object, TColumns>(
         });
       }
     },
+    retainGroup(group: PretableRemoteGroup, ordinal: number) {
+      const parent = canonicalRemoteRoute(group.route.slice(0, -1));
+      certified.set(positionKey(parent, ordinal), group);
+      certifiedOrdinals.set(group.id, ordinal);
+    },
     retainTopology(nodes: typeof topology, lookup?: typeof topologyLookup) {
+      if (certified.size && (!lookup || lookup !== topologyLookup)) {
+        const retained =
+          lookup ??
+          new Set(
+            nodes.map((node) =>
+              groupIdFromCanonicalRoute(canonicalRemoteRoute(node.route)),
+            ),
+          );
+        for (const [key, group] of certified)
+          if (!retained.has(group.id)) {
+            certified.delete(key);
+            certifiedOrdinals.delete(group.id);
+          }
+      }
       topology = nodes;
       topologyLookup = lookup;
     },
@@ -632,6 +662,8 @@ export function createResponseValidator<TRow extends object, TColumns>(
     dispose() {
       ranges.clear();
       indexed.clear();
+      certified.clear();
+      certifiedOrdinals.clear();
       topologyLookup = undefined;
       summaries.clear();
       topology = [];
