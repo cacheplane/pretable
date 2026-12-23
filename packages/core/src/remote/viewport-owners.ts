@@ -143,10 +143,13 @@ export function createViewportOwners<TRow extends object>(
     options.prioritize(new Set(wanted.keys()), focused);
     reads.dispatch(wanted.size, new Set(focused.keys()));
   }
-  function sync(next: Map<string, ModelBlock>) {
+  function retain(next: Map<string, ModelBlock>) {
     wanted = next;
     reads.retain(next);
     for (const owner of owners) settle(owner);
+  }
+  function sync(next: Map<string, ModelBlock>) {
+    retain(next);
     options.cancel(new Set(next.keys()));
     if (disposed || wanted !== next) return;
     prioritize();
@@ -259,12 +262,19 @@ export function createViewportOwners<TRow extends object>(
         ),
       );
       if (!completion) return refuse();
+      const superseded = !!owner.refused;
+      if (superseded) {
+        if (owner === direct && retention.capacity === owner.capacity)
+          retention.capacity = undefined;
+        owner.refused = owner.capacity = undefined;
+      }
       if (owner.accepted?.focusIndex !== focusIndex) {
         owner.accepted = viewport;
         owner.focus = project(viewport)?.focus;
         owner.order = ++sequence;
         prioritize();
       }
+      if (superseded) publish();
       return completion.promise;
     }
     const address = project(viewport);
@@ -452,7 +462,10 @@ export function createViewportOwners<TRow extends object>(
     ) => barrier.prepare(options.snapshot().generation, candidate, signal),
     revoke: barrier.revoke,
     scheduleReplay,
-    prune(keep: (block: ModelBlock) => boolean) {
+    prune(
+      keep: (block: ModelBlock) => boolean,
+      reason: "projection" | "denial" = "projection",
+    ) {
       for (const owner of owners) {
         for (const [key, block] of owner.blocks)
           if (!keep(block)) owner.blocks.delete(key);
@@ -461,7 +474,14 @@ export function createViewportOwners<TRow extends object>(
         owner.projectionChanged = true;
         owner.refused = owner.capacity = undefined;
       }
-      sync(union());
+      const next = union();
+      if (reason === "denial") {
+        // The session already owns cancellation. During its reset callback we
+        // must not change the staged snapshot or dispatch before publication.
+        retain(next);
+        for (const key of focused.keys())
+          if (!next.has(key)) focused.delete(key);
+      } else sync(next);
     },
     reset,
     retire,

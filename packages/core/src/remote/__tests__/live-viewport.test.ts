@@ -8,6 +8,7 @@ import {
   capabilities,
   query,
   session,
+  summary,
   type Columns,
   type Row,
 } from "./fixtures/responses";
@@ -21,14 +22,14 @@ const tick = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 
-async function ready() {
+async function ready(input = query) {
   const f = createDeferredProvider<Row, Columns>(capabilities);
   const model = createRemoteModel(f.provider, {
     blockSize: 1,
     liveValues: true,
     limits: { responseBytes: 8192, ingressBytes: 40960 },
   });
-  const start = model.setQuery(query);
+  const start = model.setQuery(input);
   f.opens[0]!.resolve({
     ok: true,
     value: {
@@ -575,3 +576,55 @@ it.each(["together", "separate", "reentrant"])(
     expect(calls).toEqual(["1", "2", "3", "4", "0"]);
   },
 );
+
+it("publishes a range denial and purges totals before an aborted summary can reenter", async () => {
+  const f = await ready({
+    ...query,
+    aggregates: [{ id: "sum", columnId: "value" }],
+  });
+  const filtered = f.model.requestSummary("filtered");
+  const request = f.summaries[0]!;
+  request.resolve({
+    ok: true,
+    value: { ...summary(), ...request.request.session },
+  });
+  await filtered;
+  expect(f.model.getSnapshot().getSummary("filtered").state).toBe("ready");
+
+  const all = f.model.requestSummary("all");
+  const observed = vi.fn();
+  f.summaries[1]!.signal.addEventListener("abort", () => {
+    const snapshot = f.model.getSnapshot();
+    observed(snapshot.getSummary("filtered").state, snapshot.error);
+  });
+  const read = f.model.registerView!().demandViewport({ start: 1, end: 2 });
+  const error = { code: "unauthorized", scope: "range" } as const;
+  f.reads[1]!.resolve({ ok: false, error });
+  await Promise.all([read, all]);
+  expect(observed).toHaveBeenCalledExactlyOnceWith("unavailable", error);
+  f.model.dispose();
+});
+
+it("returns retry ownership to accepted bounds after a refused replacement", async () => {
+  const f = await ready();
+  const view = f.model.registerView!();
+  const request = { start: 1, end: 2 };
+  const first = view.demandViewport(request);
+  await view.demandViewport({ start: 0, end: 65 });
+  expect(view.capacity).toBe("minimum-visible-too-large");
+  const changes = vi.fn();
+  f.model.subscribe(() => changes(view.capacity));
+  const same = view.demandViewport(request);
+  expect(view.capacity).toBeUndefined();
+  expect(changes).toHaveBeenCalledExactlyOnceWith(undefined);
+  f.reads[1]!.resolve({ ok: false, error: { code: "timeout" } });
+  await Promise.all([first, same]);
+  await view.demandViewport({ ...request, focusIndex: 1 });
+  expect(f.starts()).toEqual([1]);
+  const retry = view.retry();
+  expect(f.starts()).toEqual([1, 1]);
+  f.fill(2);
+  await retry;
+  expect(f.model.readSlot(1)?.kind).toBe("loaded");
+  f.model.dispose();
+});

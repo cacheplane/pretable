@@ -197,7 +197,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
               canonicalRemoteRoute(route.slice(0, parent.route.length)) ===
               canonicalRemoteRoute(parent.route),
           );
-        viewports.prune((block) => !deniedBranch(block.route));
+        viewports.prune((block) => !deniedBranch(block.route), "denial");
         const affected = [...retention.groups.values()].filter((group) =>
           deniedBranch(group.route),
         );
@@ -221,7 +221,10 @@ export function createRemoteModel<TRow extends object, TColumns>(
             });
         for (const scope of ["filtered", "all"])
           drops.push({ scope: retention.visible, key: `summary:${scope}` });
-        apply(retention.prepare({ drops, expanded }));
+        // denyRange already removed these ranges and their evidence. Calling
+        // evictRange again would replace the session snapshot before it can
+        // publish the denial to observers and run provider abort callbacks.
+        retention.prepare({ drops, expanded })?.commit();
       }
       if (
         event.reason === "session-unauthorized" ||
