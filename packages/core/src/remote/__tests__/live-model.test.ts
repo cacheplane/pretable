@@ -1102,3 +1102,123 @@ it("publishes logout immediately if access changes in the first frame commit", a
   expect(seen).toEqual([true]);
   model.dispose();
 });
+
+it.each(["refresh", "logout"] as const)(
+  "charges all unchanged payloads displaced by %s until the stalled view releases",
+  async (reason) => {
+    const feed = stream();
+    const rootCount = 4;
+    let opens = 0;
+    const provider: PretableRemoteProvider<Row, Columns> = {
+      capabilities,
+      open: vi.fn(),
+      summary: vi.fn(),
+      release: vi.fn(async () => {}),
+      notifications: {
+        async open(_, queryKey) {
+          const version = opens++ ? "C" : "A";
+          return {
+            ok: true,
+            value: {
+              queryKey,
+              rootCount,
+              sessionId: version,
+              resultToken: version,
+              changes: { streamId: "flat", cursor: version },
+            },
+          };
+        },
+        watch: feed.watch,
+      },
+      async read(request) {
+        return {
+          ok: true,
+          value: {
+            ...request,
+            siblingCount: rootCount,
+            entries: Array.from({ length: rootCount }, (_, id) => ({
+              kind: "leaf",
+              id,
+              row: { value: id },
+            })),
+          },
+        };
+      },
+      liveValues: {
+        async pull({ base, target, ranges }) {
+          return {
+            ok: true,
+            value: {
+              kind: "verified",
+              base,
+              session: {
+                ...base,
+                sessionId: "B",
+                resultToken: "B",
+                changes: target,
+              },
+              stable: true,
+              groups: [],
+              summaries: [],
+              ranges: ranges.map((range) => ({ kind: "unchanged", ...range })),
+            },
+          };
+        },
+      },
+    };
+    const model = createRemoteModel(provider, {
+      notifications: true,
+      liveValues: true,
+      limits: { payloadEntries: rootCount },
+    });
+    const initial = model.setQuery(query);
+    await tick(50);
+    await initial;
+    await feed.checkpoint();
+    const revoke = vi.fn();
+    const view = model.registerView!({
+      deferRevocationRelease: true,
+      prepare: async () => ({
+        ready: () => true,
+        commit: vi.fn(),
+        cancel: vi.fn(),
+      }),
+      revoke,
+    });
+    await feed.change();
+    await tick(100);
+    const b = model.getSnapshot().generation;
+    expect(model.getStatus()).toMatchObject({ session: { resultToken: "B" } });
+    const before = model.getDiagnostics();
+    const replacement =
+      reason === "refresh"
+        ? model.refresh()
+        : model.setQuery({ ...query, authScope: "" });
+    await tick(100);
+    await replacement;
+    expect(revoke).toHaveBeenCalledOnce();
+    const held = model.getDiagnostics();
+    if (reason === "refresh") {
+      expect(model.getStatus()).toMatchObject({
+        state: "ready",
+        session: { resultToken: "C" },
+      });
+      expect(held.payloadEntries).toBe(rootCount);
+      expect(held.ingressBytes).toBe(before.ingressBytes + before.payloadBytes);
+      view.dispose();
+    } else {
+      expect(model.readSlot(0)).toBeUndefined();
+      expect(held.scopes).toBe(0);
+      expect(held.ingressBytes + held.payloadBytes).toBe(before.payloadBytes);
+      view.presented(b);
+    }
+    await tick(10);
+    expect(model.getDiagnostics().ingressBytes).toBe(
+      reason === "refresh" ? before.ingressBytes : 0,
+    );
+    expect(model.getDiagnostics().payloadEntries).toBe(
+      reason === "refresh" ? rootCount : 0,
+    );
+    model.dispose();
+  },
+);

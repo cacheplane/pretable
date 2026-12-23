@@ -154,21 +154,29 @@ export class RemoteCache {
   // stays charged to the cache until every participant releases its frame.
   private pinned?: {
     generation: number;
-    values: Set<unknown>;
+    values: WeakSet<object>;
     entries: number;
+    bytes: number;
+    metadata: number;
     waiting: Set<() => void>;
   };
   pin(generation: number, records: readonly CacheRecord[]) {
     const pinned = {
       generation,
-      values: new Set<unknown>(),
+      values: new WeakSet<object>(),
       entries: 0,
+      bytes: 0,
+      metadata: 0,
       waiting: new Set<() => void>(),
     };
     for (const record of records) {
       if (record.kind !== "payload") continue;
-      pinned.values.add(record.value);
+      // Only the view may retain the old snapshot after revocation. Keep
+      // identity evidence weak and the outstanding reservation value-free.
+      pinned.values.add(record.value as object);
       pinned.entries += record.entries!;
+      pinned.bytes += record.bytes!;
+      pinned.metadata += cacheRecordMetadata(record);
     }
     this.pinned = pinned;
     this.changed();
@@ -180,7 +188,10 @@ export class RemoteCache {
     };
   }
   isPinned(record: CacheRecord) {
-    return this.pinned?.values.has(record.value) ?? false;
+    return (
+      this.pinned?.generation === record.scope &&
+      this.pinned.values.has(record.value as object)
+    );
   }
   fullyPinned(generation: number) {
     return (
@@ -263,12 +274,13 @@ export class RemoteCache {
   }
 
   reserveIngress(bytes: number): object | undefined {
+    const usage = this.snapshot();
     if (
       !safe(bytes) ||
       bytes === 0 ||
       bytes > this.limits.responseBytes ||
-      bytes > this.limits.ingressBytes - this.ingressBytes ||
-      this.snapshot().metadataBytes > this.limits.metadataBytes - 64
+      bytes > this.limits.ingressBytes - usage.ingressBytes ||
+      usage.metadataBytes > this.limits.metadataBytes - 64
     )
       return undefined;
     const lease = Object.freeze({});
@@ -326,7 +338,6 @@ export class RemoteCache {
       epoch: this.epoch,
       scopes: this.scopes.size,
       records: this.records.size,
-      ingressBytes: this.ingressBytes,
       ...this.count(this.records, this.scopes.size),
     });
   }
@@ -502,7 +513,13 @@ export class RemoteCache {
           )
         )
           continue;
-        const removed = this.count(new Map([[key, retained]]), 0, 0, false);
+        const removed = this.count(
+          new Map([[key, retained]]),
+          0,
+          0,
+          false,
+          false,
+        );
         for (const field of Object.keys(count) as (keyof typeof count)[])
           count[field] -= removed[field];
         remove(key);
@@ -588,9 +605,15 @@ export class RemoteCache {
     scopeCount = this.scopes.size,
     leaseCount = this.leases.size,
     includeViews = true,
+    includePresentation = true,
   ) {
+    const pin = includePresentation ? this.pinned : undefined;
+    let displacedEntries = pin?.entries ?? 0;
+    let displacedBytes = pin?.bytes ?? 0;
+    let displacedMetadata = pin?.metadata ?? 0;
     const views = includeViews ? this.views.usage : undefined;
     const count = {
+      ingressBytes: includePresentation ? this.ingressBytes : 0,
       payloadEntries: 0,
       payloadBytes: 0,
       metadataBytes:
@@ -606,6 +629,11 @@ export class RemoteCache {
       count.metadataBytes += metadata;
       switch (record.kind) {
         case "payload":
+          if (pin && this.isPinned(record)) {
+            displacedEntries -= record.entries!;
+            displacedBytes -= record.bytes!;
+            displacedMetadata -= metadata;
+          }
           count.payloadBytes += record.bytes ?? 0;
           count.payloadEntries += record.entries ?? 0;
           break;
@@ -628,6 +656,17 @@ export class RemoteCache {
           count.measurements++;
           break;
       }
+    }
+    // A replacement or immediate scope purge may remove some or all of
+    // the pinned records. Charge those distinct payloads to ingress while
+    // possible. If transport already owns that space, keep their original
+    // payload credit so no new admission can spend it before presentation.
+    count.metadataBytes += displacedMetadata;
+    if (displacedBytes <= this.limits.ingressBytes - count.ingressBytes)
+      count.ingressBytes += displacedBytes;
+    else {
+      count.payloadEntries += displacedEntries;
+      count.payloadBytes += displacedBytes;
     }
     return count;
   }

@@ -331,6 +331,10 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
               unpin = plan.commit();
               viewports.retire();
               const cleanup = candidate.install();
+              const successor = proof.session;
+              // The installed session owns the proof now. A deferred
+              // presentation must not keep the result alive after logout.
+              proof = undefined;
               session.retainTopology(
                 [...retention.groups.values()],
                 retention.groups,
@@ -356,7 +360,7 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
                 if (installed()) {
                   const lease = watchLease;
                   watchLease = undefined;
-                  options.startWatch(proof.session, next, lease, required);
+                  options.startWatch(successor, next, lease, required);
                 }
                 if (installed()) viewports.replay();
                 if (installed()) notify();
