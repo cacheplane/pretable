@@ -69,36 +69,3 @@ jobs:
           path: measurements/
           if-no-files-found: warn
           retention-days: 14
-
-  live-endurance:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'blove/live-remote-values'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    strategy:
-      fail-fast: false
-      matrix:
-        leaves: [1000000, 100000000]
-        block: [100, 1000]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 24.19.0
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm --filter @pretable/app-bench build
-      - name: Exercise full residency, replay and eviction
-        env:
-          PRETABLE_BENCH_EXTERNAL_SERVER: "1"
-          PRETABLE_BENCH_REMOTE_LIVE: "1"
-          LEAVES: ${{ matrix.leaves }}
-          BLOCK: ${{ matrix.block }}
-        run: |
-          python3 -m http.server 4173 --bind 127.0.0.1 --directory apps/bench/dist >/tmp/live-preview.log 2>&1 &
-          preview=$!
-          trap 'kill "$preview"' EXIT
-          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:4173/ -o /dev/null
-          pnpm bench:e2e apps/bench/tests/remote-live-endurance.spec.ts --workers=1 --project=chromium --retries=0 --reporter=list --grep "$LEAVES leaves, $BLOCK rows"
