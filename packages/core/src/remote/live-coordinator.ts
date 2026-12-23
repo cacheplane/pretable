@@ -190,27 +190,26 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
       }
       return {
         async prepare() {
+          // The preceding capture may have become stale in a microtask
+          // before dispatch. Nothing has reached the provider yet.
+          capture = undefined;
+          metadata?.release();
           metadata = reserveLiveMetadata(retention);
-          while (current()) {
-            const result = await prepareCooperatively(
-              captureLiveSteps({
-                query,
-                base,
-                target: base.changes,
-                ranges: session.getSnapshot().view!.ranges,
-                groups: retention.groups,
-                scopes: viewports.summaryScopes(),
-              }),
-              attempt.signal,
-              current,
-            );
-            if (!result.ok) return;
-            if (covered(result.value)) {
-              capture = result.value;
-              return;
-            }
-          }
+          const result = await prepareCooperatively(
+            captureLiveSteps({
+              query,
+              base,
+              target: base.changes,
+              ranges: session.getSnapshot().view!.ranges,
+              groups: retention.groups,
+              scopes: viewports.summaryScopes(),
+            }),
+            attempt.signal,
+            current,
+          );
+          if (result.ok) capture = result.value;
         },
+        prepared: () => !!capture && covered(capture),
         pull(cursor, signal) {
           if (!capture) throw new Error("Missing live coverage");
           attempt.signal.addEventListener("abort", detach, { once: true });
@@ -271,7 +270,7 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
             if (!staged.ok || !current() || !stillCovered()) return;
             if (projectionRevision !== options.snapshot().projectionRevision)
               continue;
-            const loading = viewports.transferKeys();
+            const { loading } = viewports.prepareTransfer();
             const frame = createModelView(
               candidate.snapshot,
               retention,
@@ -291,7 +290,8 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
               if (!current() || !stillCovered()) return;
               const ready = barrier.ready();
               if (!current() || !candidate.current() || !stillCovered()) return;
-              const latest = viewports.transferKeys();
+              const transfer = viewports.prepareTransfer();
+              const latest = transfer.loading;
               if (
                 latest.size !== loading.size ||
                 [...latest].some((key) => !loading.has(key)) ||
@@ -317,6 +317,7 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
                 watch,
                 proof.validator.groupEvidenceBytes,
                 data.shared,
+                transfer,
               );
               if (!plan) return recover();
               if (!plan.valid() || !attempt.commit()) {
@@ -338,6 +339,7 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
               retried = false;
               update({ pending: !!required });
               options.install(frame, projection);
+              transfer.install();
               const installed = () =>
                 !disposed &&
                 session.getSnapshot().generation === next &&

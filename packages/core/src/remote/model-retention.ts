@@ -512,6 +512,10 @@ export class ModelRetention<TRow extends object> {
     watch: CacheRecord,
     evidence: NonNullable<ModelRetention<TRow>["evidence"]>,
     shared: ReadonlySet<unknown>,
+    transfer: {
+      records: readonly CacheRecord[];
+      protectedRanges: ReadonlySet<string>;
+    },
   ) {
     this.invalidateCandidate();
     const prior = this.visible;
@@ -526,9 +530,9 @@ export class ModelRetention<TRow extends object> {
             (record.value as PretableRemoteRange<TRow>).entries)
       )
         throw new Error("Unowned remote range");
-      return { ...record, protected: old.protected };
+      return { ...record, protected: transfer.protectedRanges.has(record.key) };
     });
-    additions.push(watch);
+    additions.push(watch, ...transfer.records);
     const prepared = this.cache.prepare({
       openScope: generation,
       releaseScopes: [prior],
@@ -536,7 +540,12 @@ export class ModelRetention<TRow extends object> {
     });
     if (!prepared.ok) return;
     const { plan } = prepared;
-    if (plan.evictions.some((record) => record.scope !== prior)) {
+    const replaced = new Set(transfer.records.map((record) => this.id(record)));
+    if (
+      plan.evictions.some(
+        (record) => record.scope !== prior && !replaced.has(this.id(record)),
+      )
+    ) {
       this.cache.discard(plan);
       return;
     }

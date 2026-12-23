@@ -10,6 +10,7 @@ import { wireBytes, type ModelRetention } from "./model-retention";
 import { rangeAddress } from "./validate-response";
 import { createViewportReads } from "./viewport-reads";
 import { createViewBarrier } from "./view-barrier";
+import type { CacheRecord } from "./cache";
 import type { PretableRemoteSignal } from "./types";
 
 interface Options<TRow extends object> {
@@ -45,6 +46,7 @@ class Owner {
   focus?: string;
   order = 0;
   projectionChanged = false;
+  pruned?: Set<string>;
   accepted?: PretableRemoteViewport;
   refused?: PretableRemoteViewport;
   capacity?: PretableRemoteCapacity;
@@ -194,6 +196,22 @@ export function createViewportOwners<TRow extends object>(
     owner.intent = owner.scheduled = undefined;
   }
 
+  function viewportRecord(
+    owner: Owner,
+    blocks: Map<string, ModelBlock>,
+  ): CacheRecord {
+    return {
+      scope: -1,
+      key: owner.key,
+      kind: "external",
+      value: undefined,
+      metadataBytes:
+        128 +
+        wireBytes([...blocks.values()]) * 2 +
+        [...blocks.keys()].reduce((bytes, key) => bytes + 8 * key.length, 0),
+    };
+  }
+
   function demand(
     owner: Owner,
     input: PretableRemoteViewport,
@@ -291,21 +309,7 @@ export function createViewportOwners<TRow extends object>(
     const completion = wait(owner, transferring ? new Set() : missing);
     if (!completion) return refuse();
     const plan = retention.prepare({
-      additions: [
-        {
-          scope: -1,
-          key: owner.key,
-          kind: "external",
-          value: undefined,
-          metadataBytes:
-            128 +
-            wireBytes([...blocks.values()]) * 2 +
-            [...blocks.keys()].reduce(
-              (bytes, key) => bytes + 8 * key.length,
-              0,
-            ),
-        },
-      ],
+      additions: [viewportRecord(owner, blocks)],
       drops: [{ scope: -1, key: owner.key + "-intent" }],
       protectedRanges: new Set(next.keys()),
     });
@@ -315,6 +319,7 @@ export function createViewportOwners<TRow extends object>(
     }
     owner.accepted = viewport;
     owner.projectionChanged = false;
+    owner.pruned = undefined;
     owner.intent = owner.scheduled = undefined;
     if (!replay) {
       owner.refused = owner.capacity = undefined;
@@ -426,6 +431,85 @@ export function createViewportOwners<TRow extends object>(
     };
   }
 
+  /** Stable positions let us project against the latest accepted geometry
+   * before installing B. Preserve still-valid blocks for every owner before
+   * admitting additions, so one expansion cannot displace another viewport. */
+  function prepareTransfer() {
+    const next = new Map<string, ModelBlock>();
+    const records: CacheRecord[] = [];
+    const changes = [...owners]
+      .filter((owner) => !!owner.accepted)
+      .map((owner) => {
+        // A range can resolve a previously expanded group without another
+        // expansion command. Recompute every accepted viewport, except for
+        // replacements already refused and waiting for explicit Retry.
+        const retry = sameBounds(owner.refused, owner.accepted!);
+        const address = retry
+          ? { blocks: owner.blocks, focus: owner.focus }
+          : project(owner.accepted!);
+        if (address && !retry)
+          for (const key of owner.pruned ?? []) address.blocks.delete(key);
+        const retained =
+          !address || address.blocks === owner.blocks
+            ? owner.blocks
+            : new Map(
+                [...owner.blocks].filter(([key]) => address.blocks.has(key)),
+              );
+        for (const [key, block] of retained) next.set(key, block);
+        return { owner, address, blocks: retained, refused: false };
+      });
+    for (const change of changes.sort(
+      (a, b) => a.owner.order - b.owner.order,
+    )) {
+      const { owner, address } = change;
+      if (
+        address &&
+        address.blocks.size === owner.blocks.size &&
+        change.blocks.size === owner.blocks.size &&
+        !owner.pruned
+      )
+        continue;
+      if (address) {
+        const extra = [...address.blocks.keys()].filter(
+          (key) => !next.has(key),
+        );
+        if (next.size + extra.length <= limit) {
+          change.blocks = address.blocks;
+          for (const key of extra) next.set(key, address.blocks.get(key)!);
+        } else change.refused = true;
+      } else change.refused = true;
+      records.push(viewportRecord(owner, change.blocks));
+    }
+    const loading = new Set(
+      [...next.keys()].filter(
+        (key) => !retention.cache.get(retention.visible, key),
+      ),
+    );
+    return {
+      records,
+      loading,
+      protectedRanges: new Set(next.keys()),
+      install() {
+        for (const { owner, address, blocks, refused } of changes) {
+          owner.blocks = blocks;
+          owner.focus =
+            address?.focus && blocks.has(address.focus)
+              ? address.focus
+              : undefined;
+          owner.projectionChanged = false;
+          owner.pruned = undefined;
+          if (refused && !owner.refused) {
+            owner.refused = owner.accepted;
+            owner.capacity = "minimum-visible-too-large";
+            if (owner === direct) retention.capacity = owner.capacity;
+          }
+        }
+        wanted = next;
+        for (const key of loading) reads.stage(key);
+      },
+    };
+  }
+
   function retire() {
     reads.retain();
     wanted = new Map();
@@ -446,6 +530,7 @@ export function createViewportOwners<TRow extends object>(
       if (generation === undefined || owner.intent?.generation === generation)
         clearIntent(owner);
       owner.blocks.clear();
+      owner.pruned = undefined;
       owner.accepted = owner.refused = owner.capacity = undefined;
       retention.dropGlobal(owner.key);
     }
@@ -459,14 +544,7 @@ export function createViewportOwners<TRow extends object>(
     summaryScopes: () =>
       new Set([...owners].flatMap((owner) => [...owner.scopes])),
     pending: reads.pending,
-    // A verified successor has exactly the same resident intervals. Any
-    // accepted miss will be staged again, including an earlier failed read.
-    transferKeys: () =>
-      new Set(
-        [...wanted.keys()].filter(
-          (key) => !retention.cache.get(retention.visible, key),
-        ),
-      ),
+    prepareTransfer,
     has: (key: string) => wanted.has(key),
     focusOrder: (key: string) => focused.get(key),
     prepare: (
@@ -480,8 +558,12 @@ export function createViewportOwners<TRow extends object>(
       reason: "projection" | "denial" = "projection",
     ) {
       for (const owner of owners) {
+        owner.pruned = undefined;
         for (const [key, block] of owner.blocks)
-          if (!keep(block)) owner.blocks.delete(key);
+          if (!keep(block)) {
+            if (reason === "projection") (owner.pruned ??= new Set()).add(key);
+            owner.blocks.delete(key);
+          }
         if (owner.focus && !owner.blocks.has(owner.focus))
           owner.focus = undefined;
         owner.projectionChanged = true;
@@ -498,26 +580,10 @@ export function createViewportOwners<TRow extends object>(
     },
     reset,
     retire,
-    // The caller retires A before replacing the session and cache. Recompute
-    // from B's accepted projection before starting any visible work.
+    // The caller has installed the accepted projection and retired A's
+    // waiters. Transfer a deferred override before dispatching any reads.
     replay() {
       const generation = options.snapshot().generation;
-      for (const owner of owners) {
-        if (!owner.accepted) continue;
-        const address = project(owner.accepted);
-        // Verified successors preserve geometry. A prior collapse may already
-        // have removed some keys, never resurrect them during a handover.
-        if (!address) {
-          owner.blocks.clear();
-          owner.accepted = undefined;
-          continue;
-        }
-        for (const key of address.blocks.keys())
-          if (!owner.blocks.has(key)) address.blocks.delete(key);
-        owner.blocks = address.blocks;
-        if (address.focus && owner.blocks.has(address.focus))
-          owner.focus = address.focus;
-      }
       for (const owner of owners) {
         const intent = owner.intent;
         if (!intent) continue;

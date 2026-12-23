@@ -1,3 +1,4 @@
+import { remoteGroupId } from "../query";
 import { createViewportReads } from "../viewport-reads";
 import { createViewportOwners } from "../viewport-owners";
 import { afterEach, expect, it, vi } from "vitest";
@@ -216,6 +217,7 @@ async function registry() {
   model.dispose();
   return {
     owners,
+    retention,
     publish,
     starts,
     candidate,
@@ -223,8 +225,10 @@ async function registry() {
       snapshot = { ...snapshot, status: { state: "loading" } };
     },
     swap() {
+      const transfer = owners.prepareTransfer();
       owners.retire();
       snapshot = candidate;
+      transfer.install();
       owners.replay();
     },
   };
@@ -628,3 +632,36 @@ it("returns retry ownership to accepted bounds after a refused replacement", asy
   expect(f.model.readSlot(1)?.kind).toBe("loaded");
   f.model.dispose();
 });
+
+it.each(["expand", "resolve"])(
+  "keeps the previous block for a displaced owner and permits its own Retry after handover (%s)",
+  async (reason) => {
+    const f = await registry();
+    vi.useFakeTimers();
+    const a = f.owners.registerView();
+    const b = f.owners.registerView();
+    const one = a.demandViewport({ start: 0, end: 4900 });
+    const two = b.demandViewport({ start: 4900, end: 6500 });
+    // Expanding the last group adds 15 new child blocks to the second view.
+    const route = [{ columnId: "value", key: 1 }];
+    const id = remoteGroupId(route);
+    f.retention.groups = new Map([
+      [id, { id, route, ordinal: 4999, parent: null, childCount: 1500 }],
+    ]);
+    f.retention.expanded = new Set([id]);
+    // A previously expanded group can also resolve via a late range read.
+    if (reason === "expand") f.owners.prune(() => true);
+    f.swap();
+    await Promise.all([one, two]);
+    expect(a.capacity).toBeUndefined();
+    expect(b.capacity).toBe("minimum-visible-too-large");
+    expect(f.owners.pending.size).toBe(50);
+    a.dispose();
+    expect(f.owners.pending.size).toBe(1);
+    const retry = b.retry();
+    expect(b.capacity).toBeUndefined();
+    expect(f.owners.pending.size).toBe(16);
+    f.owners.dispose();
+    await retry;
+  },
+);

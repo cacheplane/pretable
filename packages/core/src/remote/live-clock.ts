@@ -21,6 +21,8 @@ export interface LiveAttempt {
 interface LiveOperation<T> {
   /** Capture coverage while holding a shared permit. The cursor can still change. */
   prepare?(): Promise<void>;
+  /** Pure last check after all preparation and eligibility callbacks. */
+  prepared?(): boolean;
   /** Call the provider synchronously with this final target and transport signal. */
   pull(
     cursor: string,
@@ -139,9 +141,10 @@ export function createLiveClock<T>(options: Options<T>) {
           return target;
       }
       let latest = eligible();
-      if (latest && operation.prepare) {
+      while (latest && operation.prepare) {
         await operation.prepare();
         latest = eligible();
+        if (!latest || !operation.prepared || operation.prepared()) break;
       }
       if (!latest) {
         owner.abort();

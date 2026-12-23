@@ -867,3 +867,69 @@ it("retains certified aggregate evidence when an evicted parent is read again", 
   });
   model.dispose();
 });
+
+it("recaptures narrower summary authority before the first physical pull without spending the coverage retry", async () => {
+  const { model, start, pull, change } = orders();
+  await start();
+  const view = model.registerView!();
+  view.setSummaryScopes(["all"]);
+  let first = true;
+  model.subscribe(() => {
+    if (!first || !model.liveValues!.getSnapshot().pending) return;
+    first = false;
+    queueMicrotask(() => view.setSummaryScopes(["filtered"]));
+  });
+  const gate = hold();
+  pull.mockImplementationOnce(async (request) => {
+    await gate.promise;
+    return { ok: true, value: proveOrders(request) };
+  });
+  await change();
+  await tick(10);
+  expect(pull.mock.calls.map(([r]) => r.scopes)).toEqual([["filtered"]]);
+  view.setSummaryScopes([]);
+  gate.done();
+  await tick(989);
+  expect(pull).toHaveBeenCalledOnce();
+  await tick(50);
+  expect(pull.mock.calls.map(([r]) => r.scopes)).toEqual([["filtered"], []]);
+  expect(model.getStatus()).toMatchObject({ session: { resultToken: "B" } });
+  model.dispose();
+});
+it("reprojects a previously accepted viewport when a view expands during preparation", async () => {
+  const { model, provider, start, pull, change } = orders();
+  await start();
+  const reads = vi.spyOn(provider, "read");
+  let first = true;
+  const displayed: string[] = [];
+  const view = model.registerView!({
+    async prepare(candidate) {
+      return {
+        ready() {
+          if (first) {
+            first = false;
+            model.setExpanded(remoteGroupId(europe), true);
+          }
+          return true;
+        },
+        commit() {
+          displayed.push(candidate.readSlot(1)!.kind);
+        },
+        cancel: vi.fn(),
+      };
+    },
+    revoke: vi.fn(),
+  });
+  await view.demandViewport({ start: 0, end: 2, focusIndex: 1 });
+  await change();
+  await tick(100);
+  expect(displayed).toEqual(["loading"]);
+  expect(pull).toHaveBeenCalledOnce();
+  expect(reads.mock.calls.map(([r]) => [r.resultToken, r.route])).toEqual([
+    ["B", europe],
+  ]);
+  expect(model.readSlot(1)).toMatchObject({
+    node: { aggregates: { sum: { value: 35 } } },
+  });
+  model.dispose();
+});
