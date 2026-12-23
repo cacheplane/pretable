@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createLiveClock } from "../live-clock";
+import { createRemoteScheduler } from "../scheduler";
 import {
   createNotificationWatch,
   type NotificationReplay,
@@ -14,7 +16,7 @@ const edge = (previous: string, cursor: string) =>
   ({ kind: "changed", previous, cursor }) as const;
 const marker = (cursor: string) => ({ kind: "caught-up", cursor }) as const;
 
-function fixture() {
+function fixture(update?: (state: NotificationReplay) => void) {
   const starts: string[] = [];
   const changed = vi.fn();
   const updates: NotificationReplay[] = [];
@@ -47,7 +49,13 @@ function fixture() {
       },
       vi.fn(),
       release,
-      { required, update: (state) => updates.push(state) },
+      {
+        required,
+        update: (state) => {
+          updates.push(state);
+          update?.(state);
+        },
+      },
     );
     return release;
   }
@@ -172,36 +180,76 @@ it("retains the old physical watch through the successor's close deadline", asyn
   expect(starts).toEqual(["A"]);
 });
 
-it("invalidates staging before a disconnect can reenter the model through abort", async () => {
-  const caughtUpAtAbort: boolean[] = [];
-  let caughtUp = false;
-  const watcher = createNotificationWatch(
-    ({ signal }) => ({
-      async *[Symbol.asyncIterator]() {
-        signal.addEventListener("abort", () => caughtUpAtAbort.push(caughtUp));
-        yield { ok: true, value: marker("A") } as const;
-        yield { ok: true, value: edge("wrong", "B") } as const;
+it.each([
+  [edge("wrong", "C"), "updates-reconnecting"],
+  [{ kind: "gap" }, "refresh-required"],
+  [edge("B", ""), "refresh-required"],
+] as const)(
+  "invalidates staging before abort can resume a pull after %j",
+  async (notice, status) => {
+    let replay: NotificationReplay | undefined;
+    const scheduler = createRemoteScheduler();
+    const pull = vi.fn(
+      async () => ({ ok: true, value: "unexpected" }) as const,
+    );
+    const clock = createLiveClock<string>({
+      schedule: scheduler.schedule,
+      target: () =>
+        replay?.caughtUp ? { generation: 1, cursor: replay.cursor } : undefined,
+      begin: () => ({ pull, accept: vi.fn(), discard: vi.fn(), fail: vi.fn() }),
+    });
+    const changed = vi.fn();
+    const resume = vi.fn(() => clock.wake());
+    const watcher = createNotificationWatch(
+      ({ signal }) => ({
+        async *[Symbol.asyncIterator]() {
+          signal.addEventListener("abort", resume);
+          yield { ok: true, value: marker("A") } as const;
+          yield { ok: true, value: edge("A", "B") } as const;
+          yield { ok: true, value: notice } as const;
+        },
+      }),
+      changed,
+    );
+    watcher.start(
+      {
+        sessionId: "A",
+        resultToken: "A",
+        queryKey: "query",
+        rootCount: 0,
+        changes: { streamId: "stream", cursor: "A" },
       },
-    }),
-    vi.fn(),
-  );
-  watcher.start(
-    {
-      sessionId: "A",
-      resultToken: "A",
-      queryKey: "query",
-      rootCount: 0,
-      changes: { streamId: "stream", cursor: "A" },
-    },
-    vi.fn(),
-    vi.fn(),
-    {
-      update: (state) => {
-        caughtUp = state.caughtUp;
+      vi.fn(),
+      vi.fn(),
+      {
+        update: (state) => {
+          replay = state;
+        },
       },
-    },
-  );
+    );
+    await tick();
+    expect(resume).toHaveBeenCalledOnce();
+    expect(pull).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenLastCalledWith(status);
+    watcher.dispose();
+    clock.dispose();
+    scheduler.dispose();
+  },
+);
+
+it("preserves a successor started while a gap invalidates replay", async () => {
+  const { start, starts, send, changed, watcher } = fixture((state) => {
+    if (!state.caughtUp) start("D");
+  });
+  const released = start("A");
   await tick();
-  expect(caughtUpAtAbort).toEqual([false]);
+  await send(marker("A"));
+  await send({ kind: "gap" });
+  expect(starts).toEqual(["A", "D"]);
+  expect(changed).not.toHaveBeenCalledWith("refresh-required");
+  expect(released).toHaveBeenCalledOnce();
+  await send(marker("D"));
+  expect(changed).toHaveBeenLastCalledWith("watching");
   watcher.dispose();
+  await send();
 });

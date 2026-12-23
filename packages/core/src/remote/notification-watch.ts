@@ -161,8 +161,22 @@ export function createNotificationWatch(
   }
 
   function refreshRequired() {
-    replace();
-    if (!disposed && !desired) changed("refresh-required");
+    // Abort handlers can synchronously resume a paused model. First make the
+    // retired cursor ineligible and respect any replacement this update starts.
+    const owner = desired;
+    try {
+      owner?.update?.({
+        cursor: owner.cursor,
+        required: owner.required,
+        caughtUp: false,
+        reconnecting: false,
+      });
+    } finally {
+      if (desired === owner) {
+        replace();
+        if (!disposed && !desired) changed("refresh-required");
+      }
+    }
   }
 
   function connect(owner: Subscription) {
