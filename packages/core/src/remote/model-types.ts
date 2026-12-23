@@ -7,6 +7,7 @@ import type {
   PretableRemoteQuery,
   PretableRemoteReadHandle,
   PretableRemoteSlot,
+  PretableRemoteSignal,
   PretableRemoteStatus,
 } from "./types";
 import type { PretableRemoteSummaryAnswer } from "./summaries";
@@ -64,6 +65,8 @@ export interface PretableRemoteLoadedEntry<TRow extends object> {
 export interface PretableRemoteModelSnapshot<TRow extends object> {
   readonly status: PretableRemoteStatus;
   readonly generation: number;
+  /** Shared only by verified live successors of this accepted result. */
+  readonly continuityId?: number;
   /** Generation of the visible root. Remains stable through a stale handover. */
   readonly acceptedGeneration?: number;
   /** Distinguishes root replacement from unrelated range capacity errors. */
@@ -92,6 +95,37 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
   /** First aggregate for this column in the accepted (possibly stale) query. */
   getAggregateId?(columnId: string): string | undefined;
   getSummary(scope: "filtered" | "all"): PretableRemoteSummaryAnswer;
+}
+/** A privately staged frame. All methods must be synchronous.
+ * @public */
+export interface PretableRemotePreparedFrame {
+  /** Recheck local navigation and geometry before commit. */
+  ready(): boolean;
+  /** Install the prepared frame before notifying observers. */
+  commit(): void;
+  /** Drop the frame and its reservations without changing the display. */
+  cancel(): void;
+}
+/** Presentation participant for a single attached view. @public */
+export interface PretableRemoteViewHooks<TRow extends object> {
+  prepare(
+    candidate: PretableRemoteModelSnapshot<TRow>,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemotePreparedFrame>;
+  /** Synchronously drop protected content and references to the retired frame. */
+  revoke(generation: number): void;
+}
+/** Independent demand on a shared result. Dispose on detach. @public */
+export interface PretableRemoteView {
+  /** Local viewport refusal. Observe with the model subscription. */
+  readonly capacity: PretableRemoteCapacity | undefined;
+  demandViewport(viewport: PretableRemoteViewport): Promise<void>;
+  retry(): Promise<void>;
+  /** Continuing live demand, independent of one-shot summary reads. */
+  setSummaryScopes(scopes: readonly ("filtered" | "all")[]): void;
+  /** Acknowledge display only after all references to the old frame are released. */
+  presented(generation: number): void;
+  dispose(): void;
 }
 /** A single grid's share of the model's retention limits. Reserve before allocating.
  * Refusal leaves published state intact and does not trigger a model notification.
@@ -176,6 +210,8 @@ export interface PretableRemoteModel<
   requestSummary(scope: "filtered" | "all"): Promise<void>;
   retry(): Promise<void>;
   checkExpiry(): void;
+  /** Register a grid or headless demand owner. Only views with hooks delay presentation. */
+  registerView?(hooks?: PretableRemoteViewHooks<TRow>): PretableRemoteView;
   /** Create one independent accounting scope per mounted grid. */
   createViewBudget(): PretableRemoteViewBudget;
   getDiagnostics(): PretableRemoteDiagnostics;
