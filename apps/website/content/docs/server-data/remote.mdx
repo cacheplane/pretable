@@ -60,7 +60,7 @@ Render `<Orders region="East" />` and change the prop to update the filter. `Pre
 
 Use `createRemoteModel(provider, options)` from `@pretable/core` when other controls need the same snapshot or diagnostics. Pass only `remoteModel={model}` in place of `remoteProvider`, `remoteQuery` and `remoteOptions`. The surface drives viewport demand.
 
-1. Create one model per grid. Call `model.setQuery(query)` outside render on mount and when the query changes. Reading a snapshot never starts a request.
+1. Create one model per grid, or [share a live model](#share-a-live-model) across views of the same authorized result. Call `model.setQuery(query)` outside render on mount and when the query changes. Reading a snapshot never starts a request.
 2. Use `useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot)` for custom UI. If the ready session supplies `expiresAt` in epoch milliseconds, schedule `model.checkExpiry()` for that deadline even while idle. Replace the timer when the session changes.
 3. Clear timers and subscriptions on teardown. Use `useDisposeOnUnmount(model)` from `@pretable/react` in the owning component or call `model.dispose()` when the owner finishes.
 
@@ -167,19 +167,85 @@ Echo the session identity, scope, registry version and aggregate IDs. Set `autho
 
 `blockSize` defaults to the smaller of 100 and `maxRangeSize`. Choose a positive integer no greater than 1,000 or the provider limit, whichever is smaller. The example loads up to 20 siblings at a time and budgets 80 resident entries, including groups. Collapsed branches can still occupy cache space. Size `limits.payloadEntries` and `payloadBytes` for the visible blocks and overscan. Budget metadata, expansions, selected IDs and incoming responses separately.
 
-Reserve at least twice `responseBytes` in `ingressBytes`, plus 1 KiB if you enable notifications. Enforce a separate decoded byte limit in the transport before parsing. These limits account for model work and exclude application-held snapshots.
+Reserve at least twice `responseBytes` in `ingressBytes`, plus 1 KiB if you enable notifications. For live values, also allow 1 KiB for the next watch and room for the larger of the incoming replacement blocks and the old blocks they displace. Enforce a separate decoded byte limit in the transport before parsing. These limits account for model work and exclude application-held snapshots.
 
 If **View limit reached** appears, inspect `model.getDiagnostics().capacity`. When the viewport needs more than 64 blocks, reduce overscan or viewport height. Larger blocks can help when adjacent rows share a route. For a payload or metadata limit, size the corresponding budget for the visible working set.
 
 ### Optional change notifications
 
-Enable `notifications: true` only when the provider implements `notifications.open` and `notifications.watch`.
+**Refresh is the default.** The grid opens a session without subscribing to changes. To alert readers without changing the displayed values, enable `notifications: true` on a provider that implements `notifications.open` and `notifications.watch`.
 
 1. Open the session and capture its stream position at the same revision.
 2. Resume strictly after the requested cursor. Link each `changed` notice to its predecessor. Report a `gap` if replay is impossible.
 3. Send the first `caught-up` checkpoint at the current cursor within 45 seconds of starting each watch, even during continuous changes. Repeat every 15 seconds while idle to avoid reconnects. Stop on abort.
 
 The built-in `PretableRemoteUpdates` toolbar control announces **Updates available** or **Refresh required**. A notice leaves rows, selection, totals and exports untouched. The reader chooses when to refresh. For custom controls, subscribe to `model.getNotificationStatus()` via `model.subscribe`. The data snapshot can stay unchanged during a notice.
+
+## Follow live values
+
+Use live values for a read-only remote grid when an amount can change without moving the order or its groups. The grid shows the new amount, customer subtotal, region subtotal and requested summaries together. If the new amount moves an order or a group in the sort order, the toolbar shows **Refresh required**. Local grids and application-managed windows are unaffected.
+
+Set both options on the model. This example reuses the orders columns and query above. Supply your own stable provider with ordered notifications and `liveValues.pull`. The hosted example supports manual Refresh only.
+
+```tsx
+"use client";
+
+import type { PretableRemoteProvider } from "@pretable/core";
+import { PretableSurface } from "@pretable/react";
+import { columns } from "./columns";
+import { ordersQuery, type OrderRow, type OrdersColumns } from "./contract";
+
+export function LiveOrders({
+  provider,
+}: {
+  provider: PretableRemoteProvider<OrderRow, OrdersColumns>;
+}) {
+  return (
+    <PretableSurface<OrderRow, typeof columns>
+      ariaLabel="Live orders by region and customer"
+      columns={columns}
+      viewportHeight={320}
+      remoteProvider={provider}
+      remoteQuery={ordersQuery}
+      remoteOptions={{ notifications: true, liveValues: true }}
+      remoteAggregateIds={{ amount: "amount.sum@1" }}
+      remoteSummaries={["filtered", "all"]}
+    />
+  );
+}
+```
+
+The built-in toolbar shows **Live** once replay catches up. **Updating** keeps the current version readable while the next one is checked. Pretable combines pending changes and starts at most one automatic pull per second per model, including retries. It never polls for values while idle.
+
+- **Pause** keeps the watch running and stops automatic pulls for every view. You can still navigate, expand groups and copy. An update already committed finishes displaying.
+- **Resume** catches up to the latest linked change once replay is complete. With no pending changes, it makes no request.
+- **Refresh** reopens the query and clears selection. It keeps the pause choice on the same model. A replay gap, structural change, incomplete answer or insufficient memory requires Refresh. Resume cannot bypass it.
+
+A verified update preserves expansion, focus, scroll anchor and checked row IDs, including collapsed or evicted rows. It clears the selected cell range when the new version appears, even if only **All** changed. A notice alone leaves both selections intact. Copy and new exports use the displayed version. An existing CSV job stays pinned to its original version, subject to expiry and access checks.
+
+### Check provider support
+
+A watch requires both `notifications.open` and `notifications.watch`. Enabling only notifications without a watch throws during model construction. With live values enabled, the model checks capabilities before opening a session. It never retries a denied watched open as an ordinary open.
+
+| Options and provider                                      | Behavior                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `liveValues: true` alone, or both options without a watch | Ordinary browsing and Refresh. **Live updates unavailable**.        |
+| Both options with a watch but no `liveValues.pull`        | **Updates available** on a notice. Live updates remain unavailable. |
+| Both options with a watch and a pull                      | Automatic updates until paused or recovery is required.             |
+
+The watch carries positions only. Each pull costs a round trip and requires your server to certify stable IDs, membership, routes, order and counts across the **entire authorized result**, including unloaded branches. Return a fresh session at the requested position, account for every cached interval and retained group, and supply complete totals for every requested scope. If the server cannot prove this, keep notifications alone. See the [provider contract and worked example](https://github.com/cacheplane/pretable/blob/main/status/remote-datasets/live-values.md).
+
+### Share a live model
+
+Pass `{ notifications: true, liveValues: true }` to `createRemoteModel` when [your application owns the model](#when-your-application-owns-the-model). Live surfaces sharing it have independent viewports and selection. They share expansion, one watch, one pull schedule and the 64-block limit. Overlapping blocks load once. Use separate models for different permissions.
+
+Each live surface registers its `remoteSummaries`. Request only scopes the provider can deliver in full. For a headless reader, create a view with `const view = model.registerView?.()`. Call `model.requestSummary("filtered")` for the current version and `view?.setSummaryScopes(["filtered"])` for subsequent pulls. Call `view?.dispose()` on detach.
+
+### Build custom controls
+
+For an additional toolbar, render `<PretableRemoteUpdates model={model} />` from `@pretable/react`. It shares the existing watch.
+
+For custom controls, subscribe with `model.subscribe`. Read `available`, `paused`, `pending` and `recovery` from `model.liveValues?.getSnapshot()` alongside `model.getNotificationStatus()` and `model.getSnapshot().status`. Give denial, expiry and recovery priority over Pause. Call `model.liveValues?.pause()`, `model.liveValues?.resume()` and `model.refresh()`. Changing the opt-in settings on a React-owned surface replaces the model.
 
 ## Select, copy and export
 
