@@ -608,3 +608,87 @@ it("does not reread a range-clear announcement when a subsequent copy succeeds",
   expect(changed).not.toHaveBeenCalled();
   observer.disconnect();
 });
+
+it("acknowledges live frames while the viewport has zero height and shows the latest frame when restored", async () => {
+  const { model, start, change, checkpoint, pull } = liveFixture();
+  await start();
+  const grid = (height: number) => (
+    <PretableSurface
+      {...props}
+      remoteModel={model}
+      viewportHeight={height}
+      remoteSummaries={["all"]}
+    />
+  );
+  const view = render(grid(0));
+  await tick();
+  const baseline = model.getDiagnostics().ingressBytes;
+  await change();
+  await tick();
+  expect(model.getDiagnostics().ingressBytes).toBe(baseline);
+  expect(screen.getByText("120")).toBeVisible();
+  expect(screen.queryByRole("gridcell")).toBeNull();
+  await checkpoint("B");
+  await change("B", "C");
+  await tick(1000);
+  expect(pull).toHaveBeenCalledTimes(2);
+  expect(model.getDiagnostics().ingressBytes).toBe(baseline);
+  view.rerender(grid(72));
+  await tick();
+  expect(screen.getByText("25")).toBeVisible();
+  expect(screen.getByText("125")).toBeVisible();
+});
+
+it("clears range feedback at the listener ceiling without subscribing on presentation", async () => {
+  const { model, start, change, checkpoint } = liveFixture();
+  await start();
+  render(<PretableSurface {...props} remoteModel={model} />);
+  await tick();
+  fireEvent.click(screen.getByText("10"));
+  fireEvent.click(screen.getByText("20"), { shiftKey: true });
+  const subscriptions = Array.from(
+    { length: 256 - model.getDiagnostics().listeners },
+    () => model.subscribe(() => {}),
+  );
+  expect(model.getDiagnostics().listeners).toBe(256);
+  await change();
+  expect(status()).toHaveTextContent("Cell range cleared");
+  expect(model.getDiagnostics().listeners).toBe(256);
+  await checkpoint("B");
+  fireEvent.click(button("Pause"));
+  await change("B", "C");
+  expect(status()).not.toHaveTextContent("Cell range cleared");
+  expect(screen.getByText("25")).toBeVisible();
+  for (const unsubscribe of subscriptions) unsubscribe();
+});
+
+it("retries a refused view registration with its own summary and viewport demand", async () => {
+  const { model, start, change, pull } = liveFixture();
+  await start();
+  const views = Array.from({ length: 256 }, () => model.registerView!());
+  const headless = vi.spyOn(model, "retry");
+  const root = render(
+    <PretableSurface
+      {...props}
+      remoteModel={model}
+      remoteSummaries={["all"]}
+    />,
+  );
+  await tick();
+  expect(screen.getByText("View limit reached")).toBeVisible();
+  fireEvent.click(button("Retry"));
+  expect(screen.getByText("View limit reached")).toBeVisible();
+  views.pop()!.dispose();
+  fireEvent.click(button("Retry"));
+  await tick();
+  expect(screen.queryByText("View limit reached")).toBeNull();
+  expect(screen.getByText("20")).toBeVisible();
+  expect(headless).not.toHaveBeenCalled();
+  await change();
+  expect(pull.mock.calls[0]![0].scopes).toEqual(["all"]);
+  expect(screen.getByText("25")).toBeVisible();
+  expect(screen.getByText("120")).toBeVisible();
+  root.unmount();
+  for (const view of views) view.dispose();
+  expect(model.getDiagnostics().listeners).toBe(0);
+});

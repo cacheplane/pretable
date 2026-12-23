@@ -341,3 +341,29 @@ test("a range denial purges uncertain evicted IDs while retaining independently 
   expect(read).toHaveBeenCalledTimes(3);
   model.dispose();
 });
+
+test("drops authorized IDs if another view claimed their released selection capacity during denial", async () => {
+  const { model, result, read, rerender } = await setup(fixture(false, 4, 2), {
+    blockSize: 2,
+    limits: { selectedIds: 1 },
+  });
+  const competitor = model.createViewBudget();
+  act(() => result.current.toggle(0));
+  expect(result.current.selectedIds).toEqual([0]);
+  read.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "unauthorized", scope: "range" },
+  });
+  await model.demandViewport({ start: 2, end: 4 });
+  expect(competitor.setSelection(1, 0, 96)).toBe(true);
+  rerender();
+  competitor.dispose();
+  expect(model.getDiagnostics().selectedIds).toBe(0);
+  expect(result.current.selectedIds).toEqual([]);
+  expect(result.current.announcement).toMatch(/selection limit/i);
+  rerender();
+  expect(result.current.selectedIds).toEqual([]);
+  act(() => result.current.toggle(0));
+  expect(model.getDiagnostics().selectedIds).toBe(1);
+  model.dispose();
+});

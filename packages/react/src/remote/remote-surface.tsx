@@ -267,6 +267,7 @@ function RemoteView<
       >
         <RemoteUpdates
           model={model}
+          onNotification={selection.onNotification}
           feedback={[
             nav.announcement,
             selection.announcement,

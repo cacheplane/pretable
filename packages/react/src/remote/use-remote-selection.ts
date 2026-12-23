@@ -3,7 +3,7 @@ import type {
   PretableRemoteModelSnapshot,
   PretableRemoteViewBudget,
 } from "@pretable/core";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   chargeSelection,
   loadedCounts,
@@ -134,12 +134,29 @@ export function useRemoteSelection<Row extends object, Columns>({
     };
   }, [active]);
   useLayoutEffect(() => {
-    // Commands already admitted their own changes. Only reconcile releases
-    // derived during render (generation, projection or identity changes).
+    // Commands already admitted their own changes. A range denial released
+    // the prior reservation, so even retained IDs must fit again before paint.
     if (latest.current === current) return;
+    if (
+      active &&
+      active.identityRevision === current.revision &&
+      !chargeSelection(active, current.ids, current.range) &&
+      (current.ids.size || current.range)
+    ) {
+      active.setSelection(0, 0, 0);
+      const cleared = {
+        ...current,
+        ...empty,
+        announcement: "Selection limit reached.",
+      };
+      latest.current = cleared;
+      // Only a committed view can reserve the shared budget. Roll back a
+      // rejection before paint. The latest identity guard stops another pass.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState(cleared);
+      return;
+    }
     latest.current = current;
-    if (active && active.identityRevision === current.revision)
-      chargeSelection(active, current.ids, current.range);
   }, [active, current]);
 
   function update(
@@ -173,18 +190,18 @@ export function useRemoteSelection<Row extends object, Columns>({
     return accepted;
   }
 
-  // Remove this one-time explanation before a later notice can repeat it
-  // alongside unrelated feedback. A fresh range supersedes the listener.
-  useLayoutEffect(() => {
-    if (current.announcement !== updated) return;
-    return model.subscribe(() => {
-      const live = model.liveValues?.getSnapshot();
-      if (live?.pending || live?.paused || live?.recovery)
-        setState((previous) =>
-          previous === current ? { ...previous, announcement: "" } : previous,
-        );
-    });
-  }, [model, current]);
+  // Share the toolbar's existing feed subscription. Presenting a range
+  // reset must not require another slot from the model's listener budget.
+  const onNotification = useCallback(() => {
+    const previous = latest.current;
+    if (previous?.announcement !== updated || previous.model !== model) return;
+    const live = model.liveValues?.getSnapshot();
+    if (live?.pending || live?.paused || live?.recovery) {
+      const next = { ...previous, announcement: "" };
+      latest.current = next;
+      setState(next);
+    }
+  }, [model]);
 
   const { ids, range, announcement } = current;
   const counts = useMemo(() => loadedCounts(snapshot, ids), [snapshot, ids]);
@@ -197,6 +214,7 @@ export function useRemoteSelection<Row extends object, Columns>({
     selectedIds,
     range,
     announcement,
+    onNotification,
     isSelected: (id: LeafId) => ids.has(selectionKey(id)),
     toggle(id: LeafId) {
       update((previous) => {

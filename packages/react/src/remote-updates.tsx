@@ -107,6 +107,7 @@ function readState(
 function toolbarStore(
   model: PretableRemoteUpdatesProps["model"],
   generation?: number,
+  onNotification?: () => void,
 ) {
   let burst = false;
   let last:
@@ -155,7 +156,10 @@ function toolbarStore(
       } else stop();
       listener();
     }
-    const unsubscribe = model.subscribe(update);
+    const unsubscribe = model.subscribe(() => {
+      onNotification?.();
+      update();
+    });
     update();
     return () => {
       unsubscribe();
@@ -222,9 +226,11 @@ export function PretableRemoteUpdates({
 export function RemoteUpdates({
   model,
   feedback,
+  onNotification,
 }: {
   model: PretableRemoteUpdatesProps["model"];
   feedback: readonly (string | undefined)[];
+  onNotification?: () => void;
 }): ReactElement | null {
   const [request, setRequest] = useState<{
     model: PretableRemoteUpdatesProps["model"];
@@ -234,8 +240,8 @@ export function RemoteUpdates({
 
   const generation = request?.model === model ? request.generation : undefined;
   const { read, subscribe } = useMemo(
-    () => toolbarStore(model, generation),
-    [model, generation],
+    () => toolbarStore(model, generation, onNotification),
+    [model, generation, onNotification],
   );
   const { state, reconnecting, updates, burst } = useSyncExternalStore(
     subscribe,

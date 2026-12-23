@@ -106,7 +106,9 @@ function bindViewport<TRow extends object, TColumns>(
 
   // Only opted-in grids participate in the shared handover. Manual windows
   // and the existing single-owner model keep their original demand path.
-  if (model.liveValues?.getSnapshot().available && model.registerView) {
+  function attachView() {
+    if (!model.liveValues?.getSnapshot().available || !model.registerView)
+      return;
     try {
       view = model.registerView({
         deferRevocationRelease: true,
@@ -118,6 +120,37 @@ function bindViewport<TRow extends object, TColumns>(
             overscan,
             scrollTop: requestedTop,
           };
+          const ready = () =>
+            !disposed &&
+            !signal.aborted &&
+            geometry === before &&
+            identityRevision === budget.identityRevision &&
+            estimate === options.estimate &&
+            measurementKey === options.measurementKey &&
+            dimensions.viewportHeight === height &&
+            dimensions.overscan === overscan;
+          function install(next?: RemoteGeometry<TRow>) {
+            clearTimeout(timer);
+            timer = undefined;
+            retiring = { generation: snapshot.generation, geometry };
+            for (const action of versionActions())
+              action.setAttribute("aria-disabled", "true");
+            geometry = next;
+            layout = next?.layout;
+            options = { ...options, snapshot };
+            // The model notifies all roots only after every frame is installed.
+            if (!next) return empty(false, true);
+            requestedTop = next.requestedTop;
+            paint(true);
+          }
+          // A hidden grid can still display summaries. Acknowledge that frame
+          // without constructing a scroll mapping for a zero-height viewport.
+          if (!snapshot.displayCount || height <= 0)
+            return Promise.resolve({
+              ready,
+              commit: () => install(),
+              cancel() {},
+            });
           if (
             height >= DOM_CEILING ||
             snapshot.displayCount * estimate > Number.MAX_SAFE_INTEGER
@@ -128,32 +161,8 @@ function bindViewport<TRow extends object, TColumns>(
             estimate,
           );
           next.layout.setViewport(dimensions);
-          return prepareSuccessor(
-            snapshot,
-            signal,
-            next,
-            layout,
-            () =>
-              !disposed &&
-              geometry === before &&
-              identityRevision === budget.identityRevision &&
-              estimate === options.estimate &&
-              measurementKey === options.measurementKey &&
-              dimensions.viewportHeight === height &&
-              dimensions.overscan === overscan,
-            () => {
-              clearTimeout(timer);
-              timer = undefined;
-              retiring = { generation: snapshot.generation, geometry };
-              for (const action of versionActions())
-                action.setAttribute("aria-disabled", "true");
-              geometry = next;
-              layout = next.layout;
-              requestedTop = next.requestedTop;
-              options = { ...options, snapshot };
-              // The model notifies all roots only after every frame is installed.
-              paint(true);
-            },
+          return prepareSuccessor(snapshot, signal, next, layout, ready, () =>
+            install(next),
           );
         },
         revoke() {
@@ -164,11 +173,13 @@ function bindViewport<TRow extends object, TColumns>(
           conceal();
         },
       });
+      refused = false;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       refused = true;
     }
   }
+  attachView();
   let restore: (() => void) | undefined;
   function conceal() {
     if (restore) return;
@@ -216,7 +227,7 @@ function bindViewport<TRow extends object, TColumns>(
     };
   }
 
-  function empty(capacity: boolean) {
+  function empty(capacity: boolean, silent = false) {
     clear();
     demandKey = "";
     frame = {
@@ -229,7 +240,7 @@ function bindViewport<TRow extends object, TColumns>(
       domHeight: 0,
       rowTop: identity,
     };
-    render(frame);
+    render(frame, silent);
   }
   function paint(silent = false) {
     const state = layout!.getState();
@@ -573,22 +584,32 @@ function bindViewport<TRow extends object, TColumns>(
   observer?.observe(viewport);
   let capacity = view?.capacity;
   const unsubscribe =
-    view &&
-    model.subscribe(() => {
-      if (view?.capacity !== capacity) {
-        capacity = view?.capacity;
-        if (frame) {
-          frame = { ...frame, ownerCapacity: !!capacity };
-          render(frame);
-        }
-      }
-      if (!options || identityRevision === budget.identityRevision) return;
-      conceal();
-    });
+    view || refused
+      ? model.subscribe(() => {
+          if (view?.capacity !== capacity) {
+            capacity = view?.capacity;
+            if (frame) {
+              frame = { ...frame, ownerCapacity: !!capacity };
+              render(frame);
+            }
+          }
+          if (!options || identityRevision === budget.identityRevision) return;
+          conceal();
+        })
+      : undefined;
   return {
     update,
     committed,
-    retry: () => (view ?? model).retry(),
+    retry() {
+      if (!refused) return (view ?? model).retry();
+      // The failed registration never owned a viewport. Retry it locally
+      // before handing the mounted grid its current summary and row demand.
+      attachView();
+      if (view) {
+        view.setSummaryScopes(options.scopes ?? []);
+        prepare();
+      }
+    },
     reveal(index: number) {
       pendingFocus = index;
       if (!disposed && layout && mutate(() => layout!.reveal(index))) paint();
