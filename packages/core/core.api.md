@@ -1591,6 +1591,74 @@ export interface PretableRemoteLeaf<TRow extends object> {
 }
 
 // @public
+export interface PretableRemoteLiveController {
+    getSnapshot(): PretableRemoteLiveSnapshot;
+    // (undocumented)
+    pause(): void;
+    // (undocumented)
+    resume(): void;
+}
+
+// @public
+export type PretableRemoteLiveInterval = Pick<PretableRemoteRangeRequest, "route" | "start" | "end">;
+
+// @public
+export interface PretableRemoteLiveRequest<TColumns> {
+    // (undocumented)
+    readonly base: PretableRemoteWatchedSession;
+    readonly groups: readonly (Pick<PretableRemoteGroup, "id" | "route" | "childCount"> & {
+        readonly ordinal: number;
+    })[];
+    // (undocumented)
+    readonly query: PretableRemoteQuery<TColumns>;
+    // (undocumented)
+    readonly ranges: readonly PretableRemoteLiveInterval[];
+    // (undocumented)
+    readonly scopes: readonly PretableRemoteSummary["scope"][];
+    // (undocumented)
+    readonly target: PretableRemotePosition;
+}
+
+// @public
+export type PretableRemoteLiveResponse<TRow extends object> = {
+    readonly kind: "refused";
+    readonly reason: "structural" | "unavailable";
+} | {
+    readonly kind: "verified";
+    readonly stable: true;
+    readonly base: PretableRemoteWatchedSession;
+    readonly session: PretableRemoteWatchedSession;
+    readonly ranges: readonly (({
+        readonly kind: "unchanged";
+    } & PretableRemoteLiveInterval) | {
+        readonly kind: "replace";
+        readonly range: PretableRemoteRange<TRow>;
+    })[];
+    readonly groups: readonly {
+        readonly ordinal: number;
+        readonly group: PretableRemoteGroup;
+    }[];
+    readonly summaries: readonly PretableRemoteSummary[];
+};
+
+// @public
+export interface PretableRemoteLiveSnapshot {
+    // (undocumented)
+    readonly available: boolean;
+    // (undocumented)
+    readonly paused: boolean;
+    // (undocumented)
+    readonly pending: boolean;
+    readonly recovery?: "structural" | "unavailable";
+}
+
+// @public
+export interface PretableRemoteLiveValues<TRow extends object, TColumns> {
+    // (undocumented)
+    pull(request: PretableRemoteLiveRequest<TColumns>, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteLiveResponse<TRow>>>;
+}
+
+// @public
 export interface PretableRemoteLoadedEntry<TRow extends object> {
     // (undocumented)
     readonly index: number;
@@ -1613,10 +1681,12 @@ export interface PretableRemoteModel<TRow extends object, TColumns> extends Pret
     getNotificationStatus(): PretableRemoteNotificationStatus;
     // (undocumented)
     getSnapshot(): PretableRemoteModelSnapshot<TRow>;
+    readonly liveValues?: PretableRemoteLiveController;
     // (undocumented)
     readSlot(index: number): PretableRemoteSlot<TRow> | undefined;
     // (undocumented)
     refresh(): Promise<void>;
+    registerView?(hooks?: PretableRemoteViewHooks<TRow>): PretableRemoteView;
     // (undocumented)
     requestSummary(scope: "filtered" | "all"): Promise<void>;
     // (undocumented)
@@ -1663,6 +1733,7 @@ export interface PretableRemoteModelOptions {
     readonly exportAdapter?: PretableRemoteExportAdapter;
     // (undocumented)
     readonly limits?: Partial<PretableRemoteModelLimits>;
+    readonly liveValues?: boolean;
     readonly notifications?: boolean;
     // (undocumented)
     readonly now?: () => number;
@@ -1673,6 +1744,7 @@ export interface PretableRemoteModelSnapshot<TRow extends object> {
     readonly acceptedGeneration?: number;
     // (undocumented)
     readonly capacity?: PretableRemoteCapacity;
+    readonly continuityId?: number;
     // (undocumented)
     readonly displayCount: number;
     // (undocumented)
@@ -1740,6 +1812,13 @@ export interface PretableRemotePosition {
     readonly streamId: string;
 }
 
+// @public
+export interface PretableRemotePreparedFrame {
+    cancel(): void;
+    commit(): void;
+    ready(): boolean;
+}
+
 // @public (undocumented)
 export type PretableRemotePreparedQuery = {
     readonly ok: true;
@@ -1753,6 +1832,7 @@ export type PretableRemotePreparedQuery = {
 export interface PretableRemoteProvider<TRow extends object, TColumns> {
     // (undocumented)
     readonly capabilities: PretableRemoteCapabilities;
+    readonly liveValues?: PretableRemoteLiveValues<TRow, TColumns>;
     readonly notifications?: PretableRemoteNotifications<TColumns>;
     // (undocumented)
     open(query: PretableRemoteQuery<TColumns>, queryKey: string, signal: PretableRemoteSignal): Promise<PretableRemoteResult<PretableRemoteSession>>;
@@ -1933,6 +2013,19 @@ export type PretableRemoteSummaryAnswer = {
 };
 
 // @public
+export interface PretableRemoteView {
+    readonly capacity: PretableRemoteCapacity | undefined;
+    // (undocumented)
+    demandViewport(viewport: PretableRemoteViewport): Promise<void>;
+    // (undocumented)
+    dispose(): void;
+    presented(generation: number): void;
+    // (undocumented)
+    retry(): Promise<void>;
+    setSummaryScopes(scopes: readonly ("filtered" | "all")[]): void;
+}
+
+// @public
 export interface PretableRemoteViewBudget {
     // (undocumented)
     dispose(): void;
@@ -1958,6 +2051,13 @@ export interface PretableRemoteViewBudget {
     readonly viewportBudget: {
         reserve(bytes: number): (() => void) | undefined;
     };
+}
+
+// @public
+export interface PretableRemoteViewHooks<TRow extends object> {
+    // (undocumented)
+    prepare(candidate: PretableRemoteModelSnapshot<TRow>, signal: PretableRemoteSignal): Promise<PretableRemotePreparedFrame>;
+    revoke(generation: number): void;
 }
 
 // @public
