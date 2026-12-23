@@ -29,6 +29,15 @@ function projectionIdentity(
       ])
     : `pending:${snapshot.generation}`;
 }
+// A verified value change keeps the DOM identity but must remeasure content.
+// Metric reuse remains tied to projectionIdentity, including the exact session.
+function presentationIdentity(
+  snapshot: PretableRemoteModelSnapshot<object> | undefined,
+) {
+  return snapshot?.continuityId === undefined
+    ? projectionIdentity(snapshot)
+    : "continuity:" + snapshot.continuityId;
+}
 /** Type and node kind are part of identity; status addresses never become record IDs. */
 export function remoteLayoutNodeKey(node: PretableRemoteNode<object>): string {
   return identityKey(node.kind, node.id);
@@ -86,6 +95,9 @@ export class RemoteLayoutAdapter<TRow extends object> {
     overscan: 2,
   };
   private state: RemoteLayoutState<TRow>;
+  // A live replacement may be shorter only because it has not been measured.
+  // Remember the desired within-row offset separately from the estimated top.
+  private pendingAnchor?: RemoteAnchor;
   private token = 0;
   private busy = false;
   private disposed = false;
@@ -129,7 +141,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
               // This includes geometry, slot references, values and aligned arrays.
               if (!reserve((end - start) * 512, scrollTop)) return false;
               let bytes =
-                projectionIdentity(snapshot).length * 2 * (end - start);
+                presentationIdentity(snapshot).length * 2 * (end - start);
               for (let index = start; index < end; index++) {
                 const slot = snapshot.readSlot(index);
                 if (!slot)
@@ -173,7 +185,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
           values.push(
             Object.freeze({
               slot,
-              presentationKey: `${projectionIdentity(snapshot)}:${identity}`,
+              presentationKey: `${presentationIdentity(snapshot)}:${identity}`,
               ...(businessKey === undefined ? {} : { businessKey }),
             }),
           );
@@ -241,7 +253,12 @@ export class RemoteLayoutAdapter<TRow extends object> {
   getState(): RemoteLayoutState<TRow> {
     return this.state;
   }
-  prepare(snapshot: PretableRemoteModelSnapshot<TRow>): {
+  /** A private successor can read the current anchor without mutating the
+   * displayed adapter, its active preparation, or its measurement budget. */
+  prepare(
+    snapshot: PretableRemoteModelSnapshot<TRow>,
+    predecessor: RemoteLayoutAdapter<TRow> = this,
+  ): {
     advance(maxUnits: number): boolean;
     commit(): boolean;
     cancel(): void;
@@ -294,7 +311,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
                         phase = "map";
                       } else {
                         // Different accepted generations cannot inherit prior result measurements.
-                        const rankOf = (id: string) => ranks.get(id);
+                        const rankOf = ranks.get.bind(ranks);
                         pending = this.metrics.prepareSync(
                           snapshot.displayCount,
                           rankOf,
@@ -333,6 +350,14 @@ export class RemoteLayoutAdapter<TRow extends object> {
                     projectionIdentity(this.snapshot) ===
                     projectionIdentity(snapshot);
                   const anchor = sameResult ? this.capture() : undefined;
+                  const desired = sameResult
+                    ? this.pendingAnchor
+                    : snapshot.status.state === "ready" &&
+                        snapshot.continuityId !== undefined &&
+                        snapshot.continuityId ===
+                          predecessor.snapshot?.continuityId
+                      ? (predecessor.pendingAnchor ?? predecessor.capture())
+                      : undefined;
                   const metrics = pending!.read();
                   if (!metrics) {
                     cancel();
@@ -340,7 +365,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
                   }
                   const rank = anchor ? ranks.get(anchor.id) : undefined;
                   const top = !sameResult
-                    ? this.replacementTop(snapshot, ranks, metrics)
+                    ? predecessor.replacementTop(snapshot, ranks, metrics)
                     : rank === undefined
                       ? this.viewport.scrollTop
                       : metrics.getOffsetForIndex(rank) + anchor!.offset;
@@ -361,6 +386,14 @@ export class RemoteLayoutAdapter<TRow extends object> {
                   const oldRelease = this.releaseProjection;
                   this.releaseProjection = release;
                   release = undefined;
+                  const desiredRank = desired && ranks.get(desired.id);
+                  this.pendingAnchor =
+                    desired &&
+                    desiredRank !== undefined &&
+                    state.scrollTop !==
+                      metrics.getOffsetForIndex(desiredRank) + desired.offset
+                      ? desired
+                      : undefined;
                   this.ranks = ranks;
                   this.snapshot = snapshot;
                   this.state = state;
@@ -391,6 +424,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
         viewport.viewportHeight < 0
       )
         throw new RangeError("Invalid viewport");
+      this.pendingAnchor = undefined;
       this.viewport = { ...viewport };
       // There is no scroll extent to clamp against until the first projection.
       if (this.snapshot) this.publish();
@@ -404,6 +438,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
         index >= this.metrics.rowCount
       )
         return;
+      this.pendingAnchor = undefined;
       const top = this.metrics.getOffsetForIndex(index),
         height = this.metrics.getHeight(index);
       let scrollTop = this.state.scrollTop;
@@ -419,12 +454,34 @@ export class RemoteLayoutAdapter<TRow extends object> {
       for (const entry of entries)
         if (!this.ranks.has(entry.id))
           throw new Error("Cannot measure a status or unavailable row");
-      const anchor = this.capture();
+      let anchor = this.capture();
       if (!this.metrics.measureBatch(entries)) return false;
+      const desired = this.pendingAnchor;
+      if (desired) {
+        // A row below the anchor can extend the scroll range even if the
+        // anchor itself still matches the estimate and needs no measurement.
+        const rank = this.ranks.get(desired.id)!;
+        const lastPixel = Math.max(0, this.metrics.getHeight(rank) - 1);
+        anchor = {
+          id: desired.id,
+          offset: Math.min(desired.offset, lastPixel),
+        };
+        // Only a measured shorter row can reduce the requested offset.
+        if (
+          anchor.offset < desired.offset &&
+          entries.some(({ id }) => id === desired.id)
+        )
+          this.pendingAnchor = anchor;
+      }
       this.cancelPending?.();
       this.cancelPending = undefined;
       this.token++;
       this.publish(anchor);
+      if (
+        this.pendingAnchor &&
+        this.metrics.restoreAnchor(this.pendingAnchor) === this.state.scrollTop
+      )
+        this.pendingAnchor = undefined;
       return true;
     });
   }
@@ -461,6 +518,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
       this.releaseProjection = undefined;
       this.ranks.clear();
       this.snapshot = undefined;
+      this.pendingAnchor = undefined;
       this.state = this.plan(
         undefined,
         new RemoteMetrics(0, this.options.estimate, 0, () => undefined),

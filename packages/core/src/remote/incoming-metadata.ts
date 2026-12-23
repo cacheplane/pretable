@@ -47,6 +47,7 @@ export function* incomingMetadataSteps<TRow extends object>(
       ordinal: value.start + offset,
       route: node.route,
       childCount: node.childCount,
+      ...(node.leafCount === undefined ? {} : { leafCount: node.leafCount }),
     };
     bytes += cacheRecordMetadata({
       scope: generation,

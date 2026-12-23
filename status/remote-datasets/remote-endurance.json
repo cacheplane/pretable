@@ -1,0 +1,158 @@
+{
+  "dateUTC": "2026-12-21",
+  "runtime": "macOS 26.5, Playwright 1.66.0, one Chromium worker, mounted, 1440 × 900",
+  "runs": [
+    {
+      "leaves": 1000000,
+      "cycles": 10000,
+      "browser": "160.0.8195.19",
+      "stores": 1600,
+      "blockSize": 16,
+      "limits": {
+        "payloadEntries": 48,
+        "payloadBytes": 1048576,
+        "metadataBytes": 2097152,
+        "responseBytes": 262144,
+        "ingressBytes": 1048576,
+        "stores": 8,
+        "expansions": 8,
+        "topology": 128
+      },
+      "peak": {
+        "payloadEntries": 48,
+        "payloadBytes": 57088,
+        "metadataBytes": 181726,
+        "ingressBytes": 524288,
+        "stores": 2,
+        "topology": 49,
+        "expansions": 1
+      },
+      "settled": {
+        "scopes": 1,
+        "payloadEntries": 48,
+        "payloadBytes": 56824,
+        "metadataBytes": 154822,
+        "measurements": 40,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 49,
+        "expansions": 0,
+        "stores": 2,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 48,
+        "listeners": 2,
+        "opens": 1,
+        "reads": 10003,
+        "releases": 0
+      },
+      "middleTop": 28824,
+      "frames": {
+        "samples": 40002,
+        "p95Ms": 16.7,
+        "maxMs": 16.800000000046566
+      },
+      "visibleFillMs": {
+        "seek": {
+          "samples": 10000,
+          "p95Ms": 34.2,
+          "maxMs": 44.5
+        },
+        "expand": {
+          "samples": 10000,
+          "p95Ms": 17.9,
+          "maxMs": 33
+        },
+        "collapse": {
+          "samples": 10000,
+          "p95Ms": 17.7,
+          "maxMs": 18.799999952316284
+        }
+      },
+      "displacementPx": 0,
+      "scrollCorrectionPx": 0,
+      "heapBytes": {
+        "before": 7125272,
+        "after": 9437508
+      }
+    },
+    {
+      "leaves": 100000000,
+      "cycles": 10000,
+      "browser": "160.0.8195.19",
+      "stores": 160000,
+      "blockSize": 16,
+      "limits": {
+        "payloadEntries": 48,
+        "payloadBytes": 1048576,
+        "metadataBytes": 2097152,
+        "responseBytes": 262144,
+        "ingressBytes": 1048576,
+        "stores": 8,
+        "expansions": 8,
+        "topology": 128
+      },
+      "peak": {
+        "payloadEntries": 48,
+        "payloadBytes": 57792,
+        "metadataBytes": 183326,
+        "ingressBytes": 524288,
+        "stores": 2,
+        "topology": 49,
+        "expansions": 1
+      },
+      "settled": {
+        "scopes": 1,
+        "payloadEntries": 48,
+        "payloadBytes": 57264,
+        "metadataBytes": 155570,
+        "measurements": 40,
+        "selectedIds": 0,
+        "cellRanges": 0,
+        "ingressBytes": 0,
+        "topology": 49,
+        "expansions": 0,
+        "stores": 2,
+        "active": 0,
+        "queued": 0,
+        "subscribers": 0,
+        "evidenceNodes": 48,
+        "listeners": 2,
+        "opens": 1,
+        "reads": 10003,
+        "releases": 0
+      },
+      "middleTop": 2880024,
+      "frames": {
+        "samples": 40002,
+        "p95Ms": 16.7,
+        "maxMs": 49.900000000000546
+      },
+      "visibleFillMs": {
+        "seek": {
+          "samples": 10000,
+          "p95Ms": 34.4,
+          "maxMs": 70.39999997615814
+        },
+        "expand": {
+          "samples": 10000,
+          "p95Ms": 17.9,
+          "maxMs": 37.700000047683716
+        },
+        "collapse": {
+          "samples": 10000,
+          "p95Ms": 17.9,
+          "maxMs": 18.700000047683716
+        }
+      },
+      "displacementPx": 0,
+      "scrollCorrectionPx": 0,
+      "heapBytes": {
+        "before": 7129856,
+        "after": 9428220
+      }
+    }
+  ]
+}

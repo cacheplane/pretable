@@ -100,6 +100,28 @@ it("projects residents once per admitted block while publishing loading and comp
   model.dispose();
 });
 
+it("stages live residents one at a time with the same projection as direct publication", async () => {
+  const { ModelViewCache } = await import("../model-view");
+  const groups = new Map();
+  const index = new SparseIndex(session.rootCount);
+  const state = {
+    state: "ready" as const,
+    generation: 1,
+    view: { session, ranges: [range(2, 4), range(0, 2)], summaries: [] },
+  };
+  const direct = new ModelViewCache<Row>().project(state, groups, index);
+  const cache = new ModelViewCache<Row>();
+  const rank = vi.spyOn(index, "rank");
+  const steps = cache.stage(state, groups, index);
+  for (let count = 0; count < 4; count++) {
+    expect(steps.next().done).toBe(false);
+    expect(rank).toHaveBeenCalledTimes(count);
+  }
+  expect(steps.next().done).toBe(true);
+  expect(cache.project(state, groups, index)).toEqual(direct);
+  expect(rank).toHaveBeenCalledTimes(4);
+});
+
 it("updates summary status and provenance without reprojecting residents", async () => {
   const { model } = await ready();
   const before = model.getSnapshot();
@@ -711,6 +733,7 @@ it("rebases an owned response after metadata changes and an identical query duri
     });
     for (let i = 0; i < 30; i++) await Promise.resolve();
     let preparing = false;
+    const sort = vi.spyOn(Uint32Array.prototype, "sort");
     const original = ModelRetention.prototype.prepareSteps;
     vi.spyOn(ModelRetention.prototype, "prepareSteps").mockImplementation(
       function (this: InstanceType<typeof ModelRetention>, input) {
@@ -736,6 +759,11 @@ it("rebases an owned response after metadata changes and an identical query duri
     for (let i = 0; i < 100 && !preparing; i++)
       await vi.advanceTimersToNextTimerAsync();
     const during = model.getSnapshot();
+    // The incoming block already owns its sorted offsets, but no evidence
+    // is visible until the rebased admission commits.
+    expect(preparing).toBe(true);
+    expect(sort).toHaveBeenCalledTimes(1);
+    expect(model.getDiagnostics().evidenceNodes).toBe(0);
     const off = model.subscribe(() => {});
     await model.setQuery(query);
     off();
@@ -743,6 +771,8 @@ it("rebases an owned response after metadata changes and an identical query duri
     await pending;
     expect(during.residentCount).toBe(0);
     expect(model.getSnapshot().residentCount).toBe(1000);
+    expect(sort).toHaveBeenCalledTimes(1);
+    expect(model.getDiagnostics().evidenceNodes).toBe(1000);
     expect(model.getSnapshot().status.state).toBe("ready");
     expect(f.reads).toHaveLength(1);
     expect(model.getDiagnostics().ingressBytes).toBe(0);

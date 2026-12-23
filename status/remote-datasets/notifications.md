@@ -6,6 +6,11 @@ version. A reader can keep inspecting the accepted version while it is valid.
 No notice changes a row, selection, expansion or summary. No notice starts a
 new query or a background export.
 
+For automatic changes on a read-only grid, see [Live remote values](live-values.md).
+That mode requires a separate opt-in and a provider that can verify a complete
+version change. The notification-only behavior below remains the default
+when you enable just `notifications`.
+
 ## Integration
 
 A provider may implement `notifications.open` and `notifications.watch` in

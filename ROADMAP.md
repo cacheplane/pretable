@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed: 2026-12-21 (UTC)
+Last reviewed on 2026-12-23 (UTC)
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -20,7 +20,7 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.24.1`. The shipped grid includes local
+The aligned public-package baseline is `0.24.3`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
@@ -68,12 +68,22 @@ See the current [core changelog](packages/core/CHANGELOG.md),
   This memory ends on unmount or a change in model, column IDs or types,
   or access scope. [#652](https://github.com/cacheplane/pretable/pull/652)
   released all four public packages.
+- **0.24.2** reduced the work needed to start a large remote viewport.
+  [#666](https://github.com/cacheplane/pretable/pull/666) prepares reads in
+  batches, prioritizes the keyboard target and shares work across overlapping
+  requests. Scrolling away or collapsing a group cancels obsolete reads before
+  dispatch. [#667](https://github.com/cacheplane/pretable/pull/667) released
+  all four public packages.
+- **0.24.3** keeps keyboard focus in the remote grid after Retry on a failed
+  open or child range. [#670](https://github.com/cacheplane/pretable/pull/670)
+  preserves scroll position and leaves outside focus alone.
+  [#671](https://github.com/cacheplane/pretable/pull/671) released all four packages.
 
 ## Grouped remote browsing
 
 The grid requests visible ranges within groups and prioritizes keyboard
-targets. Rows, exact child counts and server aggregates stay on one version
-until readers refresh or change the query. Optional ordered notifications
+targets. By default, rows, exact child counts and server aggregates stay on one
+version until readers refresh or change the query. Optional ordered notifications
 signal when updates are available or a gap requires refresh.
 
 Row selection survives scrolling and collapse. Refreshing or changing the
@@ -83,41 +93,49 @@ a server CSV job includes every matching leaf, even in collapsed or unloaded
 groups. It keeps the original version across refreshes within the same access
 scope.
 
-Both 100-row and 1,000-row blocks passed the [8 ms processing budget](status/remote-datasets/publication-budget.md)
-at full cache residency in the headless model. Browser frame timing, memory
-and screen-reader checks remain open in the
-[implementation plan](docs/superpowers/plans/2026-11-19-remote-datasets.md).
+At 5,000 resident entries, the [hosted probes](https://github.com/cacheplane/pretable/actions/runs/50955629073)
+passed both [8 ms limits](status/remote-datasets/publication-budget.md) on
+two runners with 100-row and 1,000-row blocks. The highest command p95 was
+5.793 ms and the longest preparation slice was 5.000 ms across 11,241 samples.
+These measurements cover the headless model. Browser behavior and assistive
+technology have separate checks in the [validation record](status/remote-datasets/acceptance.md).
+
+At 1 million and 100 million logical rows, calibrated scrolling passed
+and the mounted grid retained its anchor through 10,000 eviction cycles
+per scale. The published 0.24.3 packages passed the grouped suite in
+Chromium, WebKit and Firefox.
 
 See the [research](docs/research/2026-11-19-remote-datasets-research.md) and
 [grouped browsing design](docs/superpowers/specs/2026-11-19-remote-datasets-design.md).
 
+## Live remote values for 0.25.0
+
+[Live values](status/remote-datasets/live-values.md) let readers follow an order
+without losing their place. [#672](https://github.com/cacheplane/pretable/pull/672)
+adds a separate opt-in alongside ordered notifications. The server must confirm
+that identities, membership, order and counts stayed fixed across the whole
+authorized result. Otherwise readers use Refresh.
+
+- One model starts at most one automatic pull per second. Pause and Resume
+  apply to every view that shares it.
+- Rows, ancestor aggregates and requested totals change together. Verified
+  updates preserve selected row IDs, focus and scroll position. They clear
+  cell ranges. An export already in progress keeps its original version.
+- Manual windows, notification-only providers and existing grids keep their
+  behavior. See the [design](docs/superpowers/specs/2026-12-22-live-remote-values-design.md)
+  and [validation record](status/remote-datasets/live-validation.md).
+
 ## Recommended next step
 
-**Finish remote browser validation, then design opt-in live updates for
-read-only grouped data.** A user watching an order should be able to see its
-amount change without losing their place or seeing a total from a different
-version. Today's [notifications](status/remote-datasets/notifications.md)
-already signal changes and detect gaps. They leave the displayed data alone.
-
-1. **Establish the baseline.** Run the [remote acceptance workloads](docs/superpowers/specs/2026-11-19-remote-datasets-design.md)
-   at 1 million and 100 million logical leaves with fixed cache limits. Record
-   frame cadence, memory, requests and scroll position through 10,000 expansion
-   and eviction cycles. Keep the 8 ms processing limits. Check loading, retry
-   and focus restoration with NVDA/Firefox and VoiceOver/Safari.
-2. **Start with a value change at a stable position.** Require the server to
-   confirm that membership and order are unchanged. Publish the row, affected
-   group aggregates and both summary scopes together at one version. Preserve
-   focus and the scroll anchor. Keep existing exports on their original version.
-3. **Prove recovery.** Compare the updated view with a fresh query at the same
-   version. Test duplicates, missed changes, disconnects, eviction and access
-   revocation. Keep explicit Refresh as the default and the fallback for gaps
-   or structural changes. Clear inaccessible data immediately on revocation.
-
-This tests the version checks needed for future remote edits before adding
-write conflicts or rollback. Existing flat windows retain their current
-behavior. Grouped column headers are the next independent UI candidate. They
-would help wide tables now and give multi-measure pivots a place to show
-related values together.
+1. **Listen to the live controls.** Complete the
+   [NVDA/Firefox and VoiceOver/Safari checks](status/remote-datasets/accessibility.md#human-checks-still-required)
+   and repeat them through Pause, Resume, recovery and loss of access.
+2. **Profile larger live responses.** In the mounted fixture a visible
+   change took about 80 ms with 100-row blocks and about one second with
+   1,000-row blocks. Separate validation and layout time from time spent
+   yielding before tuning either. Keep the 8 ms processing limits.
+3. **Design grouped column headers.** They would help readers navigate wide
+   tables and give multi-measure pivots a place to show related values.
 
 ## Future work — remote scale, analytics, and collaboration
 
@@ -145,9 +163,9 @@ The comparison spans AG Grid Community and Enterprise. AG Grid offers
 and [Excel export][excel] in Enterprise. The links document AG Grid behavior.
 The remaining work reflects Pretable's own priorities.
 
-| Area                           | Pretable 0.24.1                                                                                  | Remaining gap                                                                                                                     |
+| Area                           | Pretable 0.24.3                                                                                  | Remaining gap                                                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Remote updates                 | Bounded ranges, server grouping, notifications and explicit refresh                              | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result       |
+| Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates              | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result       |
 | Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection. | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                      |
 | Analytics                      | One local row dimension, one column dimension and one measure, with totals and drill-through     | Multiple [pivot dimensions and measures][pivot], [server-computed pivots][remote-pivot] and version-bound server drill-through    |
 | Editing                        | Typed async editing, multi-range selection, validated paste and local undo/redo                  | [Fill handle][fill], range editing, cut, HTML paste and [row reordering][row-drag]                                                |

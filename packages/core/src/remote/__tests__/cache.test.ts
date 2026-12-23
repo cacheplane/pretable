@@ -422,3 +422,37 @@ it("does not collect or sort eviction candidates when the proposed state fits", 
     sort.mockRestore();
   }
 });
+
+it("never spends displaced presentation credit twice, even on immediate scope loss", () => {
+  const cache = cacheWith({
+    payloadEntries: 1,
+    payloadBytes: 10,
+    ingressBytes: 10,
+    responseBytes: 10,
+  });
+  const pinned = record("pinned", { value: {} });
+  admit(cache, [pinned]);
+  const release = cache.pin(1, [pinned]);
+  const transport = cache.reserveIngress(10)!;
+  cache.closeScope(1);
+  expect(cache.get(1, "pinned")).toBeUndefined();
+  expect(cache.snapshot()).toMatchObject({
+    payloadEntries: 1,
+    payloadBytes: 10,
+    ingressBytes: 10,
+  });
+  cache.openScope(2);
+  const replacement = record("new", { scope: 2, protected: true });
+  expect(cache.prepare({ records: [replacement] }).ok).toBe(false);
+  cache.releaseIngress(transport);
+  admit(cache, [replacement]);
+  expect(cache.snapshot()).toMatchObject({
+    payloadEntries: 1,
+    payloadBytes: 10,
+    ingressBytes: 10,
+  });
+  expect(cache.reserveIngress(1)).toBeUndefined();
+  release();
+  expect(cache.snapshot().ingressBytes).toBe(0);
+  expect(cache.reserveIngress(10)).toBeDefined();
+});

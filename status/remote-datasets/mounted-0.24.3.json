@@ -1,0 +1,297 @@
+{
+  "dateUTC": "2026-12-22",
+  "sourceRevision": "1b74e8256ac9f3d25250c6a6a9b2c344574890e5",
+  "matchingRuntime": "45e3b1a3f50b97a05204d5148b6c2830f6d94198",
+  "buildId": "5868b60c-7bd1-4368-b308-0f2a19c299a1",
+  "runtime": "macOS 26.5, Playwright 1.66.0, Chromium, one worker",
+  "calibrated": {
+    "before": [
+      "Tue Dec 22 17:22:19 UTC 2026",
+      " 9:22  up 28 days,  3:11, 1 user, load averages: 10.22 13.10 13.05",
+      "CPU usage: 6.73% user, 11.44% sys, 81.81% idle ",
+      "CPU usage: 7.54% user, 5.61% sys, 86.83% idle ",
+      "CPU usage: 6.62% user, 4.73% sys, 88.64% idle ",
+      "Swapins:                                    79751772.",
+      "Swapouts:                                   91819878."
+    ],
+    "after": [
+      "Tue Dec 22 17:22:36 UTC 2026",
+      " 9:22  up 28 days,  3:11, 1 user, load averages: 8.23 12.52 12.84",
+      "CPU usage: 7.96% user, 11.78% sys, 80.24% idle ",
+      "CPU usage: 4.29% user, 4.46% sys, 91.23% idle ",
+      "CPU usage: 5.41% user, 5.9% sys, 89.49% idle ",
+      "Swapins:                                    79751835.",
+      "Swapouts:                                   91819878."
+    ],
+    "runs": [
+      {
+        "mode": "1",
+        "leaves": 1000000,
+        "browser": "160.0.8195.19",
+        "idleMs": 16.699999999999932,
+        "budgetMs": 16.949999999999932,
+        "scroll": {
+          "frames": 120,
+          "p95Ms": 16.700000000000273,
+          "rows": 10,
+          "reads": 7,
+          "blockSize": 16
+        },
+        "department": {
+          "providerDelayMs": 120,
+          "visibleFillMs": 16.600000023841858,
+          "aborted": false,
+          "displacementPx": 0,
+          "scrollCorrectionPx": 32
+        },
+        "leaf": {
+          "providerDelayMs": 106.5,
+          "visibleFillMs": 16.5,
+          "aborted": false,
+          "displacementPx": 0,
+          "scrollCorrectionPx": 0
+        },
+        "late": {
+          "opens": 3,
+          "reads": 17,
+          "releases": 2,
+          "held": {
+            "sessionId": "2",
+            "depth": 0,
+            "start": 0,
+            "end": 16
+          },
+          "concurrent": {
+            "sessionId": "3",
+            "depth": 0,
+            "start": 0,
+            "end": 16
+          },
+          "aborted": true,
+          "staleVisible": false
+        }
+      },
+      {
+        "mode": "1",
+        "leaves": 100000000,
+        "browser": "160.0.8195.19",
+        "idleMs": 16.699999999999818,
+        "budgetMs": 16.949999999999818,
+        "scroll": {
+          "frames": 120,
+          "p95Ms": 16.799999999999955,
+          "rows": 10,
+          "reads": 7,
+          "blockSize": 16
+        },
+        "department": {
+          "providerDelayMs": 135.20000004768372,
+          "visibleFillMs": 16.799999952316284,
+          "aborted": false,
+          "displacementPx": 0,
+          "scrollCorrectionPx": 32
+        },
+        "leaf": {
+          "providerDelayMs": 107.39999997615814,
+          "visibleFillMs": 15.600000023841858,
+          "aborted": false,
+          "displacementPx": 0,
+          "scrollCorrectionPx": 0
+        },
+        "late": {
+          "opens": 3,
+          "reads": 17,
+          "releases": 2,
+          "held": {
+            "sessionId": "2",
+            "depth": 0,
+            "start": 0,
+            "end": 16
+          },
+          "concurrent": {
+            "sessionId": "3",
+            "depth": 0,
+            "start": 0,
+            "end": 16
+          },
+          "aborted": true,
+          "staleVisible": false
+        }
+      }
+    ]
+  },
+  "mounted": {
+    "before": [
+      "Tue Dec 22 17:22:50 UTC 2026",
+      " 9:22  up 28 days,  3:11, 1 user, load averages: 7.28 12.09 12.68",
+      "CPU usage: 4.16% user, 11.36% sys, 84.47% idle ",
+      "CPU usage: 9.15% user, 5.21% sys, 85.63% idle ",
+      "CPU usage: 6.35% user, 5.61% sys, 88.2% idle ",
+      "Swapins:                                    79751867.",
+      "Swapouts:                                   91819878."
+    ],
+    "after": [
+      "Tue Dec 22 17:45:09 UTC 2026",
+      " 9:45  up 28 days,  3:34, 1 user, load averages: 8.45 6.54 6.78",
+      "CPU usage: 18.52% user, 26.52% sys, 54.94% idle ",
+      "CPU usage: 18.8% user, 19.18% sys, 62.73% idle ",
+      "CPU usage: 16.17% user, 17.91% sys, 65.91% idle ",
+      "Swapins:                                    79801184.",
+      "Swapouts:                                   91843984."
+    ],
+    "runs": [
+      {
+        "leaves": 1000000,
+        "cycles": 10000,
+        "browser": "160.0.8195.19",
+        "stores": 1600,
+        "blockSize": 16,
+        "limits": {
+          "payloadEntries": 48,
+          "payloadBytes": 1048576,
+          "metadataBytes": 2097152,
+          "responseBytes": 262144,
+          "ingressBytes": 1048576,
+          "stores": 8,
+          "expansions": 8,
+          "topology": 128
+        },
+        "peak": {
+          "payloadEntries": 48,
+          "payloadBytes": 57088,
+          "metadataBytes": 181726,
+          "ingressBytes": 524288,
+          "stores": 2,
+          "topology": 49,
+          "expansions": 1
+        },
+        "settled": {
+          "scopes": 1,
+          "payloadEntries": 48,
+          "payloadBytes": 56824,
+          "metadataBytes": 154822,
+          "measurements": 40,
+          "selectedIds": 0,
+          "cellRanges": 0,
+          "ingressBytes": 0,
+          "topology": 49,
+          "expansions": 0,
+          "stores": 2,
+          "active": 0,
+          "queued": 0,
+          "subscribers": 0,
+          "evidenceNodes": 48,
+          "listeners": 2,
+          "opens": 1,
+          "reads": 10003,
+          "releases": 0
+        },
+        "middleTop": 28824,
+        "frames": {
+          "samples": 40001,
+          "p95Ms": 16.7,
+          "maxMs": 16.800000000046566
+        },
+        "visibleFillMs": {
+          "seek": {
+            "samples": 10000,
+            "p95Ms": 34.3,
+            "maxMs": 35.10000002384186
+          },
+          "expand": {
+            "samples": 10000,
+            "p95Ms": 17.6,
+            "maxMs": 32.89999997615814
+          },
+          "collapse": {
+            "samples": 10000,
+            "p95Ms": 18,
+            "maxMs": 18.700000047683716
+          }
+        },
+        "displacementPx": 0,
+        "scrollCorrectionPx": 0,
+        "heapBytes": {
+          "before": 7132020,
+          "after": 9457432
+        }
+      },
+      {
+        "leaves": 100000000,
+        "cycles": 10000,
+        "browser": "160.0.8195.19",
+        "stores": 160000,
+        "blockSize": 16,
+        "limits": {
+          "payloadEntries": 48,
+          "payloadBytes": 1048576,
+          "metadataBytes": 2097152,
+          "responseBytes": 262144,
+          "ingressBytes": 1048576,
+          "stores": 8,
+          "expansions": 8,
+          "topology": 128
+        },
+        "peak": {
+          "payloadEntries": 48,
+          "payloadBytes": 57792,
+          "metadataBytes": 183326,
+          "ingressBytes": 524288,
+          "stores": 2,
+          "topology": 49,
+          "expansions": 1
+        },
+        "settled": {
+          "scopes": 1,
+          "payloadEntries": 48,
+          "payloadBytes": 57264,
+          "metadataBytes": 155570,
+          "measurements": 40,
+          "selectedIds": 0,
+          "cellRanges": 0,
+          "ingressBytes": 0,
+          "topology": 49,
+          "expansions": 0,
+          "stores": 2,
+          "active": 0,
+          "queued": 0,
+          "subscribers": 0,
+          "evidenceNodes": 48,
+          "listeners": 2,
+          "opens": 1,
+          "reads": 10003,
+          "releases": 0
+        },
+        "middleTop": 2880024,
+        "frames": {
+          "samples": 40000,
+          "p95Ms": 16.7,
+          "maxMs": 16.800000000046566
+        },
+        "visibleFillMs": {
+          "seek": {
+            "samples": 10000,
+            "p95Ms": 33.6,
+            "maxMs": 34.200000047683716
+          },
+          "expand": {
+            "samples": 10000,
+            "p95Ms": 17.3,
+            "maxMs": 21.199999928474426
+          },
+          "collapse": {
+            "samples": 10000,
+            "p95Ms": 17.3,
+            "maxMs": 17.700000047683716
+          }
+        },
+        "displacementPx": 0,
+        "scrollCorrectionPx": 0,
+        "heapBytes": {
+          "before": 7132340,
+          "after": 9459984
+        }
+      }
+    ]
+  }
+}

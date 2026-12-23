@@ -48,6 +48,8 @@ describe("response validation", () => {
     { resultToken: "other" },
     { queryKey: "other" },
     { start: 1 },
+    { scope: "all" },
+    { scope: undefined },
     { entries: [] },
     { siblingCount: 1 },
     {

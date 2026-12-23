@@ -43,6 +43,7 @@ export function useRemoteTransfer<Row extends object, Columns>(
   function onCopy(event: ClipboardEvent<HTMLElement>) {
     if (event.defaultPrevented) return;
     event.preventDefault();
+    if (snapshot !== model.getSnapshot()) return;
     request.current++;
     try {
       const data =

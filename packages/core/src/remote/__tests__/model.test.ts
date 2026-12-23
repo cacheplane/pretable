@@ -1477,3 +1477,28 @@ it.each(["collapse", "denial"] as const)(
     }
   },
 );
+
+it("purges resident descendants before abort callbacks when their parent is denied", async () => {
+  const f = setup({ blockSize: 1, limits: { payloadEntries: 1 } });
+  const route = [{ columnId: "value", key: 1 }];
+  const id = remoteGroupId(route);
+  await f.ready({ ...groupedQuery, aggregates: [] }, 1, [
+    { kind: "group", id, route, label: "one", childCount: 1, aggregates: {} },
+  ]);
+  f.model.setExpanded(id, true);
+  const child = f.model.demandViewport({ start: 1, end: 2 });
+  await f.read(1, undefined, 1);
+  await child;
+  expect(f.model.readSlot(1)?.kind).toBe("loaded");
+  const all = f.model.requestSummary("all");
+  const observed = vi.fn();
+  f.summaries[0]!.signal.addEventListener("abort", () => {
+    observed(f.model.readSlot(1), f.model.getSnapshot().error);
+  });
+  const parent = f.model.demandViewport({ start: 0, end: 1 });
+  const error = { code: "unauthorized", scope: "range" } as const;
+  f.reads[2]!.resolve({ ok: false, error });
+  await Promise.all([parent, all]);
+  expect(observed).toHaveBeenCalledExactlyOnceWith(undefined, error);
+  f.model.dispose();
+});

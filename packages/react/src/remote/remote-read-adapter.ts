@@ -1,5 +1,4 @@
 import {
-  RemoteLayoutAdapter,
   RemoteScrollInput,
   RemoteScrollMapping,
   type RemoteLayoutState,
@@ -8,14 +7,21 @@ import type {
   PretableRemoteModel,
   PretableRemoteModelSnapshot,
   PretableRemoteViewBudget,
+  PretableRemoteView,
 } from "@pretable/core";
 import {
   useCallback,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from "react";
+import {
+  advanceLayout,
+  prepareSuccessor,
+  RemoteGeometry,
+} from "./remote-geometry";
 import { measureRenderedRowHeight } from "../row-height";
 
 const DOM_CEILING = 8_000_000;
@@ -29,6 +35,7 @@ interface Options<TRow extends object, TColumns> {
   overscan?: number;
   measurementKey?: string;
   keyboard?: boolean;
+  scopes?: readonly ("filtered" | "all")[];
 }
 
 interface Frame<TRow extends object> {
@@ -38,6 +45,8 @@ interface Frame<TRow extends object> {
   budget: PretableRemoteViewBudget;
   state?: RemoteLayoutState<TRow>;
   capacity: boolean;
+  ownerCapacity: boolean;
+  prepared?: boolean;
   domHeight: number;
   rowTop(logicalTop: number): number;
 }
@@ -49,17 +58,20 @@ const identity = (value: number) => value;
 function bindViewport<TRow extends object, TColumns>(
   model: PretableRemoteModel<TRow, TColumns>,
   viewport: HTMLElement,
-  render: (frame: Frame<TRow>) => void,
+  render: (frame: Frame<TRow>, silent?: boolean) => void,
 ) {
   const budget = model.createViewBudget();
-  let layout: RemoteLayoutAdapter<TRow> | undefined;
+  let geometry: RemoteGeometry<TRow> | undefined;
+  let layout: RemoteGeometry<TRow>["layout"] | undefined;
+  let retiring:
+    { generation: number; geometry?: RemoteGeometry<TRow> } | undefined;
+  let view: PretableRemoteView | undefined;
+  let refused = false;
   let input: RemoteScrollInput | undefined;
   let options: Options<TRow, TColumns>;
   let height = 0,
     width = 0,
     overscan = 0;
-  let current: (() => void)[] = [];
-  let staged: (() => void)[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let demandKey = "";
@@ -68,28 +80,154 @@ function bindViewport<TRow extends object, TColumns>(
   let identityRevision = budget.identityRevision;
   let frame: Frame<TRow> | undefined;
 
-  function reserveViewport(bytes: number, scrollTop: number) {
-    requestedTop = scrollTop;
-    const release = budget.viewportBudget.reserve(bytes);
-    if (!release) {
-      for (const rollback of staged) rollback();
-      staged = [];
-      return false;
-    }
-    staged.push(release);
-    return true;
-  }
   function clear() {
     clearTimeout(timer);
     timer = undefined;
-    layout?.dispose();
-    layout = undefined;
-    input = undefined;
-    for (const release of [...current, ...staged]) release();
-    current = [];
-    staged = [];
+    geometry?.dispose();
+    geometry = layout = input = undefined;
   }
-  function empty(capacity: boolean) {
+  function retire() {
+    if (!retiring) return;
+    for (const action of versionActions())
+      action.removeAttribute("aria-disabled");
+    retiring.geometry?.dispose();
+    retiring = undefined;
+  }
+
+  function versionActions() {
+    return (
+      viewport
+        .closest("[data-pretable-remote]")
+        ?.querySelectorAll<HTMLElement>(
+          "[data-pretable-remote-version-action]",
+        ) ?? []
+    );
+  }
+
+  // Only opted-in grids participate in the shared handover. Manual windows
+  // and the existing single-owner model keep their original demand path.
+  function attachView() {
+    if (!model.liveValues?.getSnapshot().available || !model.registerView)
+      return;
+    try {
+      view = model.registerView({
+        deferRevocationRelease: true,
+        prepare(snapshot, signal) {
+          const before = geometry;
+          const { estimate, measurementKey } = options;
+          const dimensions = {
+            viewportHeight: height,
+            overscan,
+            scrollTop: requestedTop,
+          };
+          const ready = () =>
+            !disposed &&
+            !signal.aborted &&
+            geometry === before &&
+            identityRevision === budget.identityRevision &&
+            estimate === options.estimate &&
+            measurementKey === options.measurementKey &&
+            dimensions.viewportHeight === height &&
+            dimensions.overscan === overscan;
+          function install(next?: RemoteGeometry<TRow>) {
+            clearTimeout(timer);
+            timer = undefined;
+            retiring = { generation: snapshot.generation, geometry };
+            for (const action of versionActions())
+              action.setAttribute("aria-disabled", "true");
+            geometry = next;
+            layout = next?.layout;
+            options = { ...options, snapshot };
+            // The model notifies all roots only after every frame is installed.
+            if (!next) return empty(false, true);
+            requestedTop = next.requestedTop;
+            paint(true);
+          }
+          // A hidden grid can still display summaries. Acknowledge that frame
+          // without constructing a scroll mapping for a zero-height viewport.
+          if (!snapshot.displayCount || height <= 0)
+            return Promise.resolve({
+              ready,
+              commit: () => install(),
+              cancel() {},
+            });
+          if (
+            height >= DOM_CEILING ||
+            snapshot.displayCount * estimate > Number.MAX_SAFE_INTEGER
+          )
+            throw new RangeError("Remote layout capacity");
+          const next = new RemoteGeometry<TRow>(
+            model.createViewBudget(),
+            estimate,
+          );
+          next.layout.setViewport(dimensions);
+          return prepareSuccessor(snapshot, signal, next, layout, ready, () =>
+            install(next),
+          );
+        },
+        revoke() {
+          if (!retiring) return;
+          // The model can revoke A before this React root has presented B.
+          // React still owns A's event handlers until its next DOM commit.
+          // Conceal immediately, keeping both geometry and payload charged.
+          conceal();
+        },
+      });
+      refused = false;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      refused = true;
+    }
+  }
+  attachView();
+  let restore: (() => void) | undefined;
+  function conceal() {
+    if (restore) return;
+    const root = viewport.closest("[data-pretable-remote]");
+    const protectedElements = root
+      ? [
+          ...root.querySelectorAll<HTMLElement>(
+            "[data-pretable-remote-content]",
+          ),
+        ]
+      : [viewport];
+    const { status } = model.getSnapshot();
+    // A range denial retires protected rows and summaries but the viewport
+    // remains the safe destination for a removed cell in this same result.
+    const grid = viewport.closest<HTMLElement>('[role="treegrid"]');
+    if (
+      status.state === "ready" &&
+      identityRevision !== budget.identityRevision &&
+      grid
+    ) {
+      const index = protectedElements.indexOf(grid);
+      const rows = viewport.querySelector<HTMLElement>('[role="rowgroup"]');
+      if (index >= 0 && rows) protectedElements[index] = rows;
+      const active = viewport.ownerDocument.activeElement;
+      if (active !== viewport && viewport.contains(active))
+        viewport.focus({ preventScroll: true });
+    } else if (
+      status.state === "error" &&
+      status.error.code === "unauthorized" &&
+      root?.contains(viewport.ownerDocument.activeElement)
+    ) {
+      root
+        .querySelector<HTMLElement>(
+          '[data-pretable-remote-updates] [role="status"]',
+        )
+        ?.focus({ preventScroll: true });
+    }
+    const display = protectedElements.map((element) => element.style.display);
+    for (const element of protectedElements) element.style.display = "none";
+    restore = () => {
+      protectedElements.forEach((element, index) => {
+        element.style.display = display[index]!;
+      });
+      restore = undefined;
+    };
+  }
+
+  function empty(capacity: boolean, silent = false) {
     clear();
     demandKey = "";
     frame = {
@@ -98,12 +236,13 @@ function bindViewport<TRow extends object, TColumns>(
       snapshot: options.snapshot,
       budget,
       capacity,
+      ownerCapacity: !!view?.capacity,
       domHeight: 0,
       rowTop: identity,
     };
-    render(frame);
+    render(frame, silent);
   }
-  function paint() {
+  function paint(silent = false) {
     const state = layout!.getState();
     if (state.snapshot !== options.snapshot) return;
     if (
@@ -126,15 +265,17 @@ function bindViewport<TRow extends object, TColumns>(
     projection.seek(state.scrollTop);
     frame = {
       state,
+      prepared: silent,
       owner: model,
       identityRevision,
       snapshot: options.snapshot,
       budget,
       capacity: false,
+      ownerCapacity: !!view?.capacity,
       domHeight: projection.domHeight,
       rowTop: (top) => projection.toDOMRowTop(top),
     };
-    render(frame);
+    render(frame, silent);
   }
 
   // Only a successful mutation can transfer the candidate viewport charges.
@@ -142,14 +283,12 @@ function bindViewport<TRow extends object, TColumns>(
   function mutate(operation: () => boolean | void) {
     try {
       if (operation() === false) throw denied;
-      if (staged.length) {
-        for (const release of current) release();
-        current = staged;
-        staged = [];
-      }
+      geometry!.accept();
+      requestedTop = geometry!.requestedTop;
       return true;
     } catch (error) {
       if (error !== denied && !(error instanceof RangeError)) throw error;
+      requestedTop = geometry?.requestedTop ?? requestedTop;
       empty(true);
       return false;
     }
@@ -157,6 +296,7 @@ function bindViewport<TRow extends object, TColumns>(
 
   function prepare() {
     const { snapshot, estimate } = options;
+    if (refused) return empty(true);
     if (!snapshot.displayCount || height <= 0) return empty(false);
     if (
       height >= DOM_CEILING ||
@@ -164,11 +304,8 @@ function bindViewport<TRow extends object, TColumns>(
     )
       return empty(true);
     if (!layout) {
-      layout = new RemoteLayoutAdapter<TRow>({
-        ...budget,
-        estimate,
-        reserveViewport,
-      });
+      geometry = new RemoteGeometry<TRow>(model.createViewBudget(), estimate);
+      layout = geometry.layout;
       layout.setViewport({
         scrollTop: requestedTop,
         viewportHeight: height,
@@ -182,14 +319,10 @@ function bindViewport<TRow extends object, TColumns>(
         candidate.cancel();
         return;
       }
-      const start = performance.now();
       try {
-        for (let slice = 0; slice < 8; slice++) {
-          if (candidate.advance(128)) {
-            if (mutate(() => candidate.commit())) paint();
-            return;
-          }
-          if (performance.now() - start >= 2) break;
+        if (advanceLayout(candidate)) {
+          if (mutate(() => candidate.commit())) paint();
+          return;
         }
         timer = setTimeout(advance, 0);
       } catch (error) {
@@ -205,6 +338,8 @@ function bindViewport<TRow extends object, TColumns>(
     if (disposed || model.getSnapshot() !== next.snapshot) return;
     const previous = options;
     options = next;
+    if (!previous || previous.scopes?.join() !== next.scopes?.join())
+      view?.setSummaryScopes(next.scopes ?? []);
     const measuredHeight =
       viewport.clientHeight ||
       (viewport.style.height.endsWith("px")
@@ -296,6 +431,20 @@ function bindViewport<TRow extends object, TColumns>(
       });
   }
   function committed(next: Frame<TRow>) {
+    if (disposed || next.budget !== budget) return;
+    if (
+      next.snapshot.generation === model.getSnapshot().generation &&
+      next.identityRevision === budget.identityRevision
+    ) {
+      restore?.();
+      if (retiring && next.snapshot.generation >= retiring.generation) {
+        // Refresh can supersede B before React presents it. Either committed
+        // replacement removes A's DOM handlers and satisfies B's barrier.
+        const generation = retiring.generation;
+        retire();
+        view?.presented(generation);
+      }
+    }
     if (
       disposed ||
       frame !== next ||
@@ -353,7 +502,7 @@ function bindViewport<TRow extends object, TColumns>(
       pendingFocus = undefined;
       if (key === demandKey && focusIndex === undefined) return;
       demandKey = key;
-      void model.demandViewport({
+      void (view ?? model).demandViewport({
         start,
         end,
         ...(focusIndex === undefined ? {} : { focusIndex }),
@@ -368,6 +517,7 @@ function bindViewport<TRow extends object, TColumns>(
 
   function move(event: Event, handled: boolean) {
     if (
+      retiring ||
       !handled ||
       !input ||
       !layout ||
@@ -432,9 +582,34 @@ function bindViewport<TRow extends object, TColumns>(
         })
       : undefined;
   observer?.observe(viewport);
+  let capacity = view?.capacity;
+  const unsubscribe =
+    view || refused
+      ? model.subscribe(() => {
+          if (view?.capacity !== capacity) {
+            capacity = view?.capacity;
+            if (frame) {
+              frame = { ...frame, ownerCapacity: !!capacity };
+              render(frame);
+            }
+          }
+          if (!options || identityRevision === budget.identityRevision) return;
+          conceal();
+        })
+      : undefined;
   return {
     update,
     committed,
+    retry() {
+      if (!refused) return (view ?? model).retry();
+      // The failed registration never owned a viewport. Retry it locally
+      // before handing the mounted grid its current summary and row demand.
+      attachView();
+      if (view) {
+        view.setSummaryScopes(options.scopes ?? []);
+        prepare();
+      }
+    },
     reveal(index: number) {
       pendingFocus = index;
       if (!disposed && layout && mutate(() => layout!.reveal(index))) paint();
@@ -449,8 +624,32 @@ function bindViewport<TRow extends object, TColumns>(
       viewport.removeEventListener("touchmove", touchMove);
       viewport.removeEventListener("touchend", touchEnd);
       viewport.removeEventListener("touchcancel", touchEnd);
+      unsubscribe?.();
+      restore?.();
       clear();
+      retire();
+      view?.dispose();
       budget.dispose();
+    },
+  };
+}
+
+// A model notification may render before a queued React state update.
+// Read the installed geometry synchronously on the very same render.
+function frameStore<Row extends object>() {
+  let frame: Frame<Row> | undefined;
+  let notify: (() => void) | undefined;
+  return {
+    read: () => frame,
+    subscribe(listener: () => void) {
+      notify = listener;
+      return () => {
+        notify = undefined;
+      };
+    },
+    publish(next: Frame<Row>, silent = false) {
+      frame = next;
+      if (!silent) notify?.();
     },
   };
 }
@@ -462,17 +661,18 @@ export function useRemoteReadAdapter<TRow extends object, TColumns>(
   const binding = useRef<
     ReturnType<typeof bindViewport<TRow, TColumns>> | undefined
   >(undefined);
-  const [frame, setFrame] = useState<Frame<TRow>>();
+  const [store] = useState(frameStore<TRow>);
+  const frame = useSyncExternalStore(store.subscribe, store.read, store.read);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const active = bindViewport(model, viewport, setFrame);
+    const active = bindViewport(model, viewport, store.publish);
     binding.current = active;
     return () => {
       binding.current = undefined;
       active.dispose();
     };
-  }, [model, viewportRef]);
+  }, [model, viewportRef, store]);
   useLayoutEffect(() => {
     binding.current?.update(options);
   });
@@ -483,14 +683,33 @@ export function useRemoteReadAdapter<TRow extends object, TColumns>(
     (index: number) => binding.current?.reveal(index),
     [],
   );
+  const retry = useCallback(() => binding.current?.retry(), []);
   const sameOwner =
     frame?.owner === model &&
     frame.identityRevision === frame.budget.identityRevision;
+  // A later publication may already have filled B's missing cells before
+  // React presents its prepared frame. Keep this render wholly on the prepared
+  // snapshot until update() installs the newer layout. Revocation always wins.
+  const displayed =
+    sameOwner &&
+    frame.prepared &&
+    snapshot.status.state === "ready" &&
+    frame.snapshot.generation === snapshot.generation &&
+    frame.snapshot.continuityId === snapshot.continuityId &&
+    frame.snapshot.projectionRevision === snapshot.projectionRevision &&
+    frame.snapshot.displayCount === snapshot.displayCount &&
+    frame.state?.rows.every(({ index, value: { slot } }) => {
+      if (slot.kind !== "loaded") return true;
+      const replacement = snapshot.readSlot(index);
+      return replacement?.kind === "loaded" && replacement.node === slot.node;
+    })
+      ? frame.snapshot
+      : snapshot;
   // A demand or notification can publish metadata only. Preserve DOM focus
   // across these reads, but never retain an evicted or replaced record.
   const active =
     sameOwner &&
-    (frame.snapshot === snapshot ||
+    (frame.snapshot === displayed ||
       (frame.snapshot.generation === snapshot.generation &&
         frame.snapshot.acceptedGeneration === snapshot.acceptedGeneration &&
         frame.snapshot.projectionRevision === snapshot.projectionRevision &&
@@ -512,9 +731,11 @@ export function useRemoteReadAdapter<TRow extends object, TColumns>(
       ? frame.domHeight
       : 0;
   return {
+    snapshot: displayed,
     state: active?.state,
     budget: frame?.owner === model ? frame.budget : undefined,
-    capacity: active?.capacity ?? false,
+    capacity: !!active?.capacity || !!active?.ownerCapacity,
+    retry,
     domHeight: spacer,
     rowTop: active?.rowTop ?? identity,
     reveal,

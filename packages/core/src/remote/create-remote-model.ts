@@ -1,4 +1,6 @@
-import { createViewportReads } from "./viewport-reads";
+import { createLiveCoordinator } from "./live-coordinator";
+import { watchRecord } from "./live-admission";
+import { createViewportOwners } from "./viewport-owners";
 import { createNotificationWatch } from "./notification-watch";
 import { wireBytesSteps } from "./wire-cost";
 import {
@@ -12,12 +14,7 @@ import {
 import { createExportController } from "./export-controller";
 import { createRemoteScheduler } from "./scheduler";
 import { ModelRetention, wireBytes } from "./model-retention";
-import {
-  alignedModelBlock,
-  createModelView,
-  ModelViewCache,
-  type ModelBlock,
-} from "./model-view";
+import { createModelView, ModelViewCache, type ModelBlock } from "./model-view";
 import {
   canonicalRemoteRoute,
   prepareRemoteQuery,
@@ -28,7 +25,6 @@ import type { CacheRecord } from "./cache";
 import type {
   PretableRemoteModel,
   PretableRemoteModelOptions,
-  PretableRemoteViewport,
 } from "./model-types";
 import type {
   PretableRemoteProvider,
@@ -36,7 +32,10 @@ import type {
   PretableRemoteQuery,
   PretableRemoteResult,
   PretableRemoteSession,
+  PretableRemoteWatchedSession,
 } from "./types";
+
+let nextContinuity = 0;
 
 /** Creates an explicitly owned headless server read model. Construction and all
  * synchronous reads are inert; call setQuery and declare viewport demand.
@@ -46,12 +45,17 @@ export function createRemoteModel<TRow extends object, TColumns>(
   provider: PretableRemoteProvider<TRow, TColumns>,
   options: PretableRemoteModelOptions = {},
 ): PretableRemoteModel<TRow, TColumns> {
-  const feed = options.notifications ? provider.notifications : undefined;
+  let feed = options.notifications ? provider.notifications : undefined;
   if (
     options.notifications &&
     (typeof feed?.watch !== "function" || typeof feed.open !== "function")
-  )
-    throw new TypeError("Remote notifications are unsupported");
+  ) {
+    if (!options.liveValues)
+      throw new TypeError("Remote notifications are unsupported");
+    feed = undefined;
+  }
+  let continuityId = ++nextContinuity;
+  let rangeDenied = false;
   const blockSize =
     options.blockSize ?? Math.min(100, provider.capabilities.maxRangeSize);
   if (
@@ -65,11 +69,30 @@ export function createRemoteModel<TRow extends object, TColumns>(
   const listeners = new Set<() => void>();
   const listenerKeys = new Map<() => void, string>();
   let listenerSequence = 0;
-  const reads = createViewportReads((key) => {
-    const block = wanted.get(key)!;
-    return sessionController.read(block.route, block.start, block.end);
-  }, publish);
-  const { pending } = reads;
+  const viewports = createViewportOwners<TRow>({
+    retention,
+    blockSize,
+    publish,
+    scopesChanged: () => live?.coverageChanged(),
+    apply,
+    retry,
+    snapshot: () => snapshot,
+    read: (block) =>
+      sessionController.read(block.route, block.start, block.end),
+    cancel: (keys) => sessionController.cancelReadsExcept(keys),
+    prioritize(keys, focus) {
+      scheduler.replaceDemand(
+        "viewport",
+        [...keys].map((key) => ({
+          generation: snapshot.generation,
+          kind: "read",
+          key,
+          priority: focus.has(key) ? "focused" : "visible",
+          focusOrder: focus.get(key),
+        })),
+      );
+    },
+  });
   const summaryPending = new Map<string, Promise<void>>();
   const refusedSummaries = new Set<"filtered" | "all">();
   const requests = new Map<string, { physical: number; callerDone: boolean }>();
@@ -80,25 +103,6 @@ export function createRemoteModel<TRow extends object, TColumns>(
   let query: PretableRemoteQuery<TColumns> | undefined,
     viewQuery: PretableRemoteQuery<TColumns> | undefined,
     queryKey: string | undefined;
-  let viewport: PretableRemoteViewport | undefined;
-  // Fixed-size refusal identity, never the unadmitted route/key candidate map.
-  let refusedViewport: PretableRemoteViewport | undefined;
-  let pendingViewport:
-    | { readonly generation: number; readonly viewport: PretableRemoteViewport }
-    | undefined;
-  let scheduledViewport: typeof pendingViewport;
-  function clearPendingViewport() {
-    pendingViewport = undefined;
-    scheduledViewport = undefined;
-    retention.dropGlobal("viewport-intent");
-  }
-  let focusedKey: string | undefined;
-  let wanted = new Map<string, ModelBlock>();
-  function clearViewportReads() {
-    reads.retain();
-    wanted.clear();
-    focusedKey = undefined;
-  }
   const requestKey = (op: RemoteInvocation) =>
     JSON.stringify(["request", op.generation, op.kind, op.key, op.ownership]);
   function finishRequest(key: string) {
@@ -117,6 +121,14 @@ export function createRemoteModel<TRow extends object, TColumns>(
   const scheduler = createRemoteScheduler({
     acquire(op) {
       if (physicalLeases >= 4) return;
+      // At full residency every miss would displace a prepared frame. Keep
+      // it queued under normal demand ownership until release wakes the scheduler.
+      if (
+        op.kind === "read" &&
+        !op.root &&
+        retention.cache.fullyPinned(op.generation)
+      )
+        return;
       // Reserve the one serialized owned-copy workspace before any raw body
       // can consume its credit. Scheduler concurrency is an upper bound.
       preparationLease ??= retention.cache.reserveIngress(
@@ -162,10 +174,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
     );
     return true;
   }
+  const prepareResponse = createPreparationQueue();
   const sessionController = createRemoteSessionController(provider, {
     notifications: feed,
     onRetiredDenial: clearMatchingExport,
-    prepareResponse: createPreparationQueue(),
+    prepareResponse,
     responseBytes: retention.cache.limits.responseBytes,
     reserveAdmission: (input) =>
       retention.reserveIncomingSteps(
@@ -179,6 +192,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
     rootRangeSize: blockSize,
     now: options.now,
     onReset(event) {
+      continuityId = ++nextContinuity;
+      rangeDenied = event.reason === "range-unauthorized";
       // Measurement IDs do not encode branch membership. A range denial
       // invalidates derived identities but retains unrelated authorized rows.
       if (
@@ -204,11 +219,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
               canonicalRemoteRoute(route.slice(0, parent.route.length)) ===
               canonicalRemoteRoute(parent.route),
           );
-        for (const [key, block] of wanted) {
-          if (deniedBranch(block.route)) wanted.delete(key);
-        }
-        reads.retain(wanted);
-        if (focusedKey && !wanted.has(focusedKey)) focusedKey = undefined;
+        viewports.prune((block) => !deniedBranch(block.route), "denial");
         const affected = [...retention.groups.values()].filter((group) =>
           deniedBranch(group.route),
         );
@@ -232,7 +243,10 @@ export function createRemoteModel<TRow extends object, TColumns>(
             });
         for (const scope of ["filtered", "all"])
           drops.push({ scope: retention.visible, key: `summary:${scope}` });
-        apply(retention.prepare({ drops, expanded }));
+        // denyRange already removed these ranges and their evidence. Calling
+        // evictRange again would replace the session snapshot before it can
+        // publish the denial to observers and run provider abort callbacks.
+        retention.prepare({ drops, expanded })?.commit();
       }
       if (
         event.reason === "session-unauthorized" ||
@@ -240,12 +254,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
       ) {
         retention.close(event.generation);
         retention.clearIntent();
-        clearViewportReads();
+        viewports.reset(event.generation, true);
         summaryPending.clear();
         refusedSummaries.clear();
-        // A retiring denial must not discard demand for a newer staged root.
-        if (pendingViewport?.generation === event.generation)
-          clearPendingViewport();
       }
       if (
         event.reason === "session-unauthorized" ||
@@ -325,7 +336,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
           input.value,
           input.root ||
             (!("scope" in input.value) &&
-              wanted.has(
+              viewports.has(
                 rangeAddress(
                   input.value.route,
                   input.value.start,
@@ -351,6 +362,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       // historical candidate or extra provider request is retained.
       while (!disposed && input.current()) {
         const attemptEpoch = retention.cache.currentEpoch;
+        const previousCapacity = retention.capacity;
         const staged = await prepareCooperatively(
           retention.prepareSteps({
             additions: [record],
@@ -377,6 +389,25 @@ export function createRemoteModel<TRow extends object, TColumns>(
         }
         if (!plan) {
           if (retention.cache.currentEpoch !== attemptEpoch) continue;
+          // Exact byte costs and concurrent fills can exhaust the remaining
+          // headroom after dispatch. Hold this charged response under its
+          // original deadline and replan it once presentation releases B.
+          if (
+            record.kind === "payload" &&
+            (retention.capacity === "payload-capacity" ||
+              retention.capacity === "minimum-visible-too-large" ||
+              retention.capacity === "metadata-capacity")
+          ) {
+            const wait = retention.cache.waitForPresentation(
+              record.scope,
+              input.signal,
+            );
+            if (wait) {
+              retention.capacity = previousCapacity;
+              await wait;
+              continue;
+            }
+          }
           refuseSummary();
           return;
         }
@@ -467,13 +498,15 @@ export function createRemoteModel<TRow extends object, TColumns>(
         if (plan?.evictions.length) publish();
         if (disposed || operation.signal.aborted)
           return { ok: false, error: { code: "cancelled" } };
+        const focusOrder =
+          operation.kind === "read" && !operation.root
+            ? viewports.focusOrder(operation.key)
+            : undefined;
         return await scheduler.schedule(
           {
             ...operation,
-            priority:
-              operation.kind === "read" && operation.key === focusedKey
-                ? "focused"
-                : undefined,
+            priority: focusOrder === undefined ? undefined : "focused",
+            focusOrder,
             scope:
               operation.kind === "read" && !operation.root
                 ? "viewport"
@@ -487,7 +520,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       }
     },
   });
-  const viewCache = new ModelViewCache<TRow>();
+  let viewCache = new ModelViewCache<TRow>();
   let snapshot = createModelView(
     sessionController.getSnapshot(),
     retention,
@@ -500,14 +533,46 @@ export function createRemoteModel<TRow extends object, TColumns>(
   );
   let watchGeneration: number | undefined;
   let feedStatus: PretableRemoteNotificationStatus = "off";
+  const live:
+    ReturnType<typeof createLiveCoordinator<TRow, TColumns>> | undefined =
+    options.liveValues
+      ? createLiveCoordinator<TRow, TColumns>({
+          source:
+            feed && typeof provider.liveValues?.pull === "function"
+              ? provider.liveValues
+              : undefined,
+          capabilities: provider.capabilities,
+          blockSize,
+          now: options.now ?? Date.now,
+          session: sessionController,
+          scheduler,
+          retention,
+          viewports,
+          prepareResponse,
+          snapshot: () => snapshot,
+          query: () => viewQuery,
+          notify,
+          clearDenied: clearMatchingExport,
+          install(candidate, projection) {
+            summaryPending.clear();
+            refusedSummaries.clear();
+            snapshot = candidate;
+            viewCache = projection;
+            watchGeneration = candidate.generation;
+            feedStatus = "checking";
+          },
+          startWatch,
+        })
+      : undefined;
   const watcher =
     feed &&
     createNotificationWatch(
-      (request) => feed.watch(request),
+      (request) => feed!.watch(request),
       (status) => {
         if (disposed || watchGeneration === undefined || feedStatus === status)
           return;
         feedStatus = status;
+        if (status === "refresh-required") live?.failed();
         notify();
       },
       sessionController.checkExpiry,
@@ -522,6 +587,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         snapshot.refreshState === "available"
           ? "refresh-required"
           : "off";
+      live?.stop(feedStatus === "refresh-required");
       watcher.stop();
       return;
     }
@@ -529,35 +595,36 @@ export function createRemoteModel<TRow extends object, TColumns>(
     const generation = (watchGeneration = snapshot.generation);
     const session = sessionController.watchedSession();
     feedStatus = "refresh-required";
-    if (!session) return;
+    if (!session) return live?.failed();
     // Leave enough ingress for at least one data read and its owned copy.
     // A retiring attempt can outlive its view, so its charge is independent.
     const cache = retention.cache;
     const { ingressBytes, responseBytes } = cache.limits;
-    if (ingressBytes < 2 * responseBytes + 1024) return;
+    if (ingressBytes < 2 * responseBytes + 1024) return live?.failed();
     const lease = cache.reserveIngress(1024);
-    if (!lease) return;
-    const key = "watch:" + generation;
+    if (!lease) return live?.failed();
     const previousCapacity = retention.capacity;
     const plan = retention.prepare({
-      additions: [
-        {
-          scope: -1,
-          kind: "external",
-          key,
-          value: undefined,
-          metadataBytes: 4096 + wireBytes(session),
-        },
-      ],
+      additions: [watchRecord(generation, session)],
     });
     retention.capacity = previousCapacity;
     if (!plan || plan.evictions.length || !plan.commit()) {
       plan?.discard();
       cache.releaseIngress(lease);
-      return;
+      return live?.failed();
     }
     feedStatus = "checking";
-    watcher.start(
+    startWatch(session, generation, lease);
+  }
+  function startWatch(
+    session: PretableRemoteWatchedSession,
+    generation: number,
+    lease: object,
+    required?: string,
+  ) {
+    const key = "watch:" + generation;
+    const { cache } = retention;
+    watcher!.start(
       session,
       (error) => {
         sessionController.watchError(generation, error);
@@ -568,6 +635,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
         retention.dropGlobal(key);
         scheduler.wake();
       },
+      live?.watch(generation, session, required),
     );
   }
   const exportController =
@@ -594,6 +662,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
   // A retired result can still own a CSV after the next view is accepted.
   // Apply session revocation first so its visible state clears atomically.
   function clearMatchingExport(denied: PretableRemoteSession) {
+    const revoke = () => live?.revoke(denied);
     const captured = exportController?.handle.getSnapshot().request?.session;
     if (
       captured &&
@@ -601,7 +670,8 @@ export function createRemoteModel<TRow extends object, TColumns>(
       captured.queryKey === denied.queryKey &&
       captured.resultToken === denied.resultToken
     )
-      exportController?.clear();
+      exportController?.clear(revoke);
+    else revoke();
   }
   function publish() {
     if (disposed) return;
@@ -614,27 +684,53 @@ export function createRemoteModel<TRow extends object, TColumns>(
       retention,
       viewQuery,
       provider.capabilities,
-      new Set(pending.keys()),
+      new Set(viewports.pending.keys()),
       new Set(summaryPending.keys()),
       blockSize,
       viewCache,
       !!query && !queryRejected,
       projectionRevision,
+      continuityId,
     );
     const visible = snapshot;
     // Feed abort may synchronously trigger download. Stage the grid and
     // export snapshots first, then retire the feed before notifying observers.
     const clearExport = invalidateExport && exportController;
     invalidateExport = false;
-    if (clearExport) clearExport.clear(syncWatch);
-    else syncWatch();
+    const denied = rangeDenied;
+    rangeDenied = false;
+    const sync = () => {
+      if (denied) {
+        live?.failed();
+        viewports.revoke();
+      }
+      if (visible === snapshot) syncWatch();
+    };
+    if (clearExport) clearExport.clear(sync);
+    else sync();
+    if (visible === snapshot) live?.coverageChanged();
     if (visible === snapshot) notify();
   }
   function notify() {
+    // A commit hook may pause or declare new viewport demand synchronously.
+    // Deliver these changes once all frames are installed. Revocation and
+    // superseding generations still publish immediately.
+    if (
+      live?.installing === snapshot.generation &&
+      snapshot.status.state === "ready" &&
+      snapshot.error?.code !== "unauthorized"
+    )
+      return;
     const expected = snapshot;
     const expectedFeed = feedStatus;
+    const expectedLive = live?.controller.getSnapshot();
     for (const listener of [...listeners]) {
-      if (disposed || snapshot !== expected || feedStatus !== expectedFeed)
+      if (
+        disposed ||
+        snapshot !== expected ||
+        feedStatus !== expectedFeed ||
+        expectedLive !== live?.controller.getSnapshot()
+      )
         break;
       if (listeners.has(listener)) {
         try {
@@ -662,33 +758,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       if (drops.length) apply(retention.prepare({ drops }));
     } else if (state.state === "error") retention.clearBodies();
     publish();
-    const intent = pendingViewport;
-    if (
-      intent &&
-      scheduledViewport !== intent &&
-      state.state === "ready" &&
-      state.generation === intent.generation &&
-      retention.visible === state.generation
-    ) {
-      scheduledViewport = intent;
-      // The admitted intent and accepted generation are ownership. A no-op
-      // query or refused demand does not supersede either. Release the marker
-      // on real invalidation so a still-owned intent can be re-evaluated later.
-      void Promise.resolve().then(() => {
-        if (
-          disposed ||
-          pendingViewport !== intent ||
-          snapshot.status.state !== "ready" ||
-          snapshot.generation !== intent.generation
-        ) {
-          if (scheduledViewport === intent) scheduledViewport = undefined;
-          return;
-        }
-        // One automatic attempt per intent. A capacity refusal remains explicit
-        // until Retry/new demand, rather than looping on later notifications.
-        void demandViewport(intent.viewport, true, true);
-      });
-    }
+    viewports.scheduleReplay();
   });
   async function setQuery(input: PretableRemoteQuery<TColumns>, force = false) {
     if (disposed) return;
@@ -722,13 +792,9 @@ export function createRemoteModel<TRow extends object, TColumns>(
         retention.dropGlobal("configuration");
         invalidateExport = true;
       }
-      clearViewportReads();
+      viewports.reset(undefined, true);
       summaryPending.clear();
       refusedSummaries.clear();
-      clearPendingViewport();
-      viewport = undefined;
-      refusedViewport = undefined;
-      retention.dropGlobal("viewport");
       await sessionController.setQuery(input);
       return;
     }
@@ -746,186 +812,17 @@ export function createRemoteModel<TRow extends object, TColumns>(
       retention.clearIntent();
       viewQuery = undefined;
     }
-    retention.dropGlobal("viewport");
     retention.dropGlobal("configuration");
     query = next;
     queryKey = prepared.queryKey;
-    clearViewportReads();
+    viewports.reset(undefined, true);
     summaryPending.clear();
     refusedSummaries.clear();
-    clearPendingViewport();
-    viewport = undefined;
-    refusedViewport = undefined;
     retention.capacity = undefined;
     if (scopeChanged) {
       invalidateExport = true;
     }
     await sessionController.setQuery(next);
-  }
-  async function demandViewport(
-    next: PretableRemoteViewport,
-    force = false,
-    replay = false,
-  ) {
-    if (disposed) return;
-    if (
-      !Number.isSafeInteger(next.start) ||
-      !Number.isSafeInteger(next.end) ||
-      next.start < 0 ||
-      next.end < next.start ||
-      (next.focusIndex !== undefined &&
-        (!Number.isSafeInteger(next.focusIndex) ||
-          next.focusIndex < next.start ||
-          next.focusIndex >= next.end))
-    )
-      throw new RangeError("Invalid viewport");
-    const expectedCommand = command;
-    if (
-      !force &&
-      refusedViewport?.start === next.start &&
-      refusedViewport.end === next.end
-    )
-      return;
-    const changed =
-      force ||
-      !viewport ||
-      viewport.start !== next.start ||
-      viewport.end !== next.end;
-    if (!changed && viewport?.focusIndex === next.focusIndex) {
-      await Promise.all(pending.values());
-      return;
-    }
-    const requestedViewport = Object.freeze({
-      start: next.start,
-      end: next.end,
-      focusIndex: next.focusIndex,
-    });
-    const refuseViewport = () => {
-      if (!replay || !refusedViewport) refusedViewport = requestedViewport;
-      publish();
-    };
-    if (next.end - next.start > blockSize * 64) {
-      retention.capacity = "minimum-visible-too-large";
-      refuseViewport();
-      return;
-    }
-    if (snapshot.status.state !== "ready") {
-      const intent = {
-        generation: snapshot.generation,
-        viewport: requestedViewport,
-      };
-      const plan = retention.prepare({
-        additions: [
-          {
-            scope: -1,
-            key: "viewport-intent",
-            kind: "external",
-            value: undefined,
-            metadataBytes: 128,
-          },
-        ],
-      });
-      if (!apply(plan)) {
-        refuseViewport();
-        return;
-      }
-      pendingViewport = Object.freeze(intent);
-      scheduledViewport = undefined;
-      publish();
-      return;
-    }
-    if (changed && !replay) retention.capacity = undefined;
-    const index = snapshot.displayCount
-      ? retention.index(snapshot.rootCount)
-      : undefined;
-    const demands = new Map<string, ModelBlock>();
-    function blockAt(rank: number) {
-      const address = index!.spanAt(rank)!;
-      const route =
-        address.parent === null
-          ? []
-          : retention.groups.get(address.parent)!.route;
-      const block = alignedModelBlock(route, address.ordinal, blockSize);
-      return {
-        key: rangeAddress(route, block.start, block.end),
-        block,
-        address,
-      };
-    }
-    const focus =
-      next.focusIndex !== undefined && index && next.focusIndex < index.rowCount
-        ? blockAt(next.focusIndex)
-        : undefined;
-    function prioritize() {
-      focusedKey = focus?.key;
-      scheduler.replaceDemand(
-        "viewport",
-        [...wanted.keys()].map((key) => ({
-          generation: snapshot.generation,
-          kind: "read",
-          key,
-          priority: key === focus?.key ? "focused" : "visible",
-        })),
-      );
-    }
-    // Moving focus within the same bounds only reprioritizes existing work.
-    // In particular, it must not turn previously failed blocks into new reads.
-    if (!changed) {
-      viewport = requestedViewport;
-      prioritize();
-      reads.dispatch(wanted.size, focusedKey);
-      await Promise.all(pending.values());
-      return;
-    }
-    // Scheduling can dispatch synchronously, so insert the target first.
-    if (focus) demands.set(focus.key, focus.block);
-    for (
-      let rank = next.start;
-      index && rank < Math.min(next.end, index.rowCount);
-    ) {
-      const { key, block, address } = blockAt(rank);
-      if (!demands.has(key)) demands.set(key, block);
-      rank += Math.min(block.end - address.ordinal, address.end - rank);
-      if (demands.size > 64) {
-        retention.capacity = "minimum-visible-too-large";
-        refuseViewport();
-        return;
-      }
-    }
-    const metadata = {
-      scope: -1,
-      key: "viewport",
-      kind: "external" as const,
-      value: undefined,
-      metadataBytes:
-        wireBytes([...demands.values()]) * 2 +
-        [...demands.keys()].reduce((bytes, key) => bytes + 8 * key.length, 0),
-    };
-    const plan = retention.prepare({
-      additions: [metadata],
-      drops: [{ scope: -1, key: "viewport-intent" }],
-      protectedRanges: new Set(demands.keys()),
-    });
-    if (!apply(plan)) {
-      refuseViewport();
-      return;
-    }
-    viewport = requestedViewport;
-    pendingViewport = undefined;
-    scheduledViewport = undefined;
-    if (!replay) refusedViewport = undefined;
-    wanted = demands;
-    reads.retain(demands);
-    sessionController.cancelReadsExcept(new Set(demands.keys()));
-    if (disposed || wanted !== demands || expectedCommand !== command) return;
-    prioritize();
-    for (const key of demands.keys()) {
-      if (!retention.cache.get(retention.visible, key)) reads.stage(key);
-    }
-    const completion = Promise.all(pending.values());
-    reads.dispatch(demands.size, focusedKey);
-    if (!disposed && wanted === demands) publish();
-    await completion;
   }
   function setExpanded(id: string, expanded: boolean) {
     if (disposed || typeof id !== "string" || !id) return false;
@@ -967,20 +864,12 @@ export function createRemoteModel<TRow extends object, TColumns>(
     const index = snapshot.displayCount
       ? retention.index(snapshot.rootCount)
       : undefined;
-    const reachable = new Set(
-      [...wanted]
-        .filter(
-          ([, block]) =>
-            !block.route.length ||
-            index?.rank(remoteGroupId(block.route), 0) !== undefined,
-        )
-        .map(([key]) => key),
+    viewports.prune(
+      (block) =>
+        !block.route.length ||
+        index?.rank(remoteGroupId(block.route), 0) !== undefined,
     );
-    sessionController.cancelReadsExcept(reachable);
     if (disposed || expectedCommand !== command) return true;
-    reads.retain(reachable);
-    viewport = undefined;
-    refusedViewport = undefined;
     publish();
     return true;
   }
@@ -1014,8 +903,35 @@ export function createRemoteModel<TRow extends object, TColumns>(
       }
     }
   }
+  async function retry(
+    run: () => Promise<void>,
+    wantsSummary?: (scope: "filtered" | "all") => boolean,
+  ) {
+    if (disposed) return;
+    const expectedCommand = command;
+    // Direct retry owns the legacy model-wide refusal and one-shot summaries.
+    if (!wantsSummary) {
+      retention.capacity = undefined;
+      publish();
+    }
+    if (disposed || command !== expectedCommand) return;
+    if (snapshot.status.state !== "ready") {
+      if (query) await setQuery(query, true);
+    } else {
+      const work: Promise<void>[] = [run()];
+      for (const scope of ["filtered", "all"] as const)
+        if (
+          (!wantsSummary || wantsSummary(scope)) &&
+          (refusedSummaries.has(scope) ||
+            snapshot.getSummary(scope).state === "error")
+        )
+          work.push(requestSummary(scope));
+      await Promise.all(work);
+    }
+  }
   return {
     ...(exportController && { exportJob: exportController.handle }),
+    ...(live && { liveValues: live.controller }),
     getSnapshot: () => snapshot,
     getNotificationStatus: () => feedStatus,
     getStatus: () => snapshot.status,
@@ -1053,30 +969,11 @@ export function createRemoteModel<TRow extends object, TColumns>(
     },
     setQuery,
     refresh: () => (query ? setQuery(query, true) : Promise.resolve()),
-    demandViewport,
+    demandViewport: viewports.demandViewport,
+    registerView: viewports.registerView,
     setExpanded,
     requestSummary,
-    async retry() {
-      if (disposed) return;
-      const expectedCommand = command;
-      retention.capacity = undefined;
-      publish();
-      if (disposed || command !== expectedCommand) return;
-      if (snapshot.status.state !== "ready") {
-        if (query) await setQuery(query, true);
-      } else {
-        const work: Promise<void>[] = [];
-        const saved = refusedViewport ?? viewport;
-        if (saved) work.push(demandViewport(saved, true));
-        for (const scope of ["filtered", "all"] as const)
-          if (
-            refusedSummaries.has(scope) ||
-            snapshot.getSummary(scope).state === "error"
-          )
-            work.push(requestSummary(scope));
-        await Promise.all(work);
-      }
-    },
+    retry: viewports.retry,
     checkExpiry: () => {
       if (!disposed) sessionController.checkExpiry();
     },
@@ -1107,18 +1004,16 @@ export function createRemoteModel<TRow extends object, TColumns>(
     dispose() {
       if (disposed) return;
       disposed = true;
+      live?.dispose();
       retention.cache.views.dispose();
       command++;
       exportController?.dispose();
       listeners.clear();
       for (const key of listenerKeys.values()) retention.dropGlobal(key);
       listenerKeys.clear();
-      clearViewportReads();
+      viewports.dispose();
       summaryPending.clear();
       refusedSummaries.clear();
-      clearPendingViewport();
-      viewport = undefined;
-      refusedViewport = undefined;
       feedStatus = "off";
       watcher?.dispose();
       sessionController.dispose();
@@ -1126,7 +1021,6 @@ export function createRemoteModel<TRow extends object, TColumns>(
       releasePreparationLease();
       retention.clearBodies();
       retention.clearIntent();
-      retention.dropGlobal("viewport");
       retention.dropGlobal("configuration");
       query = undefined;
       viewQuery = undefined;

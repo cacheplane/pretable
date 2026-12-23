@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { useRef, useSyncExternalStore } from "react";
 import { afterEach, onTestFinished, expect, it, vi } from "vitest";
+import { createRemoteModel } from "@pretable/core";
 import { useRemoteNavigation } from "../remote/use-remote-navigation";
 import { fixture } from "./remote-fixture";
 
@@ -16,8 +17,16 @@ afterEach(cleanup);
 
 // Separate model delivery from layout publication. The adapter can commit a
 // frame later, including a frame in which a previously focused cell remounts.
-async function setup(grouped = false) {
-  const { model, query, read } = fixture(grouped, 8, 2);
+async function setup(grouped = false, evictParent = false) {
+  const { model: original, provider, query, read } = fixture(grouped, 8, 2);
+  if (evictParent) original.dispose();
+  const model = evictParent
+    ? createRemoteModel(provider, {
+        blockSize: 1,
+        limits: { payloadEntries: 3 },
+      })
+    : original;
+  const budget = evictParent ? model.createViewBudget() : undefined;
   onTestFinished(() => model.dispose());
   await model.setQuery(query);
   const reveal = vi.fn();
@@ -27,7 +36,7 @@ async function setup(grouped = false) {
   const selectAll = vi.fn();
   function Grid({
     published = true,
-    revision = 0,
+    revision = budget?.identityRevision ?? 0,
   }: {
     published?: boolean;
     revision?: number;
@@ -259,4 +268,24 @@ it("starts a new shift range after access changes", async () => {
     { row: 1, column: 0 },
     { row: 1, column: 0 },
   );
+});
+
+it("retains an authorized sibling by identity when denying a parent removes its children above it", async () => {
+  const { model, read, cell, key, load } = await setup(true, true);
+  fireEvent.click(cell(0));
+  key("ArrowRight");
+  for (const index of [1, 2, 3]) await load(index);
+  expect(model.readSlot(0)?.kind).not.toBe("loaded");
+  const sibling = model.readSlot(3);
+  expect(sibling?.kind).toBe("loaded");
+  fireEvent.click(cell(3, 1));
+  expect(cell(3, 1)).toHaveFocus();
+  read.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "unauthorized", scope: "range" },
+  });
+  await load(0);
+  expect(model.readSlot(1)).toEqual(sibling);
+  expect(cell(1, 1)).toHaveFocus();
+  expect(read).toHaveBeenCalledTimes(5);
 });

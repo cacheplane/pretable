@@ -35,7 +35,11 @@ export function RemoteSummaries<Row extends object, Columns>({
   ...props
 }: SummaryProps<Row, Columns> & { scopes: readonly PretableSummaryScope[] }) {
   return (
-    <div data-pretable-summaries="" style={{ minWidth: 0, overflow: "hidden" }}>
+    <div
+      data-pretable-remote-content=""
+      data-pretable-summaries=""
+      style={{ minWidth: 0, overflow: "hidden" }}
+    >
       {Array.from(new Set(scopes), (scope) => (
         <SummaryTable key={scope} scope={scope} {...props} />
       ))}

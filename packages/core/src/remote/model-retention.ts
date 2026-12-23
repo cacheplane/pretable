@@ -12,12 +12,14 @@ import { rangeAddress } from "./validate-response";
 import { SparseIndex, type SparseGroup } from "./sparse-index";
 import type { PretableRemoteModelOptions } from "./model-types";
 import type {
+  PretableRemoteGroup,
   PretableRemoteRange,
   PretableRemoteRoute,
   PretableRemoteSummary,
 } from "./types";
 
 export interface ModelGroup extends SparseGroup {
+  readonly leafCount?: number;
   readonly route: PretableRemoteRoute;
 }
 const addressKey = (r: {
@@ -83,6 +85,8 @@ export class ModelRetention<TRow extends object> {
     return credit;
   }
   private residentGroups = new Set<string>();
+  private evidence?: (id: string, resident?: PretableRemoteGroup) => number;
+
   private geometry: RetainedGeometry | undefined;
   private pendingPlan: ReturnType<typeof createRetentionPlan<TRow>> | undefined;
   private preparing:
@@ -118,6 +122,7 @@ export class ModelRetention<TRow extends object> {
         this.groups = candidate.groups;
         this.residentGroups = candidate.residentGroups;
         this.expanded = candidate.expanded;
+        if (this.visible !== candidate.visible) this.evidence = undefined;
         this.visible = candidate.visible;
         this.geometry = candidate.geometry;
         for (const scope of candidate.releaseScopes) this.scopes.delete(scope);
@@ -158,6 +163,7 @@ export class ModelRetention<TRow extends object> {
       if (record.scope === scope) this.records.delete(key);
     if (this.visible === scope) {
       this.visible = 0;
+      this.evidence = undefined;
       this.groups = new Map();
       this.residentGroups = new Set();
       this.geometry = undefined;
@@ -327,6 +333,9 @@ export class ModelRetention<TRow extends object> {
               ordinal: range.start + offset,
               route: node.route,
               childCount: node.childCount,
+              ...(node.leafCount === undefined
+                ? {}
+                : { leafCount: node.leafCount }),
             }),
           );
       }
@@ -342,6 +351,7 @@ export class ModelRetention<TRow extends object> {
       };
       const records = [...candidate.values()];
       const stores = new Map<string, PretableRemoteRoute>();
+      const residents = new Map<string, PretableRemoteGroup>();
       for (const r of records) {
         if (r.kind !== "payload" || r.scope !== visible) continue;
         const range = r.value as PretableRemoteRange<TRow>;
@@ -349,7 +359,10 @@ export class ModelRetention<TRow extends object> {
         if (range.route.length) retain(remoteGroupId(range.route));
         for (const node of range.entries) {
           yield;
-          if (node.kind === "group") retain(node.id);
+          if (node.kind === "group") {
+            retain(node.id);
+            if (this.evidence) residents.set(node.id, node);
+          }
         }
       }
       const residentGroups = new Set(groups.keys());
@@ -371,15 +384,20 @@ export class ModelRetention<TRow extends object> {
           const previous = this.records.get(
             this.id({ scope: visible, key: `topology:${group.id}` }),
           );
+          const evidence = input.root
+            ? 0
+            : (this.evidence?.(group.id, residents.get(group.id)) ?? 0);
           records.push(
-            previous?.value === group
+            previous?.value === group &&
+              (previous.evidenceBytes ?? 0) === evidence
               ? previous
               : {
                   scope: visible,
                   key: `topology:${group.id}`,
                   kind: "topology",
                   value: group,
-                  metadataBytes: wireBytes(group) * 2,
+                  metadataBytes: wireBytes(group) * 2 + evidence,
+                  evidenceBytes: evidence,
                 },
           );
         }
@@ -474,7 +492,10 @@ export class ModelRetention<TRow extends object> {
       }
       const cold = [...candidate].find(
         ([key, r]) =>
-          r.kind === "payload" && !r.protected && !incoming.has(key),
+          r.kind === "payload" &&
+          !r.protected &&
+          !this.cache.isPinned(r) &&
+          !incoming.has(key),
       );
       if (!cold) {
         this.capacity = prepared.reason;
@@ -482,6 +503,69 @@ export class ModelRetention<TRow extends object> {
       }
       candidate.delete(cold[0]);
     }
+  }
+  /** Rebind the same logical topology to a new scope. No pruning, eviction or
+   * replacement of model-wide intent is permitted on a verified transition. */
+  prepareLive(
+    generation: number,
+    records: readonly CacheRecord[],
+    watch: CacheRecord,
+    evidence: NonNullable<ModelRetention<TRow>["evidence"]>,
+    shared: ReadonlySet<unknown>,
+    transfer: {
+      records: readonly CacheRecord[];
+      protectedRanges: ReadonlySet<string>;
+    },
+  ) {
+    this.invalidateCandidate();
+    const prior = this.visible;
+    if (prior !== this.current || generation !== prior + 1) return;
+    const additions = records.map((record) => {
+      if (record.kind !== "payload") return record;
+      const old = this.records.get(this.id({ scope: prior, key: record.key }));
+      if (
+        !old ||
+        (shared.has(record.value) &&
+          (old.value as PretableRemoteRange<TRow>).entries !==
+            (record.value as PretableRemoteRange<TRow>).entries)
+      )
+        throw new Error("Unowned remote range");
+      return { ...record, protected: transfer.protectedRanges.has(record.key) };
+    });
+    additions.push(watch, ...transfer.records);
+    const prepared = this.cache.prepare({
+      openScope: generation,
+      releaseScopes: [prior],
+      records: additions,
+    });
+    if (!prepared.ok) return;
+    const { plan } = prepared;
+    const replaced = new Set(transfer.records.map((record) => this.id(record)));
+    if (
+      plan.evictions.some(
+        (record) => record.scope !== prior && !replaced.has(this.id(record)),
+      )
+    ) {
+      this.cache.discard(plan);
+      return;
+    }
+    const next = new Map(
+      [...this.records].filter(([, r]) => r.scope !== prior),
+    );
+    for (const record of additions) next.set(this.id(record), record);
+    return {
+      valid: () => this.cache.valid(plan),
+      discard: () => this.cache.discard(plan),
+      commit: () => {
+        if (!this.cache.commit(plan)) throw new Error("Stale live admission");
+        this.records = next;
+        this.scopes.delete(prior);
+        this.scopes.add(generation);
+        this.visible = this.current = generation;
+        this.evidence = evidence;
+        return this.cache.pin(generation, records);
+      },
+    };
   }
   responseRecord(
     generation: number,

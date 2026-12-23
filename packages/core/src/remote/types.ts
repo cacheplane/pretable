@@ -194,6 +194,8 @@ export interface PretableRemoteProvider<TRow extends object, TColumns> {
   readonly capabilities: PretableRemoteCapabilities;
   /** Optional ordered change feed. Requires explicit model opt-in. */
   readonly notifications?: PretableRemoteNotifications<TColumns>;
+  /** Requires ordered notifications with replay strictly after each accepted cursor. */
+  readonly liveValues?: PretableRemoteLiveValues<TRow, TColumns>;
   open(
     query: PretableRemoteQuery<TColumns>,
     queryKey: string,
@@ -283,6 +285,56 @@ export interface PretableRemoteNotifications<TColumns> {
   watch(
     request: PretableRemoteWatchRequest,
   ): AsyncIterable<PretableRemoteResult<PretableRemoteNotice>>;
+}
+/** Exact half-open sibling interval, including the requested end of a short last block. @public */
+export type PretableRemoteLiveInterval = Pick<
+  PretableRemoteRangeRequest,
+  "route" | "start" | "end"
+>;
+/** The base query key binds the canonical query, including source and authorization scope. @public */
+export interface PretableRemoteLiveRequest<TColumns> {
+  readonly query: PretableRemoteQuery<TColumns>;
+  readonly base: PretableRemoteWatchedSession;
+  readonly target: PretableRemotePosition;
+  readonly ranges: readonly PretableRemoteLiveInterval[];
+  /** Retained group positions outside the listed intervals. */
+  readonly groups: readonly (Pick<
+    PretableRemoteGroup,
+    "id" | "route" | "childCount"
+  > & { readonly ordinal: number })[];
+  readonly scopes: readonly PretableRemoteSummary["scope"][];
+}
+/** A structural refusal certifies a change of identity, membership, ordering or counts.
+ * A verified answer authorizes one fresh result at the requested position. @public */
+export type PretableRemoteLiveResponse<TRow extends object> =
+  | { readonly kind: "refused"; readonly reason: "structural" | "unavailable" }
+  | {
+      readonly kind: "verified";
+      /** Certifies IDs, membership, routes, sibling ordinals and counts across the entire authorized result. */
+      readonly stable: true;
+      readonly base: PretableRemoteWatchedSession;
+      readonly session: PretableRemoteWatchedSession;
+      /** Exactly one answer per interval. Unchanged confirms every value at the new session. */
+      readonly ranges: readonly (
+        | ({ readonly kind: "unchanged" } & PretableRemoteLiveInterval)
+        | {
+            readonly kind: "replace";
+            readonly range: PretableRemoteRange<TRow>;
+          }
+      )[];
+      /** One complete record per requested group. Aggregate provenance inherits the new session. */
+      readonly groups: readonly {
+        readonly ordinal: number;
+        readonly group: PretableRemoteGroup;
+      }[];
+      readonly summaries: readonly PretableRemoteSummary[];
+    };
+/** Authenticate each pull, bound decoded input, and settle after cancellation. @public */
+export interface PretableRemoteLiveValues<TRow extends object, TColumns> {
+  pull(
+    request: PretableRemoteLiveRequest<TColumns>,
+    signal: PretableRemoteSignal,
+  ): Promise<PretableRemoteResult<PretableRemoteLiveResponse<TRow>>>;
 }
 /** Feed health is independent of result validity. @public */
 export type PretableRemoteNotificationStatus =

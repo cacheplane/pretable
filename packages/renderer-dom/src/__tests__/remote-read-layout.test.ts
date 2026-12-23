@@ -611,3 +611,159 @@ it("retains a requested logical offset until the first projection and sheds only
   expect(adapter.getState().range).toEqual({ start: 200000, end: 200004 });
   adapter.dispose();
 });
+
+it("privately prepares a remeasured live successor using the latest top ID and offset", () => {
+  const view = (generation: number, continuityId = 1) => ({
+    ...snapshot(
+      20,
+      [
+        [0, leaf("a")],
+        [1, leaf("b")],
+      ],
+      generation,
+    ),
+    acceptedGeneration: generation,
+    continuityId,
+    status: {
+      state: "ready" as const,
+      session: {
+        queryKey: "orders",
+        rootCount: 20,
+        sessionId: String(generation),
+        resultToken: String(generation),
+      },
+    },
+  });
+  const adapter = () =>
+    new remote.RemoteLayoutAdapter<Row>({ estimate: 20, measurementCap: 4 });
+  const a = adapter();
+  const b = adapter();
+  accept(a, view(1));
+  const key = a.getState().rows[0]!.value.businessKey!;
+  const viewport = { scrollTop: 0, viewportHeight: 40, overscan: 1 };
+  a.setViewport(viewport);
+  a.measureBatch([{ id: key, height: 54 }]);
+  b.setViewport(viewport);
+  const next = b.prepare(view(2), a);
+  a.setViewport({ ...viewport, scrollTop: 61 });
+  while (!next.advance(4)) {
+    /* host slices */
+  }
+  expect(next.commit()).toBe(true);
+  expect(a.getState().scrollTop).toBe(61);
+  expect(b.getState().scrollTop).toBe(27);
+  expect(b.getState().rows[0]!.height).toBe(20);
+  const presented = a.getState().rows[1]!.value.presentationKey;
+  expect(b.getState().rows[1]!.value.presentationKey).toBe(presented);
+  accept(b, view(3, 2));
+  expect(b.getState().rows[1]!.value.presentationKey).not.toBe(presented);
+  a.dispose();
+  b.dispose();
+});
+
+it.each([
+  [54, undefined, 40],
+  [31, undefined, 30],
+  [54, 6, 6],
+] as const)(
+  "restores a deep offset after measuring %s px unless input supersedes it at %s",
+  (height, input, expected) => {
+    const view = (generation: number) => ({
+      ...snapshot(
+        20,
+        [
+          [0, leaf("a")],
+          [1, leaf("b")],
+        ],
+        generation,
+      ),
+      acceptedGeneration: generation,
+      continuityId: 1,
+      status: {
+        state: "ready" as const,
+        session: {
+          queryKey: "orders",
+          rootCount: 20,
+          sessionId: String(generation),
+          resultToken: String(generation),
+        },
+      },
+    });
+    const adapter = () =>
+      new remote.RemoteLayoutAdapter<Row>({ estimate: 20, measurementCap: 4 });
+    const a = adapter(),
+      b = adapter();
+    const viewport = { scrollTop: 0, viewportHeight: 40, overscan: 1 };
+    a.setViewport(viewport);
+    accept(a, view(1));
+    const id = a.getState().rows[0]!.value.businessKey!;
+    a.measureBatch([{ id, height: 54 }]);
+    a.setViewport({ ...viewport, scrollTop: 40 });
+    b.setViewport(viewport);
+    const staged = b.prepare(view(2), a);
+    while (!staged.advance(4)) {
+      /* host slices */
+    }
+    expect(staged.commit()).toBe(true);
+    expect(b.getState().scrollTop).toBe(19);
+    if (input !== undefined) b.setViewport({ ...viewport, scrollTop: input });
+    b.measureBatch([{ id, height }]);
+    expect(b.getState().scrollTop).toBe(expected);
+    a.dispose();
+    b.dispose();
+  },
+);
+
+it.each([undefined, 6])(
+  "restores a bottom-clamped anchor when only the last row grows, unless input supersedes it at %s",
+  (input) => {
+    const view = (generation: number) => ({
+      ...snapshot(
+        3,
+        [
+          [0, leaf("a")],
+          [1, leaf("b")],
+          [2, leaf("c")],
+        ],
+        generation,
+      ),
+      acceptedGeneration: generation,
+      continuityId: 1,
+      status: {
+        state: "ready" as const,
+        session: {
+          queryKey: "orders",
+          rootCount: 3,
+          sessionId: String(generation),
+          resultToken: String(generation),
+        },
+      },
+    });
+    const viewport = { scrollTop: 0, viewportHeight: 40, overscan: 1 };
+    const adapter = () =>
+      new remote.RemoteLayoutAdapter<Row>({ estimate: 20, measurementCap: 3 });
+    const a = adapter(),
+      b = adapter();
+    a.setViewport(viewport);
+    accept(a, view(1));
+    const id = a.getState().rows[2]!.value.businessKey!;
+    a.measureBatch([{ id, height: 54 }]);
+    a.setViewport({ ...viewport, scrollTop: 27 });
+    expect(a.getState().scrollTop).toBe(27);
+    b.setViewport(viewport);
+    const staged = b.prepare(view(2), a);
+    while (!staged.advance(4)) {
+      /* host slices */
+    }
+    expect(staged.commit()).toBe(true);
+    expect(b.getState().scrollTop).toBe(20);
+    // React omits the anchor row because its height matches the estimate.
+    b.measureBatch([{ id, height: 23 }]);
+    expect(b.getState().scrollTop).toBe(23);
+    if (input !== undefined) b.setViewport({ ...viewport, scrollTop: input });
+    b.measureBatch([{ id, height: 54 }]);
+    expect(b.getState().scrollTop).toBe(input ?? 27);
+    a.dispose();
+    b.dispose();
+  },
+);

@@ -21,7 +21,7 @@ import {
 } from "react";
 import { remoteText, groupText, type ReadColumn } from "./remote-text";
 import type { PretableLocale } from "../locale";
-import { PretableRemoteUpdates } from "../remote-updates";
+import { RemoteUpdates } from "../remote-updates";
 
 import { compileValueFormatters } from "../value-formatting";
 import { useRemoteModel, type PretableRemoteInput } from "./use-remote-model";
@@ -159,7 +159,7 @@ function RemoteView<
   options: PretableRemoteSurfaceProps<Row, Columns>;
   model: PretableRemoteModel<Row, Columns>;
 }) {
-  const snapshot = useSyncExternalStore(
+  const observed = useSyncExternalStore(
     model.subscribe,
     model.getSnapshot,
     model.getSnapshot,
@@ -186,17 +186,26 @@ function RemoteView<
       0,
     ),
   };
-  const { state, domHeight, rowTop, capacity, budget, reveal } =
-    useRemoteReadAdapter({
-      model,
-      snapshot,
-      viewportRef,
-      estimate: 36,
-      keyboard: false,
-      measurementKey: template,
-      overscan: options.overscan,
-      viewportHeight: options.viewportHeight,
-    });
+  const {
+    snapshot,
+    state,
+    domHeight,
+    rowTop,
+    capacity,
+    budget,
+    reveal,
+    retry,
+  } = useRemoteReadAdapter({
+    model,
+    snapshot: observed,
+    viewportRef,
+    estimate: 36,
+    keyboard: false,
+    scopes: options.remoteSummaries,
+    measurementKey: template,
+    overscan: options.overscan,
+    viewportHeight: options.viewportHeight,
+  });
   const columnKey = JSON.stringify(columns.map((c) => c.id));
   const selection = useRemoteSelection({
     model,
@@ -231,13 +240,17 @@ function RemoteView<
     options.saveFile,
   );
   const ready = snapshot.status.state === "ready";
+  const denied =
+    snapshot.status.state === "error" &&
+    snapshot.status.error.code === "unauthorized";
   const retries = new Set<string>();
   function onRetry(event: MouseEvent<HTMLButtonElement>) {
+    if (snapshot !== model.getSnapshot()) return;
     const button = event.currentTarget;
     // Retrying can remove the focused button synchronously.
     if (button.ownerDocument.activeElement === button)
       viewportRef.current?.focus({ preventScroll: true });
-    void model.retry();
+    void retry();
   }
   const { range } = selection;
   const unavailable = capacity || snapshot.capacity;
@@ -252,63 +265,70 @@ function RemoteView<
           flexWrap: "wrap",
         }}
       >
-        <PretableRemoteUpdates
+        <RemoteUpdates
           model={model}
-          announcement={[
+          onNotification={selection.onNotification}
+          feedback={[
             nav.announcement,
             selection.announcement,
             transfer.announcement,
             options.remoteExport && jobMessage,
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          ]}
         />
-        {selection.selectedIds.length > 0 && (
-          <>
-            <span>
-              {selection.selectedIds.length} selected ·{" "}
-              {selection.selectedLoadedCount} loaded
-            </span>
-            <button type="button" onClick={selection.clear}>
-              Clear selection
-            </button>
-          </>
+        {!denied && (
+          <div data-pretable-remote-content="" style={{ display: "contents" }}>
+            {selection.selectedIds.length > 0 && (
+              <>
+                <span>
+                  {selection.selectedIds.length} selected ·{" "}
+                  {selection.selectedLoadedCount} loaded
+                </span>
+                <button type="button" onClick={selection.clear}>
+                  Clear selection
+                </button>
+              </>
+            )}
+            {options.remoteLoadedCsv && (
+              <>
+                <button
+                  type="button"
+                  disabled={!ready}
+                  data-pretable-remote-version-action=""
+                  onClick={() => void transfer.exportLoaded(false)}
+                >
+                  Export loaded rows
+                </button>
+                <button
+                  type="button"
+                  disabled={!ready}
+                  data-pretable-remote-version-action=""
+                  onClick={() => void transfer.exportLoaded(true)}
+                >
+                  Export loaded selected rows
+                </button>
+              </>
+            )}
+            {options.remoteExport && (
+              <RemoteExport
+                model={model}
+                snapshot={snapshot}
+                options={options.remoteExport}
+                announce={setJobMessage}
+              />
+            )}
+            {unavailable && <span>View limit reached</span>}
+            {(unavailable || snapshot.status.state === "error") &&
+              snapshot.refreshState !== "unavailable" && (
+                <button type="button" onClick={onRetry}>
+                  Retry
+                </button>
+              )}
+          </div>
         )}
-        {options.remoteLoadedCsv && (
-          <>
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={() => void transfer.exportLoaded(false)}
-            >
-              Export loaded rows
-            </button>
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={() => void transfer.exportLoaded(true)}
-            >
-              Export loaded selected rows
-            </button>
-          </>
-        )}
-        {options.remoteExport && (
-          <RemoteExport
-            model={model}
-            snapshot={snapshot}
-            options={options.remoteExport}
-            announce={setJobMessage}
-          />
-        )}
-        {unavailable && <span>View limit reached</span>}
-        {(unavailable || snapshot.status.state === "error") &&
-          snapshot.refreshState !== "unavailable" && (
-            <button type="button" onClick={onRetry}>
-              Retry
-            </button>
-          )}
       </div>
       <div
+        data-pretable-remote-content=""
+        hidden={denied}
         role="treegrid"
         aria-label={options.ariaLabel}
         aria-describedby={options.ariaDescribedBy}
@@ -496,9 +516,10 @@ function RemoteView<
                                   aria-expanded={
                                     node.childCount ? expanded : undefined
                                   }
-                                  onClick={() =>
-                                    model.setExpanded(node.id, !expanded)
-                                  }
+                                  onClick={() => {
+                                    if (snapshot === model.getSnapshot())
+                                      model.setExpanded(node.id, !expanded);
+                                  }}
                                 >
                                   <span aria-hidden="true">
                                     {node.childCount
@@ -553,7 +574,7 @@ function RemoteView<
           )}
         </div>
       </div>
-      {!!options.remoteSummaries?.length && (
+      {!denied && !!options.remoteSummaries?.length && (
         <RemoteSummaries
           {...source}
           model={model}

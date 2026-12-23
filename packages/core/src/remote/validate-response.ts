@@ -1,4 +1,8 @@
-import { ResponseCapacityError, wireStringLengthSteps } from "./wire-cost";
+import {
+  ResponseCapacityError,
+  wireStringLengthSteps,
+  wireBytesSteps,
+} from "./wire-cost";
 import { equalWireSteps } from "./wire-equality";
 import {
   prepareCooperatively,
@@ -13,6 +17,7 @@ import {
 import type {
   PretableRemoteAggregateValue,
   PretableRemoteError,
+  PretableRemoteGroup,
   PretableRemoteQuery,
   PretableRemoteRange,
   PretableRemoteRangeRequest,
@@ -237,8 +242,19 @@ export function createResponseValidator<TRow extends object, TColumns>(
 ) {
   const query = snapshotWire(queryInput),
     session = snapshotWire(sessionInput);
-  // Evidence is owned by retained ranges, not a historical hash journal. Task7
-  // must account for these nodes/counts/summaries alongside the published cache.
+  // Retained topology can outlive a block. Its certified live values must
+  // agree with a later read of that position until the group is forgotten.
+  const certified = new Map<string, PretableRemoteGroup>();
+  const certifiedById = new Map<
+    string,
+    {
+      ordinal: number;
+      group: PretableRemoteGroup;
+      indexBytes: number;
+      payloadBytes: number;
+    }
+  >();
+  const positionKey = (route: string, ordinal: number) => ordinal + ":" + route;
   const ranges = new Map<string, PretableRemoteRange<TRow>>();
   const summaries = new Map<string, PretableRemoteSummary>();
   const indexed = new RangeEvidence<TRow>();
@@ -305,10 +321,16 @@ export function createResponseValidator<TRow extends object, TColumns>(
     const parent = findParent()?.node;
     return parent?.kind === "group" ? parent.childCount : undefined;
   }
-  function retainRange(r: PretableRemoteRange<TRow>) {
+  function prepareRange(r: PretableRemoteRange<TRow>) {
     const key = rangeAddress(r.route, r.start, r.end);
-    indexed.set(key, r);
-    ranges.set(key, r);
+    const install = indexed.prepare(key, r);
+    return () => {
+      install();
+      ranges.set(key, r);
+    };
+  }
+  function commitRange(r: PretableRemoteRange<TRow>) {
+    prepareRange(r)();
   }
   function* rangeSteps(
     request: PretableRemoteRangeRequest,
@@ -322,6 +344,18 @@ export function createResponseValidator<TRow extends object, TColumns>(
   ): Generator<void, PretableRemoteRange<TRow>> {
     check(!disposed);
     const r = yield* snapshotWireSteps(input, maxBytes, onCost);
+    return yield* ownedRangeSteps(request, r, retain, beforeValidate);
+  }
+  function* ownedRangeSteps(
+    request: PretableRemoteRangeRequest,
+    r: PretableRemoteRange<TRow>,
+    retain: boolean,
+    beforeValidate?: (
+      value: PretableRemoteRange<TRow>,
+    ) => Generator<void, void>,
+  ): Generator<void, PretableRemoteRange<TRow>> {
+    // Admission uses the presence of scope to distinguish summaries from ranges.
+    check(!("scope" in r));
     provenance(request, session);
     provenance(r, session);
     const requestedRoute = validatedRouteKey(request.route);
@@ -370,6 +404,9 @@ export function createResponseValidator<TRow extends object, TColumns>(
         yield* aggregateValues(node.aggregates);
         // The group descriptor also supplies the count when neither topology
         // nor an already retained child range can establish it.
+        const certifiedOrdinal = certifiedById.get(node.id)?.ordinal;
+        if (certifiedOrdinal !== undefined && certifiedOrdinal !== ordinal)
+          fail("consistency");
         position = indexed.find(node);
         const childCount = routeCount(childRoute, () => position);
         if (childCount !== undefined && childCount !== node.childCount)
@@ -388,7 +425,11 @@ export function createResponseValidator<TRow extends object, TColumns>(
       }
       check(!newIds.has(id));
       newIds.add(id);
-      const old = indexed.at(route, ordinal);
+      const old =
+        indexed.at(route, ordinal) ??
+        (node.kind === "group" && certified.size
+          ? certified.get(positionKey(route, ordinal))
+          : undefined);
       if (
         (old && !(yield* equalWireSteps(old, node))) ||
         (position !== undefined &&
@@ -396,7 +437,7 @@ export function createResponseValidator<TRow extends object, TColumns>(
       )
         fail("consistency");
     }
-    if (retain) retainRange(r);
+    if (retain) commitRange(r);
     return r;
   }
   function* summarySteps(
@@ -409,6 +450,14 @@ export function createResponseValidator<TRow extends object, TColumns>(
   ): Generator<void, PretableRemoteSummary> {
     check(!disposed);
     const s = yield* snapshotWireSteps(input, maxBytes, onCost);
+    return yield* ownedSummarySteps(scope, s, retain, beforeValidate);
+  }
+  function* ownedSummarySteps(
+    scope: "filtered" | "all",
+    s: PretableRemoteSummary,
+    retain: boolean,
+    beforeValidate?: (value: PretableRemoteSummary) => Generator<void, void>,
+  ): Generator<void, PretableRemoteSummary> {
     provenance(s, session);
     check(
       s.scope === scope &&
@@ -436,6 +485,9 @@ export function createResponseValidator<TRow extends object, TColumns>(
     return s;
   }
   return {
+    // Live proofs snapshot the entire bounded response once before validating its parts.
+    ownedRangeSteps,
+    ownedSummarySteps,
     validateRequest(
       request: PretableRemoteRangeRequest,
     ): PretableRemoteResult<PretableRemoteRangeRequest> {
@@ -569,14 +621,54 @@ export function createResponseValidator<TRow extends object, TColumns>(
         });
       }
     },
+    *retainGroupSteps(
+      group: PretableRemoteGroup,
+      ordinal: number,
+    ): Generator<void, number> {
+      if (certifiedById.has(group.id)) return 0;
+      const key = positionKey(
+        canonicalRemoteRoute(group.route.slice(0, -1)),
+        ordinal,
+      );
+      // Two 64-byte map entries plus a 64-byte descriptor, both variable
+      // keys and the same payload multiplier used for range admission.
+      const indexBytes = 192 + 2 * (key.length + group.id.length);
+      const payloadBytes = 2 * (yield* wireBytesSteps(group));
+      certified.set(key, group);
+      certifiedById.set(group.id, { ordinal, group, indexBytes, payloadBytes });
+      return indexBytes + payloadBytes;
+    },
+    /** Add to the topology record charge. Pass the admitted payload to
+     * exclude an identical shared node. Recompute when its block changes. */
+    groupEvidenceBytes(id: string, resident?: PretableRemoteGroup) {
+      const evidence = certifiedById.get(id);
+      if (!evidence) return 0;
+      return (
+        evidence.indexBytes +
+        (evidence.group === resident ? 0 : evidence.payloadBytes)
+      );
+    },
     retainTopology(nodes: typeof topology, lookup?: typeof topologyLookup) {
+      if (certified.size && (!lookup || lookup !== topologyLookup)) {
+        const retained =
+          lookup ??
+          new Set(
+            nodes.map((node) =>
+              groupIdFromCanonicalRoute(canonicalRemoteRoute(node.route)),
+            ),
+          );
+        for (const [key, group] of certified)
+          if (!retained.has(group.id)) {
+            certified.delete(key);
+            certifiedById.delete(group.id);
+          }
+      }
       topology = nodes;
       topologyLookup = lookup;
     },
+    prepareRange,
     /** Commit only a successful preflight, with no external callbacks between. */
-    commitRange(r: PretableRemoteRange<TRow>) {
-      retainRange(r);
-    },
+    commitRange,
     commitSummary(s: PretableRemoteSummary) {
       summaries.set(s.scope, s);
     },
@@ -611,6 +703,8 @@ export function createResponseValidator<TRow extends object, TColumns>(
     dispose() {
       ranges.clear();
       indexed.clear();
+      certified.clear();
+      certifiedById.clear();
       topologyLookup = undefined;
       summaries.clear();
       topology = [];

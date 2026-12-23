@@ -1,6 +1,6 @@
 import { RemoteViewBudgets, type ViewCosts } from "./view-budget";
 import { canonicalRemoteRoute } from "./query";
-import type { PretableRemoteRoute } from "./types";
+import type { PretableRemoteRoute, PretableRemoteSignal } from "./types";
 
 /** Internal admission owner. Costs are accounted estimates, never process heap
  * measurements. The adapter must enforce decoded response limits and calculate
@@ -62,6 +62,7 @@ export interface CacheRecord {
   readonly bytes?: number;
   readonly entries?: number;
   readonly metadataBytes?: number;
+  readonly evidenceBytes?: number;
   readonly address?: PayloadAddress;
   readonly protected?: boolean;
   readonly tier?: "cold" | "overscan" | "prefetch";
@@ -148,6 +149,70 @@ export class RemoteCache {
   private scopes = new Set<number>();
   private epoch = 0;
   private stamp = 0;
+  // A prepared frame references the entire accepted projection, including
+  // replacement blocks. The retirement lease covers A-only payloads, so B
+  // stays charged to the cache until every participant releases its frame.
+  private pinned?: {
+    generation: number;
+    values: WeakSet<object>;
+    entries: number;
+    bytes: number;
+    metadata: number;
+    waiting: Set<() => void>;
+  };
+  pin(generation: number, records: readonly CacheRecord[]) {
+    const pinned = {
+      generation,
+      values: new WeakSet<object>(),
+      entries: 0,
+      bytes: 0,
+      metadata: 0,
+      waiting: new Set<() => void>(),
+    };
+    for (const record of records) {
+      if (record.kind !== "payload") continue;
+      // Only the view may retain the old snapshot after revocation. Keep
+      // identity evidence weak and the outstanding reservation value-free.
+      pinned.values.add(record.value as object);
+      pinned.entries += record.entries!;
+      pinned.bytes += record.bytes!;
+      pinned.metadata += cacheRecordMetadata(record);
+    }
+    this.pinned = pinned;
+    this.changed();
+    return () => {
+      if (this.pinned !== pinned) return;
+      this.pinned = undefined;
+      this.changed();
+      for (const resume of pinned.waiting) resume();
+    };
+  }
+  isPinned(record: CacheRecord) {
+    return (
+      this.pinned?.generation === record.scope &&
+      this.pinned.values.has(record.value as object)
+    );
+  }
+  fullyPinned(generation: number) {
+    return (
+      this.pinned?.generation === generation &&
+      this.pinned.entries >= this.limits.payloadEntries
+    );
+  }
+  waitForPresentation(generation: number, signal: PretableRemoteSignal) {
+    const pinned = this.pinned;
+    if (!pinned || generation !== pinned.generation || signal.aborted) return;
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        pinned.waiting.delete(finish);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      pinned.waiting.add(finish);
+      signal.addEventListener("abort", finish, { once: true });
+    });
+  }
+
   private plans = new WeakMap<CachePlan, Prepared>();
   private readonly leases = new Map<object, number>();
   private ingressBytes = 0;
@@ -209,12 +274,13 @@ export class RemoteCache {
   }
 
   reserveIngress(bytes: number): object | undefined {
+    const usage = this.snapshot();
     if (
       !safe(bytes) ||
       bytes === 0 ||
       bytes > this.limits.responseBytes ||
-      bytes > this.limits.ingressBytes - this.ingressBytes ||
-      this.snapshot().metadataBytes > this.limits.metadataBytes - 64
+      bytes > this.limits.ingressBytes - usage.ingressBytes ||
+      usage.metadataBytes > this.limits.metadataBytes - 64
     )
       return undefined;
     const lease = Object.freeze({});
@@ -272,7 +338,6 @@ export class RemoteCache {
       epoch: this.epoch,
       scopes: this.scopes.size,
       records: this.records.size,
-      ingressBytes: this.ingressBytes,
       ...this.count(this.records, this.scopes.size),
     });
   }
@@ -288,6 +353,7 @@ export class RemoteCache {
       readonly key: string;
     }[];
     readonly releaseScopes?: readonly number[];
+    readonly openScope?: number;
     readonly expectedEpoch?: number;
   }): CachePreparation {
     // Even a refused successor revokes the previous speculative candidate.
@@ -320,6 +386,15 @@ export class RemoteCache {
         if (!scopes.delete(scope)) return failure("unknown-scope");
         for (const [key, retained] of records)
           if (retained.record.scope === scope) remove(key);
+      }
+      if (input.openScope !== undefined) {
+        if (
+          !safe(input.openScope) ||
+          scopes.size >= 2 ||
+          scopes.has(input.openScope)
+        )
+          return failure("unknown-scope");
+        scopes.add(input.openScope);
       }
       for (const drop of input.drops ?? [])
         remove(identity(drop.scope, drop.key));
@@ -413,6 +488,7 @@ export class RemoteCache {
               ([key, r]) =>
                 !added.has(key) &&
                 !r.record.protected &&
+                !this.isPinned(r.record) &&
                 !intentKinds.has(r.record.kind),
             )
             .sort(
@@ -437,7 +513,13 @@ export class RemoteCache {
           )
         )
           continue;
-        const removed = this.count(new Map([[key, retained]]), 0, 0, false);
+        const removed = this.count(
+          new Map([[key, retained]]),
+          0,
+          0,
+          false,
+          false,
+        );
         for (const field of Object.keys(count) as (keyof typeof count)[])
           count[field] -= removed[field];
         remove(key);
@@ -485,6 +567,10 @@ export class RemoteCache {
     }
   }
 
+  valid(plan: CachePlan) {
+    return this.plans.get(plan)?.epoch === this.epoch;
+  }
+
   /** Adapter validates its own participants before commit and synchronously
    * applies these evictions to session ranges and overlap evidence before any
    * observer notification. No callbacks run here. One-shot, owner-bound plans. */
@@ -519,9 +605,15 @@ export class RemoteCache {
     scopeCount = this.scopes.size,
     leaseCount = this.leases.size,
     includeViews = true,
+    includePresentation = true,
   ) {
+    const pin = includePresentation ? this.pinned : undefined;
+    let displacedEntries = pin?.entries ?? 0;
+    let displacedBytes = pin?.bytes ?? 0;
+    let displacedMetadata = pin?.metadata ?? 0;
     const views = includeViews ? this.views.usage : undefined;
     const count = {
+      ingressBytes: includePresentation ? this.ingressBytes : 0,
       payloadEntries: 0,
       payloadBytes: 0,
       metadataBytes:
@@ -537,6 +629,11 @@ export class RemoteCache {
       count.metadataBytes += metadata;
       switch (record.kind) {
         case "payload":
+          if (pin && this.isPinned(record)) {
+            displacedEntries -= record.entries!;
+            displacedBytes -= record.bytes!;
+            displacedMetadata -= metadata;
+          }
           count.payloadBytes += record.bytes ?? 0;
           count.payloadEntries += record.entries ?? 0;
           break;
@@ -559,6 +656,17 @@ export class RemoteCache {
           count.measurements++;
           break;
       }
+    }
+    // A replacement or immediate scope purge may remove some or all of
+    // the pinned records. Charge those distinct payloads to ingress while
+    // possible. If transport already owns that space, keep their original
+    // payload credit so no new admission can spend it before presentation.
+    count.metadataBytes += displacedMetadata;
+    if (displacedBytes <= this.limits.ingressBytes - count.ingressBytes)
+      count.ingressBytes += displacedBytes;
+    else {
+      count.payloadEntries += displacedEntries;
+      count.payloadBytes += displacedBytes;
     }
     return count;
   }

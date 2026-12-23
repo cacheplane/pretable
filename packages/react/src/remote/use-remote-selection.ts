@@ -3,7 +3,7 @@ import type {
   PretableRemoteModelSnapshot,
   PretableRemoteViewBudget,
 } from "@pretable/core";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   chargeSelection,
   loadedCounts,
@@ -30,6 +30,7 @@ interface Selection {
   announcement: string;
 }
 
+const updated = "Cell range cleared because values were updated.";
 const empty: Selection = { ids: new Map(), range: undefined, announcement: "" };
 
 export function useRemoteSelection<Row extends object, Columns>({
@@ -39,9 +40,11 @@ export function useRemoteSelection<Row extends object, Columns>({
   columnCount,
   columnKey,
 }: Options<Row, Columns>) {
-  const { generation, projectionRevision, acceptedGeneration } = snapshot;
+  const { generation, projectionRevision, acceptedGeneration, continuityId } =
+    snapshot;
   const [state, setState] = useState(() => ({
     ...empty,
+    continuityId,
     model,
     generation,
     acceptedGeneration,
@@ -54,20 +57,49 @@ export function useRemoteSelection<Row extends object, Columns>({
   // Only the same owner may keep using its existing reservation.
   const active = budget ?? (state.model === model ? state.budget : undefined);
   const revision = active?.identityRevision;
+  const generationChanged =
+    state.generation !== generation ||
+    state.acceptedGeneration !== acceptedGeneration;
+  const continuous =
+    generationChanged &&
+    snapshot.status.state === "ready" &&
+    continuityId !== undefined &&
+    continuityId === state.continuityId;
   const replaced =
     state.model !== model ||
-    state.generation !== generation ||
-    state.acceptedGeneration !== acceptedGeneration ||
+    (generationChanged && !continuous) ||
+    state.continuityId !== continuityId ||
     state.budget !== active ||
     state.revision !== revision;
   let current = state;
   if (
     replaced ||
+    generationChanged ||
     state.columnKey !== columnKey ||
     state.projectionRevision !== projectionRevision
   ) {
-    const changed = state.ids.size || state.range;
+    let ids = replaced ? empty.ids : state.ids;
+    if (
+      state.model === model &&
+      state.budget === active &&
+      state.revision !== revision &&
+      !generationChanged &&
+      state.continuityId !== continuityId &&
+      snapshot.status.state === "ready" &&
+      state.ids.size
+    ) {
+      // A range denial keeps the same accepted result but invalidates all
+      // derived identities. Reacquire only explicitly authorized residents.
+      const retained = new Map<ReturnType<typeof selectionKey>, LeafId>();
+      for (const id of loadedLeaves(snapshot)) {
+        const key = selectionKey(id);
+        if (state.ids.has(key)) retained.set(key, id);
+      }
+      ids = retained;
+    }
+    const removed = ids.size < state.ids.size;
     current = {
+      continuityId,
       model,
       generation,
       acceptedGeneration,
@@ -75,14 +107,20 @@ export function useRemoteSelection<Row extends object, Columns>({
       columnKey,
       budget: active,
       revision,
-      ids: replaced ? empty.ids : state.ids,
+      ids,
       range: undefined,
       announcement:
-        replaced && changed
-          ? "Selection cleared."
-          : state.range
-            ? "Cell range cleared because the view changed."
-            : state.announcement,
+        removed || (replaced && state.range)
+          ? ids.size
+            ? "Unavailable selection cleared."
+            : "Selection cleared."
+          : state.range && continuous
+            ? updated
+            : state.range
+              ? "Cell range cleared because the view changed."
+              : generationChanged
+                ? ""
+                : state.announcement,
     };
     setState(current);
   }
@@ -96,12 +134,29 @@ export function useRemoteSelection<Row extends object, Columns>({
     };
   }, [active]);
   useLayoutEffect(() => {
-    // Commands already admitted their own changes. Only reconcile releases
-    // derived during render (generation, projection or identity changes).
+    // Commands already admitted their own changes. A range denial released
+    // the prior reservation, so even retained IDs must fit again before paint.
     if (latest.current === current) return;
+    if (
+      active &&
+      active.identityRevision === current.revision &&
+      !chargeSelection(active, current.ids, current.range) &&
+      (current.ids.size || current.range)
+    ) {
+      active.setSelection(0, 0, 0);
+      const cleared = {
+        ...current,
+        ...empty,
+        announcement: "Selection limit reached.",
+      };
+      latest.current = cleared;
+      // Only a committed view can reserve the shared budget. Roll back a
+      // rejection before paint. The latest identity guard stops another pass.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState(cleared);
+      return;
+    }
     latest.current = current;
-    if (active && active.identityRevision === current.revision)
-      chargeSelection(active, current.ids, current.range);
   }, [active, current]);
 
   function update(
@@ -135,6 +190,19 @@ export function useRemoteSelection<Row extends object, Columns>({
     return accepted;
   }
 
+  // Share the toolbar's existing feed subscription. Presenting a range
+  // reset must not require another slot from the model's listener budget.
+  const onNotification = useCallback(() => {
+    const previous = latest.current;
+    if (previous?.announcement !== updated || previous.model !== model) return;
+    const live = model.liveValues?.getSnapshot();
+    if (live?.pending || live?.paused || live?.recovery) {
+      const next = { ...previous, announcement: "" };
+      latest.current = next;
+      setState(next);
+    }
+  }, [model]);
+
   const { ids, range, announcement } = current;
   const counts = useMemo(() => loadedCounts(snapshot, ids), [snapshot, ids]);
   const selectedIds = useMemo(
@@ -146,6 +214,7 @@ export function useRemoteSelection<Row extends object, Columns>({
     selectedIds,
     range,
     announcement,
+    onNotification,
     isSelected: (id: LeafId) => ids.has(selectionKey(id)),
     toggle(id: LeafId) {
       update((previous) => {

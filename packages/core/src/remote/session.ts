@@ -1,3 +1,4 @@
+import type { VerifiedLiveProof } from "./live-proof";
 import { validPositionIdentifier } from "./notification-watch";
 import { ResponseCapacityError } from "./wire-cost";
 import {
@@ -38,7 +39,7 @@ import type {
  * returns descriptor-validated envelopes so retry logic never reads raw provider
  * accessors. Success payload validation remains the acceptance layer's job. */
 export interface RemoteInvocation {
-  readonly kind: "open" | "read" | "summary";
+  readonly kind: "open" | "read" | "summary" | "live";
   /** Resolves after consumer acceptance/discard, independently of transport settlement. */
   readonly acceptanceDone?: Promise<void>;
   readonly onDeadline?: (deadline: AcceptanceDeadline) => void;
@@ -162,7 +163,9 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
   }
   function incomingReservation(c: Context, owner: AbortController) {
     let credit: { key: string; release(): void } | undefined;
+    let installRange: (() => void) | undefined;
     const release = () => {
+      installRange = undefined;
       credit?.release();
       credit = undefined;
     };
@@ -170,6 +173,13 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     return {
       get key() {
         return credit?.key;
+      },
+      prepareRange(range: PretableRemoteRange<TRow>) {
+        installRange = c.validator!.prepareRange(range);
+      },
+      commitRange() {
+        installRange!();
+        installRange = undefined;
       },
       *prepare(
         value: PretableRemoteRange<TRow> | PretableRemoteSummary,
@@ -796,6 +806,9 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
           handleError(c, answer.error, key, request);
           return;
         }
+        // Sort the immutable block once under its incoming metadata credit.
+        // A rebase reuses the offsets. Abort drops them with the reservation.
+        incoming.prepareRange(answer.value);
         let plan: RemoteAdmissionPlan | undefined;
         for (;;) {
           try {
@@ -833,7 +846,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         }
         for (const r of plan?.evictions ?? [])
           evictRange(r.route, r.start, r.end, true);
-        c.validator!.commitRange(answer.value);
+        incoming.commitRange();
         c.owners.delete(key);
         c.requests.delete(key);
         if (root) {
@@ -1036,6 +1049,71 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     }
   }
   return {
+    // A proof owns an independent validator. Installation contains no abort,
+    // release or observer calls. Run the returned cleanup after facade publication.
+    prepareLive(owner: number, proof: VerifiedLiveProof<TRow, TColumns>) {
+      const previous = current;
+      if (
+        !previous?.published ||
+        previous.frozen ||
+        !active(previous) ||
+        generation !== owner ||
+        snapshot.state !== "ready"
+      )
+        return;
+      const { changes, ...body } = proof.session;
+      const session = Object.freeze(body);
+      const next: Context = {
+        generation: owner + 1,
+        query: previous.query,
+        queryKey: previous.queryKey,
+        changes,
+        session,
+        validator: proof.validator,
+        owners: new Map(),
+        requests: new Map(),
+        frozen: false,
+        published: true,
+        released: false,
+      };
+      const candidate: RemoteSessionSnapshot<TRow> = Object.freeze({
+        state: "ready",
+        generation: next.generation,
+        view: Object.freeze({
+          session,
+          ranges: proof.ranges,
+          summaries: proof.summaries,
+        }),
+      });
+      return {
+        snapshot: candidate,
+        current: () => active(previous) && !previous.frozen,
+        install() {
+          const cleanup = stop(previous);
+          visibleValidator?.dispose();
+          current = next;
+          generation = visibleGeneration = next.generation;
+          visibleValidator = proof.validator;
+          stage(candidate);
+          return cleanup;
+        },
+      };
+    },
+    discardLive(base: PretableRemoteSession, response: unknown) {
+      try {
+        const field = Object.getOwnPropertyDescriptor(response, "session");
+        if (!field || !("value" in field)) return;
+        const decoded = openBase(field.value, base.queryKey);
+        if (
+          decoded.ok &&
+          decoded.value.sessionId !== base.sessionId &&
+          decoded.value.sessionId !== current?.session?.sessionId
+        )
+          release(decoded.value);
+      } catch {
+        // Even a discarded provider value may be hostile.
+      }
+    },
     watchedSession(): PretableRemoteWatchedSession | undefined {
       if (
         !current?.published ||

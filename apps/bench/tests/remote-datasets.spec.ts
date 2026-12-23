@@ -48,7 +48,12 @@ function inspect(page: Page) {
 }
 
 async function complete(page: Page, success: boolean) {
-  await expect.poll(() => inspect(page)).toMatchObject({ waiting: true });
+  // Navigation can finish before the effect that installs the test controls.
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__pretableRemoteHarness?.inspect().waiting),
+    )
+    .toBe(true);
   await page.evaluate(
     (ok) => window.__pretableRemoteHarness!.complete(ok),
     success,
@@ -59,15 +64,78 @@ async function enterPendingBranch(page: Page) {
   await page.goto("/?remote=1&hold=branch");
   const parent = store(page, 0);
   await expect(parent).toHaveAttribute("aria-expanded", "false");
-  await parent.click();
+  await orderCell(page, 0).click();
+  await expect(orderCell(page, 0)).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(parent).toHaveAttribute("aria-expanded", "true");
   await expect(grid(page)).toHaveAttribute("aria-rowcount", "1000005");
   await expect(row(page, 1)).toContainText(/Loading/i);
-  await orderCell(page, 0).click();
   await expect(orderCell(page, 0)).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(viewport(page)).toBeFocused();
   await expect(page.locator('[aria-live="polite"]')).toHaveText(/loading/i);
+}
+
+test("reader root failure offers keyboard Retry after five seconds", async ({
+  page,
+  browserName,
+}) => {
+  await page.clock.install();
+  await page.goto("/?remote=1&reader=root-failure");
+  await expect(grid(page)).toHaveAttribute("aria-busy", "true");
+  await page.clock.fastForward(5_000);
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeEnabled();
+  await page.keyboard.press(tabToButton(browserName));
+  await expect(
+    page.getByRole("button", { name: "Refresh", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press(tabToButton(browserName));
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(store(page, 0)).toBeInViewport();
+  await expect(viewport(page)).toBeFocused();
+});
+
+for (const outcome of ["failure", "success"]) {
+  test(`reader branch ${outcome} starts its delay on Down into a loading row`, async ({
+    page,
+    browserName,
+  }) => {
+    await page.clock.install();
+    await page.goto(`/?remote=1&reader=branch-${outcome}`);
+    await expect(store(page, 0)).toBeInViewport();
+    await viewport(page).focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await expect(store(page, 0)).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("ArrowRight");
+    await expect(orderCell(page, 0)).toBeFocused();
+    await page.clock.fastForward(20_000);
+    await expect(row(page, 1)).toContainText(/Loading/i);
+    await page.keyboard.press("ArrowDown");
+    await expect(viewport(page)).toBeFocused();
+    await expect(page.getByRole("status")).toHaveText("Loading row 2.");
+    await page.clock.fastForward(5_000);
+
+    if (outcome === "failure") {
+      await expect(page.getByRole("status")).toContainText(/retry/i);
+      await expect(viewport(page)).toBeFocused();
+      await page.keyboard.press(tabToButton(browserName));
+      await expect(
+        grid(page).getByRole("button", { name: "Retry" }),
+      ).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(orderCell(page, 1)).toHaveText("Order 0");
+      await expect(viewport(page)).toBeFocused();
+    } else {
+      await expect(orderCell(page, 1)).toHaveText("Order 0");
+      await expect(orderCell(page, 1)).toBeFocused();
+      await page.clock.fastForward(10_000);
+      await expect(store(page, 0)).toHaveAttribute("aria-expanded", "false");
+      await expect(orderCell(page, 0)).toBeFocused();
+    }
+  });
 }
 
 test("root failure and Retry keep the body unindexed until the session opens", async ({
@@ -78,9 +146,18 @@ test("root failure and Retry keep the body unindexed until the session opens", a
   await expect(grid(page)).toHaveAttribute("aria-busy", "true");
   await expect(grid(page).getByRole("columnheader")).toHaveCount(2);
   await expect(grid(page).getByRole("row")).toHaveCount(1);
+  await expect(page).toMatchAriaSnapshot(`
+    - status: Loading…
+    - treegrid "Store orders"
+  `);
   await complete(page, false);
   const retry = page.getByRole("button", { name: "Retry" });
   await expect(retry).toBeEnabled();
+  await expect(page).toMatchAriaSnapshot(`
+    - status: /Refresh failed/
+    - button "Retry"
+    - treegrid "Store orders"
+  `);
   await expect(grid(page)).toHaveAttribute("aria-rowcount", "-1");
   await expect(viewport(page).getByRole("row")).toHaveCount(0);
   await retry.click();
@@ -108,6 +185,23 @@ test("loading slots keep their ranks and navigation restores the requested colum
   await expect(grid(page)).toHaveAttribute("aria-readonly", "true");
   await expect(grid(page)).not.toHaveAttribute("aria-busy", "true");
   await expect(row(page, 0)).toHaveAttribute("aria-level", "1");
+  await expect(page).toMatchAriaSnapshot(`
+    - status: Loading row 2.
+    - treegrid "Store orders":
+      - rowgroup:
+        - row [expanded] [level=1]:
+          - gridcell:
+            - button "Store 0 (4)" [expanded]
+        - row:
+          - gridcell "Loading…"
+        - row:
+          - gridcell "Loading…"
+        - row:
+          - gridcell "Loading…"
+        - row:
+          - gridcell "Loading…"
+        - row /Store 1/ [level=1]
+  `);
   await expect(row(page, 5)).toContainText("Store 1");
   for (let rank = 1; rank <= 4; rank++) {
     const slot = row(page, rank);
@@ -126,6 +220,10 @@ test("loading slots keep their ranks and navigation restores the requested colum
   const child = orderCell(page, 1);
   await expect(child).toHaveText("Order 0");
   await expect(child).toBeFocused();
+  await expect(row(page, 1)).toMatchAriaSnapshot(`
+    - row [level=2]:
+      - gridcell "Order 0"
+  `);
   await expect(row(page, 1)).toHaveAttribute("aria-level", "2");
   await expect(row(page, 1)).toHaveAttribute("aria-posinset", "1");
   await expect(row(page, 1)).toHaveAttribute("aria-setsize", "4");
@@ -143,6 +241,7 @@ test("loading slots keep their ranks and navigation restores the requested colum
   await expect(orderCell(page, 0)).toBeFocused();
   await expect(grid(page)).toHaveAttribute("aria-rowcount", "1000001");
   await expect(row(page, 1)).toContainText("Store 1");
+  await expect(row(page, 0)).toHaveAttribute("aria-expanded", "false");
   expect(await inspect(page)).toMatchObject({ selectedIds: 1, cellRanges: 0 });
   await store(page, 0).click();
   await expect(row(page, 1).getByRole("checkbox")).toBeChecked();
@@ -168,6 +267,18 @@ test("one failed child range exposes one keyboard Retry without taking focus", a
   await expect(row(page, 5)).toContainText("Store 1");
   await expect(viewport(page)).toBeFocused();
   await expect(page.locator('[aria-live="polite"]')).toContainText(/retry/i);
+  await expect(page).toMatchAriaSnapshot(`
+    - status: Could not load row 2. Retry available.
+    - treegrid "Store orders":
+      - rowgroup:
+        - row:
+          - gridcell /Could not load/:
+            - button "Retry"
+        - row "Could not load"
+        - row "Could not load"
+        - row "Could not load"
+        - row /Store 1/ [level=1]
+  `);
   await page.keyboard.press(tabToButton(browserName));
   await expect(retry).toBeFocused();
   await page.keyboard.press("Enter");
@@ -244,6 +355,12 @@ test("a real click at the compressed scroll endpoint expands the last store", as
   await expect(last).toBeInViewport();
   await last.click();
   await expect(last).toBeFocused();
+  await expect(row(page, 1000003)).toHaveAttribute("aria-posinset", "4");
+  await expect(row(page, 1000003)).toHaveAttribute("aria-setsize", "4");
+  await expect(row(page, 1000003)).toMatchAriaSnapshot(`
+    - row [level=2]:
+      - gridcell "Order 3999999"
+  `);
   await page.keyboard.press("ArrowUp");
   await expect(orderCell(page, 1000002)).toBeFocused();
   expect(await grid(page).getByRole("row").count()).toBeLessThan(50);
