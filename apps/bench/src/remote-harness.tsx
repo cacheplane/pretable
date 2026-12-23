@@ -9,6 +9,7 @@ import {
   type PretableRemoteSignal,
 } from "@pretable/core";
 import { PretableSurface, useDisposeOnUnmount } from "@pretable/react";
+import { createRemoteLive } from "./remote-live-fixture";
 import { createRemoteScale } from "./remote-fixture";
 
 type Order = { store: number; order: string };
@@ -193,6 +194,7 @@ declare global {
 
 export function RemoteHarness() {
   const params = new URLSearchParams(location.search);
+  if (params.get("live") === "1") return <LiveHarness params={params} />;
   const leaves = Number(params.get("leaves"));
   if (leaves === 1_000_000 || leaves === 100_000_000)
     return (
@@ -202,6 +204,33 @@ export function RemoteHarness() {
       />
     );
   return <InteractiveHarness params={params} />;
+}
+
+function LiveHarness({ params }: { params: URLSearchParams }) {
+  const [fixture] = useState(() => createRemoteLive(params));
+  useDisposeOnUnmount(fixture.model);
+  useEffect(() => {
+    window.__pretableRemoteLive = fixture;
+    if (fixture.model.getStatus().state === "idle")
+      void fixture.model.setQuery(fixture.query);
+    return () => {
+      delete window.__pretableRemoteLive;
+    };
+  }, [fixture]);
+  return params.get("headless") === "1" ? null : (
+    <>
+      <PretableSurface
+        ariaLabel="Store orders"
+        columns={fixture.columns}
+        remoteModel={fixture.model}
+        remoteAggregateIds={{ amount: "sum" }}
+        remoteSummaries={["filtered", "all"]}
+        viewportHeight={360}
+        overscan={0}
+      />
+      <input aria-label="Outside grid" />
+    </>
+  );
 }
 
 function RemoteScaleHarness({
