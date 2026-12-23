@@ -38,6 +38,8 @@ export type PretableRemoteCapacity =
 export interface PretableRemoteModelOptions {
   /** Subscribe after root admission. Changes never trigger an automatic refresh. */
   readonly notifications?: boolean;
+  /** Request automatic verified transitions. Requires separate notification opt-in. */
+  readonly liveValues?: boolean;
   /** Opt into one server-owned CSV job at a time, independent of viewport demand. */
   readonly exportAdapter?: PretableRemoteExportAdapter;
   readonly blockSize?: number;
@@ -139,6 +141,21 @@ export interface PretableRemoteDiagnostics {
   readonly cellRanges: number;
   readonly capacity?: PretableRemoteCapacity;
 }
+/** Combined with getNotificationStatus for connection health. @public */
+export interface PretableRemoteLiveSnapshot {
+  readonly available: boolean;
+  readonly paused: boolean;
+  readonly pending: boolean;
+  /** Following stopped until Refresh. */
+  readonly recovery?: "structural" | "unavailable";
+}
+/** Shared by every view. Observe changes with the model subscription. @public */
+export interface PretableRemoteLiveController {
+  /** Referentially stable until the status changes. */
+  getSnapshot(): PretableRemoteLiveSnapshot;
+  pause(): void;
+  resume(): void;
+}
 /** Explicit lifecycle; synchronous observations never dispatch or check expiry. @public */
 export interface PretableRemoteModel<
   TRow extends object,
@@ -146,6 +163,8 @@ export interface PretableRemoteModel<
 > extends PretableRemoteReadHandle<TRow> {
   /** Observe via subscribe. Feed changes preserve the data snapshot. */
   getNotificationStatus(): PretableRemoteNotificationStatus;
+  /** Present when requested, including when the provider lacks the capability. */
+  readonly liveValues?: PretableRemoteLiveController;
   /** Available when an export adapter is configured. Subscribe separately for job updates. */
   readonly exportJob?: PretableRemoteExportController;
   getSnapshot(): PretableRemoteModelSnapshot<TRow>;

@@ -322,6 +322,16 @@ export function createResponseValidator<TRow extends object, TColumns>(
   ): Generator<void, PretableRemoteRange<TRow>> {
     check(!disposed);
     const r = yield* snapshotWireSteps(input, maxBytes, onCost);
+    return yield* ownedRangeSteps(request, r, retain, beforeValidate);
+  }
+  function* ownedRangeSteps(
+    request: PretableRemoteRangeRequest,
+    r: PretableRemoteRange<TRow>,
+    retain: boolean,
+    beforeValidate?: (
+      value: PretableRemoteRange<TRow>,
+    ) => Generator<void, void>,
+  ): Generator<void, PretableRemoteRange<TRow>> {
     provenance(request, session);
     provenance(r, session);
     const requestedRoute = validatedRouteKey(request.route);
@@ -409,6 +419,14 @@ export function createResponseValidator<TRow extends object, TColumns>(
   ): Generator<void, PretableRemoteSummary> {
     check(!disposed);
     const s = yield* snapshotWireSteps(input, maxBytes, onCost);
+    return yield* ownedSummarySteps(scope, s, retain, beforeValidate);
+  }
+  function* ownedSummarySteps(
+    scope: "filtered" | "all",
+    s: PretableRemoteSummary,
+    retain: boolean,
+    beforeValidate?: (value: PretableRemoteSummary) => Generator<void, void>,
+  ): Generator<void, PretableRemoteSummary> {
     provenance(s, session);
     check(
       s.scope === scope &&
@@ -436,6 +454,9 @@ export function createResponseValidator<TRow extends object, TColumns>(
     return s;
   }
   return {
+    // Live proofs snapshot the entire bounded response once before validating its parts.
+    ownedRangeSteps,
+    ownedSummarySteps,
     validateRequest(
       request: PretableRemoteRangeRequest,
     ): PretableRemoteResult<PretableRemoteRangeRequest> {
