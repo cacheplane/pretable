@@ -713,3 +713,57 @@ it.each([
     b.dispose();
   },
 );
+
+it.each([undefined, 6])(
+  "restores a bottom-clamped anchor when only the last row grows, unless input supersedes it at %s",
+  (input) => {
+    const view = (generation: number) => ({
+      ...snapshot(
+        3,
+        [
+          [0, leaf("a")],
+          [1, leaf("b")],
+          [2, leaf("c")],
+        ],
+        generation,
+      ),
+      acceptedGeneration: generation,
+      continuityId: 1,
+      status: {
+        state: "ready" as const,
+        session: {
+          queryKey: "orders",
+          rootCount: 3,
+          sessionId: String(generation),
+          resultToken: String(generation),
+        },
+      },
+    });
+    const viewport = { scrollTop: 0, viewportHeight: 40, overscan: 1 };
+    const adapter = () =>
+      new remote.RemoteLayoutAdapter<Row>({ estimate: 20, measurementCap: 3 });
+    const a = adapter(),
+      b = adapter();
+    a.setViewport(viewport);
+    accept(a, view(1));
+    const id = a.getState().rows[2]!.value.businessKey!;
+    a.measureBatch([{ id, height: 54 }]);
+    a.setViewport({ ...viewport, scrollTop: 27 });
+    expect(a.getState().scrollTop).toBe(27);
+    b.setViewport(viewport);
+    const staged = b.prepare(view(2), a);
+    while (!staged.advance(4)) {
+      /* host slices */
+    }
+    expect(staged.commit()).toBe(true);
+    expect(b.getState().scrollTop).toBe(20);
+    // React omits the anchor row because its height matches the estimate.
+    b.measureBatch([{ id, height: 23 }]);
+    expect(b.getState().scrollTop).toBe(23);
+    if (input !== undefined) b.setViewport({ ...viewport, scrollTop: input });
+    b.measureBatch([{ id, height: 54 }]);
+    expect(b.getState().scrollTop).toBe(input ?? 27);
+    a.dispose();
+    b.dispose();
+  },
+);

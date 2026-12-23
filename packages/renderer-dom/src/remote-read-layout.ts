@@ -457,18 +457,31 @@ export class RemoteLayoutAdapter<TRow extends object> {
       let anchor = this.capture();
       if (!this.metrics.measureBatch(entries)) return false;
       const desired = this.pendingAnchor;
-      if (desired && entries.some(({ id }) => id === desired.id)) {
-        this.pendingAnchor = undefined;
+      if (desired) {
+        // A row below the anchor can extend the scroll range even if the
+        // anchor itself still matches the estimate and needs no measurement.
         const rank = this.ranks.get(desired.id)!;
+        const lastPixel = Math.max(0, this.metrics.getHeight(rank) - 1);
         anchor = {
           id: desired.id,
-          offset: Math.min(desired.offset, this.metrics.getHeight(rank) - 1),
+          offset: Math.min(desired.offset, lastPixel),
         };
+        // Only a measured shorter row can reduce the requested offset.
+        if (
+          anchor.offset < desired.offset &&
+          entries.some(({ id }) => id === desired.id)
+        )
+          this.pendingAnchor = anchor;
       }
       this.cancelPending?.();
       this.cancelPending = undefined;
       this.token++;
       this.publish(anchor);
+      if (
+        this.pendingAnchor &&
+        this.metrics.restoreAnchor(this.pendingAnchor) === this.state.scrollTop
+      )
+        this.pendingAnchor = undefined;
       return true;
     });
   }
