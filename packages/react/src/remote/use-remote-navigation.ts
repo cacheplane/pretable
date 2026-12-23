@@ -32,6 +32,7 @@ interface Options<Row extends object, Columns> {
 interface Target {
   owner: object;
   generation: number;
+  continuityId?: number;
   token: string;
   revision?: number;
   columnKey?: string;
@@ -93,8 +94,10 @@ export function useRemoteNavigation<Row extends object, Columns>({
     target &&
     target.owner === model &&
     target.columnKey === columnKey &&
-    target.generation === snapshot.generation &&
-    target.token === token &&
+    token !== undefined &&
+    ((target.generation === snapshot.generation && target.token === token) ||
+      (target.continuityId !== undefined &&
+        target.continuityId === snapshot.continuityId)) &&
     target.identityRevision === identityRevision &&
     target.cell.column < columnCount
       ? target
@@ -128,6 +131,7 @@ export function useRemoteNavigation<Row extends object, Columns>({
       columnKey,
       cell,
       generation: snapshot.generation,
+      continuityId: snapshot.continuityId,
       token,
       identityRevision,
       revision: snapshot.projectionRevision,
@@ -142,14 +146,36 @@ export function useRemoteNavigation<Row extends object, Columns>({
 
   // Reconcile before committing so a reused display rank cannot receive
   // focus or supply a copy fallback for a different projection.
-  if (target && !current) setTarget(undefined);
-  else if (current && (!active || !slot)) {
+  if (target && !current) {
+    // Range revocation invalidates identity state globally. Only re-acquire
+    // the same cell if its exact record is still independently readable.
+    const next =
+      target.owner === model &&
+      target.token === token &&
+      target.generation === snapshot.generation &&
+      target.columnKey === columnKey &&
+      target.revision === snapshot.projectionRevision &&
+      target.continuityId !== snapshot.continuityId &&
+      target.node &&
+      locate(target.cell);
+    setTarget(
+      next &&
+        next.node?.kind === target.node?.kind &&
+        Object.is(next.node?.id, target.node?.id)
+        ? next
+        : undefined,
+    );
+  } else if (current && (!active || !slot)) {
     const row = afterProjection(snapshot, current);
     setTarget(
       row === undefined
         ? undefined
         : locate({ row, column: current.cell.column }),
     );
+  } else if (active && active.generation !== snapshot.generation) {
+    // Rebind the verified target without issuing a reveal that would override
+    // newer wheel or pointer input.
+    setTarget(locate(active.cell));
   } else if (active && slot?.kind === "loaded" && !active.node) {
     setTarget({ ...active, node: { kind: slot.node.kind, id: slot.node.id } });
   }
@@ -171,6 +197,7 @@ export function useRemoteNavigation<Row extends object, Columns>({
   ]);
 
   function move(cell: Cell, extend: boolean) {
+    if (snapshot !== model.getSnapshot()) return;
     if (extend) {
       anchor.current ??= focused ?? cell;
       selectRange(anchor.current, cell);
@@ -219,6 +246,7 @@ export function useRemoteNavigation<Row extends object, Columns>({
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (
+      snapshot !== model.getSnapshot() ||
       event.defaultPrevented ||
       event.altKey ||
       token === undefined ||

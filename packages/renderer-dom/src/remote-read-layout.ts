@@ -29,6 +29,15 @@ function projectionIdentity(
       ])
     : `pending:${snapshot.generation}`;
 }
+// A verified value change keeps the DOM identity but must remeasure content.
+// Metric reuse remains tied to projectionIdentity, including the exact session.
+function presentationIdentity(
+  snapshot: PretableRemoteModelSnapshot<object> | undefined,
+) {
+  return snapshot?.continuityId === undefined
+    ? projectionIdentity(snapshot)
+    : "continuity:" + snapshot.continuityId;
+}
 /** Type and node kind are part of identity; status addresses never become record IDs. */
 export function remoteLayoutNodeKey(node: PretableRemoteNode<object>): string {
   return identityKey(node.kind, node.id);
@@ -129,7 +138,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
               // This includes geometry, slot references, values and aligned arrays.
               if (!reserve((end - start) * 512, scrollTop)) return false;
               let bytes =
-                projectionIdentity(snapshot).length * 2 * (end - start);
+                presentationIdentity(snapshot).length * 2 * (end - start);
               for (let index = start; index < end; index++) {
                 const slot = snapshot.readSlot(index);
                 if (!slot)
@@ -173,7 +182,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
           values.push(
             Object.freeze({
               slot,
-              presentationKey: `${projectionIdentity(snapshot)}:${identity}`,
+              presentationKey: `${presentationIdentity(snapshot)}:${identity}`,
               ...(businessKey === undefined ? {} : { businessKey }),
             }),
           );
@@ -241,7 +250,12 @@ export class RemoteLayoutAdapter<TRow extends object> {
   getState(): RemoteLayoutState<TRow> {
     return this.state;
   }
-  prepare(snapshot: PretableRemoteModelSnapshot<TRow>): {
+  /** A private successor can read the current anchor without mutating the
+   * displayed adapter, its active preparation, or its measurement budget. */
+  prepare(
+    snapshot: PretableRemoteModelSnapshot<TRow>,
+    predecessor: RemoteLayoutAdapter<TRow> = this,
+  ): {
     advance(maxUnits: number): boolean;
     commit(): boolean;
     cancel(): void;
@@ -294,7 +308,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
                         phase = "map";
                       } else {
                         // Different accepted generations cannot inherit prior result measurements.
-                        const rankOf = (id: string) => ranks.get(id);
+                        const rankOf = ranks.get.bind(ranks);
                         pending = this.metrics.prepareSync(
                           snapshot.displayCount,
                           rankOf,
@@ -340,7 +354,7 @@ export class RemoteLayoutAdapter<TRow extends object> {
                   }
                   const rank = anchor ? ranks.get(anchor.id) : undefined;
                   const top = !sameResult
-                    ? this.replacementTop(snapshot, ranks, metrics)
+                    ? predecessor.replacementTop(snapshot, ranks, metrics)
                     : rank === undefined
                       ? this.viewport.scrollTop
                       : metrics.getOffsetForIndex(rank) + anchor!.offset;

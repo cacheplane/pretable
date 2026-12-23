@@ -37,6 +37,7 @@ function sameOptions(
   const limits = { ...a.limits, ...b.limits };
   return (
     a.notifications === b.notifications &&
+    a.liveValues === b.liveValues &&
     a.exportAdapter === b.exportAdapter &&
     a.blockSize === b.blockSize &&
     a.estimateResponseBytes === b.estimateResponseBytes &&

@@ -127,6 +127,7 @@ export function RemoteExport<Row extends object, Columns>({
           (retry && !job && current) ||
           needsRefresh
         }
+        data-pretable-remote-version-action=""
         onClick={start}
       >
         Export all matching rows

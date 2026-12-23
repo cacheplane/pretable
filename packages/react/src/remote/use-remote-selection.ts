@@ -30,6 +30,7 @@ interface Selection {
   announcement: string;
 }
 
+const updated = "Cell range cleared because values were updated.";
 const empty: Selection = { ids: new Map(), range: undefined, announcement: "" };
 
 export function useRemoteSelection<Row extends object, Columns>({
@@ -39,9 +40,11 @@ export function useRemoteSelection<Row extends object, Columns>({
   columnCount,
   columnKey,
 }: Options<Row, Columns>) {
-  const { generation, projectionRevision, acceptedGeneration } = snapshot;
+  const { generation, projectionRevision, acceptedGeneration, continuityId } =
+    snapshot;
   const [state, setState] = useState(() => ({
     ...empty,
+    continuityId,
     model,
     generation,
     acceptedGeneration,
@@ -54,20 +57,30 @@ export function useRemoteSelection<Row extends object, Columns>({
   // Only the same owner may keep using its existing reservation.
   const active = budget ?? (state.model === model ? state.budget : undefined);
   const revision = active?.identityRevision;
+  const generationChanged =
+    state.generation !== generation ||
+    state.acceptedGeneration !== acceptedGeneration;
+  const continuous =
+    generationChanged &&
+    snapshot.status.state === "ready" &&
+    continuityId !== undefined &&
+    continuityId === state.continuityId;
   const replaced =
     state.model !== model ||
-    state.generation !== generation ||
-    state.acceptedGeneration !== acceptedGeneration ||
+    (generationChanged && !continuous) ||
+    state.continuityId !== continuityId ||
     state.budget !== active ||
     state.revision !== revision;
   let current = state;
   if (
     replaced ||
+    generationChanged ||
     state.columnKey !== columnKey ||
     state.projectionRevision !== projectionRevision
   ) {
     const changed = state.ids.size || state.range;
     current = {
+      continuityId,
       model,
       generation,
       acceptedGeneration,
@@ -80,9 +93,13 @@ export function useRemoteSelection<Row extends object, Columns>({
       announcement:
         replaced && changed
           ? "Selection cleared."
-          : state.range
-            ? "Cell range cleared because the view changed."
-            : state.announcement,
+          : state.range && continuous
+            ? updated
+            : state.range
+              ? "Cell range cleared because the view changed."
+              : generationChanged
+                ? ""
+                : state.announcement,
     };
     setState(current);
   }
@@ -134,6 +151,19 @@ export function useRemoteSelection<Row extends object, Columns>({
     setState(next);
     return accepted;
   }
+
+  // Remove this one-time explanation before a later notice can repeat it
+  // alongside unrelated feedback. A fresh range supersedes the listener.
+  useLayoutEffect(() => {
+    if (current.announcement !== updated) return;
+    return model.subscribe(() => {
+      const live = model.liveValues?.getSnapshot();
+      if (live?.pending || live?.paused || live?.recovery)
+        setState((previous) =>
+          previous === current ? { ...previous, announcement: "" } : previous,
+        );
+    });
+  }, [model, current]);
 
   const { ids, range, announcement } = current;
   const counts = useMemo(() => loadedCounts(snapshot, ids), [snapshot, ids]);
