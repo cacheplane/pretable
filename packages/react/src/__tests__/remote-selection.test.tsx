@@ -226,7 +226,7 @@ test.each(["expired", "unauthorized"] as const)(
     });
     await model.demandViewport({ start: 2, end: 4 });
     rerender(false);
-    expect(result.current.selectedIds).toEqual(code === "expired" ? [0] : []);
+    expect(result.current.selectedIds).toEqual([0]);
     model.dispose();
   },
 );
@@ -310,5 +310,34 @@ test("charges retained string bytes once per selection command and releases them
   expect(cost).toHaveBeenCalledTimes(1);
   act(() => result.current.clear());
   expect(model.getDiagnostics().metadataBytes).toBe(baseline);
+  model.dispose();
+});
+
+test("a range denial purges uncertain evicted IDs while retaining independently readable rows", async () => {
+  const { model, result, read, rerender } = await setup(fixture(false, 4, 1), {
+    blockSize: 1,
+    limits: { payloadEntries: 1 },
+  });
+  act(() => result.current.toggle(0));
+  await model.demandViewport({ start: 1, end: 2 });
+  rerender();
+  act(() => {
+    result.current.toggle(1);
+    result.current.selectRange(cell(1), cell(1));
+  });
+  expect(result.current.selectedIds).toEqual([0, 1]);
+  read.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "unauthorized", scope: "range" },
+  });
+  await model.demandViewport({ start: 2, end: 3 });
+  rerender(false);
+  expect(result.current.selectedIds).toEqual([1]);
+  expect(result.current.range).toBeUndefined();
+  expect(model.getDiagnostics()).toMatchObject({
+    selectedIds: 1,
+    cellRanges: 0,
+  });
+  expect(read).toHaveBeenCalledTimes(3);
   model.dispose();
 });

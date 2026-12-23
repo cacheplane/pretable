@@ -112,7 +112,11 @@ export interface PretableRemoteViewHooks<TRow extends object> {
     candidate: PretableRemoteModelSnapshot<TRow>,
     signal: PretableRemoteSignal,
   ): Promise<PretableRemotePreparedFrame>;
-  /** Synchronously drop protected content and references to the retired frame. */
+  /** Keep retirement credit until presented() or detach when revoke() cannot
+   * synchronously release all references to the concealed frame. */
+  readonly deferRevocationRelease?: boolean;
+  /** Immediately remove protected content from display and interaction.
+   * Unless release is deferred, also drop all references to the retired frame. */
   revoke(generation: number): void;
 }
 /** Independent demand on a shared result. Dispose on detach. @public */

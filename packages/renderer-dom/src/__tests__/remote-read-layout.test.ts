@@ -660,3 +660,56 @@ it("privately prepares a remeasured live successor using the latest top ID and o
   a.dispose();
   b.dispose();
 });
+
+it.each([
+  [54, undefined, 40],
+  [31, undefined, 30],
+  [54, 6, 6],
+] as const)(
+  "restores a deep offset after measuring %s px unless input supersedes it at %s",
+  (height, input, expected) => {
+    const view = (generation: number) => ({
+      ...snapshot(
+        20,
+        [
+          [0, leaf("a")],
+          [1, leaf("b")],
+        ],
+        generation,
+      ),
+      acceptedGeneration: generation,
+      continuityId: 1,
+      status: {
+        state: "ready" as const,
+        session: {
+          queryKey: "orders",
+          rootCount: 20,
+          sessionId: String(generation),
+          resultToken: String(generation),
+        },
+      },
+    });
+    const adapter = () =>
+      new remote.RemoteLayoutAdapter<Row>({ estimate: 20, measurementCap: 4 });
+    const a = adapter(),
+      b = adapter();
+    const viewport = { scrollTop: 0, viewportHeight: 40, overscan: 1 };
+    a.setViewport(viewport);
+    accept(a, view(1));
+    const id = a.getState().rows[0]!.value.businessKey!;
+    a.measureBatch([{ id, height: 54 }]);
+    a.setViewport({ ...viewport, scrollTop: 40 });
+    b.setViewport(viewport);
+    const staged = b.prepare(view(2), a);
+    while (!staged.advance(4)) {
+      /* host slices */
+    }
+    expect(staged.commit()).toBe(true);
+    expect(b.getState().scrollTop).toBe(19);
+    if (input !== undefined) b.setViewport({ ...viewport, scrollTop: input });
+    b.measureBatch([{ id, height }]);
+    expect(b.getState().scrollTop).toBe(expected);
+    a.dispose();
+    b.dispose();
+  },
+);

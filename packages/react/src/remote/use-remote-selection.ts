@@ -78,7 +78,26 @@ export function useRemoteSelection<Row extends object, Columns>({
     state.columnKey !== columnKey ||
     state.projectionRevision !== projectionRevision
   ) {
-    const changed = state.ids.size || state.range;
+    let ids = replaced ? empty.ids : state.ids;
+    if (
+      state.model === model &&
+      state.budget === active &&
+      state.revision !== revision &&
+      !generationChanged &&
+      state.continuityId !== continuityId &&
+      snapshot.status.state === "ready" &&
+      state.ids.size
+    ) {
+      // A range denial keeps the same accepted result but invalidates all
+      // derived identities. Reacquire only explicitly authorized residents.
+      const retained = new Map<ReturnType<typeof selectionKey>, LeafId>();
+      for (const id of loadedLeaves(snapshot)) {
+        const key = selectionKey(id);
+        if (state.ids.has(key)) retained.set(key, id);
+      }
+      ids = retained;
+    }
+    const removed = ids.size < state.ids.size;
     current = {
       continuityId,
       model,
@@ -88,11 +107,13 @@ export function useRemoteSelection<Row extends object, Columns>({
       columnKey,
       budget: active,
       revision,
-      ids: replaced ? empty.ids : state.ids,
+      ids,
       range: undefined,
       announcement:
-        replaced && changed
-          ? "Selection cleared."
+        removed || (replaced && state.range)
+          ? ids.size
+            ? "Unavailable selection cleared."
+            : "Selection cleared."
           : state.range && continuous
             ? updated
             : state.range

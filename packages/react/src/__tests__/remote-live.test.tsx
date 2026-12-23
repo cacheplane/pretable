@@ -136,7 +136,7 @@ it.each(["cell", "viewport", "outside"])(
   },
 );
 
-it("keeps unaffected focus and clears uncertain selections on a range-only denial", async () => {
+it("keeps authorized focus and selection on a range-only denial", async () => {
   const { model, start, read } = liveFixture(4, 2);
   await start();
   render(
@@ -155,7 +155,8 @@ it("keeps unaffected focus and clears uncertain selections on a range-only denia
   });
   expect(status()).toHaveTextContent("Refresh required");
   expect(screen.getByText("10")).toHaveFocus();
-  expect(model.getDiagnostics().selectedIds).toBe(0);
+  expect(screen.getByLabelText("Select row 1")).toBeChecked();
+  expect(model.getDiagnostics().selectedIds).toBe(1);
 });
 
 it("retains the latest checked row, focus and offset, clearing each fresh range at B and totals-only C", async () => {
@@ -295,40 +296,72 @@ it("waits for both layouts, uses both scopes and blocks stale transfers before a
   );
 });
 
-it("conceals a delayed retired frame and its actions before the presentation deadline releases it", async () => {
-  const { model, start, change } = liveFixture();
-  await start();
-  let delayed = false;
-  const stuck = {
-    ...model,
-    subscribe: (fn: () => void) =>
-      model.subscribe(() => {
-        if (!delayed) fn();
-      }),
-  };
-  render(
-    <PretableSurface
-      {...props}
-      remoteModel={stuck}
-      remoteSummaries={["filtered"]}
-      remoteLoadedCsv
-    />,
-  );
-  await tick();
-  const old = screen.getByText("20");
-  const exportAction = button("Export loaded rows");
-  delayed = true;
-  await change();
-  expect(old).toBeVisible();
-  await tick(30_000);
-  expect(model.liveValues?.getSnapshot().recovery).toBe("unavailable");
-  expect(old).not.toBeVisible();
-  expect(exportAction).not.toBeVisible();
-  expect(screen.queryByRole("treegrid")).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Export loaded rows" }),
-  ).toBeNull();
-});
+it.each(["present", "refresh", "detach", "dispose"])(
+  "conceals stalled content while keeping retirement credit until %s",
+  async (finish) => {
+    const { model, start, change, checkpoint, pull } = liveFixture();
+    await start();
+    let delayed = false;
+    const waiting = new Set<() => void>();
+    const stuck = {
+      ...model,
+      subscribe: (fn: () => void) =>
+        model.subscribe(() => {
+          if (!delayed) fn();
+          else waiting.add(fn);
+        }),
+    };
+    const root = render(
+      <PretableSurface
+        {...props}
+        remoteModel={stuck}
+        remoteSummaries={["filtered"]}
+        remoteLoadedCsv
+      />,
+    );
+    await tick();
+    const old = screen.getByText("20");
+    const exportAction = button("Export loaded rows");
+    const baseline = model.getDiagnostics().ingressBytes;
+    delayed = true;
+    await change();
+    await checkpoint("B");
+    await change("B", "C");
+    const charged = model.getDiagnostics().ingressBytes;
+    expect(charged).toBeGreaterThan(baseline);
+    expect(old).toBeVisible();
+    await tick(30_000);
+    expect(model.liveValues?.getSnapshot().recovery).toBe("unavailable");
+    expect(pull).toHaveBeenCalledTimes(1);
+    expect(model.getDiagnostics().ingressBytes).toBe(charged);
+    expect(old).not.toBeVisible();
+    expect(exportAction).not.toBeVisible();
+    expect(screen.queryByRole("treegrid")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Export loaded rows" }),
+    ).toBeNull();
+    if (finish === "refresh") {
+      void model.refresh();
+      await tick();
+      expect(model.getDiagnostics().ingressBytes).toBeGreaterThan(baseline);
+    }
+    if (finish === "dispose") model.dispose();
+    else if (finish === "detach") root.unmount();
+    else {
+      delayed = false;
+      act(() => {
+        for (const notify of waiting) notify();
+      });
+    }
+    await tick();
+    expect(model.getDiagnostics().ingressBytes).toBe(
+      finish === "dispose" ? 0 : baseline,
+    );
+    if (finish === "present") expect(screen.getByText("25")).toBeVisible();
+    if (finish === "refresh") expect(screen.getByText("20")).toBeVisible();
+    expect(pull).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("coalesces a paused burst and keeps copy feedback while updating directly from A to C", async () => {
   const { model, start, change, pull } = liveFixture();

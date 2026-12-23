@@ -55,7 +55,7 @@ export function createViewBarrier<TRow extends object>() {
       // A failed revocation is not evidence that the old frame was released.
       try {
         view.hooks.revoke(active.previous);
-        active.release();
+        if (!view.hooks.deferRevocationRelease) active.release();
       } catch {
         // Keep the reservation until acknowledgement or detach.
       }

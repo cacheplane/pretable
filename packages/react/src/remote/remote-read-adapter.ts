@@ -109,6 +109,7 @@ function bindViewport<TRow extends object, TColumns>(
   if (model.liveValues?.getSnapshot().available && model.registerView) {
     try {
       view = model.registerView({
+        deferRevocationRelease: true,
         prepare(snapshot, signal) {
           const before = geometry;
           const { estimate, measurementKey } = options;
@@ -158,9 +159,9 @@ function bindViewport<TRow extends object, TColumns>(
         revoke() {
           if (!retiring) return;
           // The model can revoke A before this React root has presented B.
-          // Remove stale actions and accessible data synchronously.
+          // React still owns A's event handlers until its next DOM commit.
+          // Conceal immediately, keeping both geometry and payload charged.
           conceal();
-          retire();
         },
       });
     } catch (error) {
@@ -425,9 +426,12 @@ function bindViewport<TRow extends object, TColumns>(
       next.identityRevision === budget.identityRevision
     ) {
       restore?.();
-      if (next.snapshot.generation === retiring?.generation) {
+      if (retiring && next.snapshot.generation >= retiring.generation) {
+        // Refresh can supersede B before React presents it. Either committed
+        // replacement removes A's DOM handlers and satisfies B's barrier.
+        const generation = retiring.generation;
         retire();
-        view?.presented(next.snapshot.generation);
+        view?.presented(generation);
       }
     }
     if (

@@ -46,6 +46,7 @@ interface Target {
 function afterProjection<Row extends object>(
   snapshot: PretableRemoteModelSnapshot<Row>,
   target: Target,
+  allowAncestor = true,
 ) {
   // Search only resident records. A pending ordinal never follows a change in
   // projection, even if a different record now occupies the same display rank.
@@ -54,7 +55,7 @@ function afterProjection<Row extends object>(
   for (const { index, node } of snapshot.loadedEntries()) {
     if (node.kind === target.node?.kind && Object.is(node.id, target.node.id))
       return index;
-    if (node.kind !== "group") continue;
+    if (!allowAncestor || node.kind !== "group") continue;
     const depth = target.ancestors.indexOf(node.id);
     if (
       depth >= 0 &&
@@ -149,21 +150,20 @@ export function useRemoteNavigation<Row extends object, Columns>({
   if (target && !current) {
     // Range revocation invalidates identity state globally. Only re-acquire
     // the same cell if its exact record is still independently readable.
-    const next =
+    const row =
       target.owner === model &&
       target.token === token &&
       target.generation === snapshot.generation &&
       target.columnKey === columnKey &&
-      target.revision === snapshot.projectionRevision &&
+      target.identityRevision !== identityRevision &&
       target.continuityId !== snapshot.continuityId &&
-      target.node &&
-      locate(target.cell);
+      target.node
+        ? afterProjection(snapshot, target, false)
+        : undefined;
     setTarget(
-      next &&
-        next.node?.kind === target.node?.kind &&
-        Object.is(next.node?.id, target.node?.id)
-        ? next
-        : undefined,
+      row === undefined
+        ? undefined
+        : locate({ row, column: target.cell.column }),
     );
   } else if (current && (!active || !slot)) {
     const row = afterProjection(snapshot, current);

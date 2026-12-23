@@ -665,3 +665,34 @@ it.each(["expand", "resolve"])(
     await retry;
   },
 );
+
+it("keeps deferred revocations outstanding until presentation or detach", async () => {
+  const { owners, candidate } = await registry();
+  const hooks = {
+    deferRevocationRelease: true,
+    revoke: vi.fn(),
+    prepare: async () => ({
+      ready: () => true,
+      commit: vi.fn(),
+      cancel: vi.fn(),
+    }),
+  };
+  const first = owners.registerView(hooks),
+    second = owners.registerView(hooks);
+  const controller = new AbortController();
+  const barrier = await owners.prepare(candidate, controller.signal);
+  expect(barrier.ready()).toBe(true);
+  const done = vi.fn();
+  const presented = barrier.commit().then(done);
+  controller.abort();
+  await tick();
+  expect(hooks.revoke).toHaveBeenCalledTimes(2);
+  expect(done).not.toHaveBeenCalled();
+  first.presented(candidate.generation);
+  await tick();
+  expect(done).not.toHaveBeenCalled();
+  second.dispose();
+  await presented;
+  expect(done).toHaveBeenCalledOnce();
+  owners.dispose();
+});
