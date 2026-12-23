@@ -237,7 +237,7 @@ The watch carries positions only. Each pull costs a round trip and requires your
 
 ### Share a live model
 
-Pass `{ notifications: true, liveValues: true }` to `createRemoteModel` when [your application owns the model](#when-your-application-owns-the-model). Live surfaces sharing it have independent viewports and selection. They share expansion, one watch, one pull schedule and the 64-block limit. Overlapping blocks load once. Use separate models for different permissions.
+Pass `{ notifications: true, liveValues: true }` to `createRemoteModel` when [your application owns the model](#when-your-application-owns-the-model). Check `model.liveValues?.getSnapshot().available` before sharing a model. When true, surfaces have independent viewports and selection. If the model falls back to manual Refresh, use one model per grid to keep viewport requests independent. Live surfaces share expansion, one watch, one pull schedule and the 64-block limit. Overlapping blocks load once. Use separate models for different permissions.
 
 Each live surface registers its `remoteSummaries`. Request only scopes the provider can deliver in full. For a headless reader, create a view with `const view = model.registerView?.()`. Call `model.requestSummary("filtered")` for the current version and `view?.setSummaryScopes(["filtered"])` for subsequent pulls. Call `view?.dispose()` on detach.
 
