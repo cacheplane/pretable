@@ -277,6 +277,7 @@ describe("bounded live proof", () => {
       ...[
         { entries: [...range.entries].reverse() },
         { end: 3 },
+        { scope: "all" },
         { resultToken: "A" },
         { entries: [{ kind: "leaf", id: "a", row: [] }, range.entries[1]] },
       ].map((fields) => ({

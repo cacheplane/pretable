@@ -348,6 +348,8 @@ export function createResponseValidator<TRow extends object, TColumns>(
       value: PretableRemoteRange<TRow>,
     ) => Generator<void, void>,
   ): Generator<void, PretableRemoteRange<TRow>> {
+    // Admission uses the presence of scope to distinguish summaries from ranges.
+    check(!("scope" in r));
     provenance(request, session);
     provenance(r, session);
     const requestedRoute = validatedRouteKey(request.route);
