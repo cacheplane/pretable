@@ -121,6 +121,14 @@ export function createRemoteModel<TRow extends object, TColumns>(
   const scheduler = createRemoteScheduler({
     acquire(op) {
       if (physicalLeases >= 4) return;
+      // At full residency every miss would displace a prepared frame. Keep
+      // it queued under normal demand ownership until release wakes the scheduler.
+      if (
+        op.kind === "read" &&
+        !op.root &&
+        retention.cache.fullyPinned(op.generation)
+      )
+        return;
       // Reserve the one serialized owned-copy workspace before any raw body
       // can consume its credit. Scheduler concurrency is an upper bound.
       preparationLease ??= retention.cache.reserveIngress(
@@ -354,6 +362,7 @@ export function createRemoteModel<TRow extends object, TColumns>(
       // historical candidate or extra provider request is retained.
       while (!disposed && input.current()) {
         const attemptEpoch = retention.cache.currentEpoch;
+        const previousCapacity = retention.capacity;
         const staged = await prepareCooperatively(
           retention.prepareSteps({
             additions: [record],
@@ -380,6 +389,25 @@ export function createRemoteModel<TRow extends object, TColumns>(
         }
         if (!plan) {
           if (retention.cache.currentEpoch !== attemptEpoch) continue;
+          // Exact byte costs and concurrent fills can exhaust the remaining
+          // headroom after dispatch. Hold this charged response under its
+          // original deadline and replan it once presentation releases B.
+          if (
+            record.kind === "payload" &&
+            (retention.capacity === "payload-capacity" ||
+              retention.capacity === "minimum-visible-too-large" ||
+              retention.capacity === "metadata-capacity")
+          ) {
+            const wait = retention.cache.waitForPresentation(
+              record.scope,
+              input.signal,
+            );
+            if (wait) {
+              retention.capacity = previousCapacity;
+              await wait;
+              continue;
+            }
+          }
           refuseSummary();
           return;
         }
@@ -684,6 +712,15 @@ export function createRemoteModel<TRow extends object, TColumns>(
     if (visible === snapshot) notify();
   }
   function notify() {
+    // A commit hook may pause or declare new viewport demand synchronously.
+    // Deliver these changes once all frames are installed. Revocation and
+    // superseding generations still publish immediately.
+    if (
+      live?.installing === snapshot.generation &&
+      snapshot.status.state === "ready" &&
+      snapshot.error?.code !== "unauthorized"
+    )
+      return;
     const expected = snapshot;
     const expectedFeed = feedStatus;
     const expectedLive = live?.controller.getSnapshot();

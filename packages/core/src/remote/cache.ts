@@ -1,6 +1,6 @@
 import { RemoteViewBudgets, type ViewCosts } from "./view-budget";
 import { canonicalRemoteRoute } from "./query";
-import type { PretableRemoteRoute } from "./types";
+import type { PretableRemoteRoute, PretableRemoteSignal } from "./types";
 
 /** Internal admission owner. Costs are accounted estimates, never process heap
  * measurements. The adapter must enforce decoded response limits and calculate
@@ -149,21 +149,57 @@ export class RemoteCache {
   private scopes = new Set<number>();
   private epoch = 0;
   private stamp = 0;
-  // Shared payloads are still reachable by a retiring presentation. A change
-  // to viewport protection must not make those entries evictable.
-  private pinned?: ReadonlySet<unknown>;
-  pin(values: ReadonlySet<unknown>) {
-    this.pinned = values;
+  // A prepared frame references the entire accepted projection, including
+  // replacement blocks. The retirement lease covers A-only payloads, so B
+  // stays charged to the cache until every participant releases its frame.
+  private pinned?: {
+    generation: number;
+    values: Set<unknown>;
+    entries: number;
+    waiting: Set<() => void>;
+  };
+  pin(generation: number, records: readonly CacheRecord[]) {
+    const pinned = {
+      generation,
+      values: new Set<unknown>(),
+      entries: 0,
+      waiting: new Set<() => void>(),
+    };
+    for (const record of records) {
+      if (record.kind !== "payload") continue;
+      pinned.values.add(record.value);
+      pinned.entries += record.entries!;
+    }
+    this.pinned = pinned;
     this.changed();
     return () => {
-      if (this.pinned === values) {
-        this.pinned = undefined;
-        this.changed();
-      }
+      if (this.pinned !== pinned) return;
+      this.pinned = undefined;
+      this.changed();
+      for (const resume of pinned.waiting) resume();
     };
   }
   isPinned(record: CacheRecord) {
-    return this.pinned?.has(record.value) ?? false;
+    return this.pinned?.values.has(record.value) ?? false;
+  }
+  fullyPinned(generation: number) {
+    return (
+      this.pinned?.generation === generation &&
+      this.pinned.entries >= this.limits.payloadEntries
+    );
+  }
+  waitForPresentation(generation: number, signal: PretableRemoteSignal) {
+    const pinned = this.pinned;
+    if (!pinned || generation !== pinned.generation || signal.aborted) return;
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        pinned.waiting.delete(finish);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      pinned.waiting.add(finish);
+      signal.addEventListener("abort", finish, { once: true });
+    });
   }
 
   private plans = new WeakMap<CachePlan, Prepared>();

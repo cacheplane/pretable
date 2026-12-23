@@ -563,7 +563,7 @@ export class ModelRetention<TRow extends object> {
         this.scopes.add(generation);
         this.visible = this.current = generation;
         this.evidence = evidence;
-        return this.cache.pin(shared);
+        return this.cache.pin(generation, records);
       },
     };
   }

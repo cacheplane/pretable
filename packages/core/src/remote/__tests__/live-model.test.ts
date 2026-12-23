@@ -432,7 +432,7 @@ it.each([true, false])(
   "replaces 100 of 5000 entries only with retirement space %s",
   async (fits) => {
     const feed = stream();
-    const rootCount = 5000;
+    const rootCount = 5100;
     const provider: PretableRemoteProvider<Row, Columns> = {
       capabilities,
       open: vi.fn(),
@@ -532,6 +532,14 @@ it.each([true, false])(
       }),
       revoke: vi.fn(),
     });
+    const other = model.registerView!({
+      prepare: async () => ({
+        ready: () => true,
+        commit: vi.fn(),
+        cancel: vi.fn(),
+      }),
+      revoke: vi.fn(),
+    });
     const before = model.getDiagnostics();
     await feed.change();
     await tick(1000);
@@ -554,8 +562,25 @@ it.each([true, false])(
       expect(model.getDiagnostics().ingressBytes).toBeGreaterThan(
         before.ingressBytes + 100 * 64,
       );
+      // The first B block remains reachable both in the staged frame and in
+      // the live validator. Its retiring A predecessor owns the extra credit.
+      const done = vi.fn();
+      const more = model.demandViewport({ start: 5000, end: 5100 }).then(done);
+      await tick(200);
+      expect(model.readSlot(0)).toMatchObject({
+        node: { row: { value: -100 } },
+      });
+      expect(model.readSlot(5000)?.kind).toBe("loading");
+      expect(done).not.toHaveBeenCalled();
+      other.presented(next.generation);
+      await tick(100);
+      expect(done).not.toHaveBeenCalled();
       view.dispose();
-      await tick();
+      await tick(500);
+      await more;
+      expect(done).toHaveBeenCalledOnce();
+      expect(model.readSlot(5000)).toMatchObject({ node: { id: 5000 } });
+      expect(model.getDiagnostics().payloadEntries).toBe(5000);
       expect(model.getDiagnostics().ingressBytes).toBe(before.ingressBytes);
     } else {
       expect(next).toBe(a);
@@ -931,5 +956,149 @@ it("reprojects a previously accepted viewport when a view expands during prepara
   expect(model.readSlot(1)).toMatchObject({
     node: { aggregates: { sum: { value: 35 } } },
   });
+  model.dispose();
+});
+
+it("coalesces reentrant Pause until every prepared frame has committed", async () => {
+  const { model, start, change } = orders();
+  await start();
+  let second = false;
+  const seen: unknown[] = [];
+  model.subscribe(() => {
+    const state = model.getStatus();
+    if (state.state === "ready" && state.session.resultToken === "B")
+      seen.push([second, model.liveValues!.getSnapshot().paused]);
+  });
+  for (const commit of [
+    () => model.liveValues!.pause(),
+    () => {
+      second = true;
+    },
+  ])
+    model.registerView!({
+      prepare: async () => ({ ready: () => true, cancel: vi.fn(), commit }),
+      revoke: vi.fn(),
+    });
+  await change();
+  await tick(100);
+  expect(seen).toEqual([[true, true]]);
+  model.dispose();
+});
+it("drops a superseded miss requested reentrantly while every prepared block is pinned", async () => {
+  const { model, provider, start, change } = orders({
+    limits: { payloadEntries: 2 },
+    blockSize: 2,
+  });
+  await start();
+  model.setExpanded(remoteGroupId(europe), true);
+  const reads = vi.spyOn(provider, "read");
+  const done = vi.fn();
+  const view = model.registerView!({
+    prepare: async () => ({
+      ready: () => true,
+      cancel: vi.fn(),
+      commit: () => {
+        void model.demandViewport({ start: 1, end: 3 }).then(done);
+      },
+    }),
+    revoke: vi.fn(),
+  });
+  await change();
+  await tick(100);
+  expect(model.getStatus()).toMatchObject({ session: { resultToken: "B" } });
+  expect(reads).not.toHaveBeenCalled();
+  await model.demandViewport({ start: 0, end: 1 });
+  await tick(10);
+  expect(done).toHaveBeenCalledOnce();
+  view.presented(model.getSnapshot().generation);
+  await tick(100);
+  expect(reads).not.toHaveBeenCalled();
+  expect(model.getDiagnostics().queued).toBe(0);
+  model.dispose();
+});
+it("retains a response that only exceeds payload bytes while the prepared view is pinned", async () => {
+  const { model, provider, start, change } = orders({
+    limits: { payloadBytes: 300 },
+    blockSize: 2,
+    estimateResponseBytes: () => 100,
+  });
+  await start();
+  model.setExpanded(remoteGroupId(europe), true);
+  const reads = vi.spyOn(provider, "read");
+  const view = model.registerView!({
+    prepare: async () => ({
+      ready: () => true,
+      cancel: vi.fn(),
+      commit: vi.fn(),
+    }),
+    revoke: vi.fn(),
+  });
+  await change();
+  await tick(100);
+  const demand = model.demandViewport({ start: 1, end: 3 });
+  await tick(100);
+  expect(model.readSlot(0)?.kind).toBe("loaded");
+  expect(model.readSlot(1)?.kind).toBe("loading");
+  view.presented(model.getSnapshot().generation);
+  await tick(100);
+  await demand;
+  expect(model.readSlot(1)?.kind).toBe("loaded");
+  expect(reads).toHaveBeenCalledOnce();
+  model.dispose();
+});
+
+it("keeps the second miss when the first fills all unpinned space", async () => {
+  const { model, provider, start, change } = orders({
+    limits: { payloadEntries: 2 },
+    blockSize: 1,
+  });
+  await start();
+  model.setExpanded(remoteGroupId(europe), true);
+  const reads = vi.spyOn(provider, "read");
+  const view = model.registerView!({
+    prepare: async () => ({
+      ready: () => true,
+      cancel: vi.fn(),
+      commit: vi.fn(),
+    }),
+    revoke: vi.fn(),
+  });
+  await change();
+  await tick(100);
+  const demand = model.demandViewport({ start: 1, end: 3 });
+  await tick(100);
+  expect(model.readSlot(0)?.kind).toBe("loaded");
+  expect(model.readSlot(1)?.kind).toBe("loaded");
+  expect(model.readSlot(2)?.kind).toBe("loading");
+  view.presented(model.getSnapshot().generation);
+  await tick(100);
+  await demand;
+  expect(model.readSlot(1)?.kind).toBe("loaded");
+  expect(model.readSlot(2)?.kind).toBe("loaded");
+  expect(reads).toHaveBeenCalledTimes(2);
+  model.dispose();
+});
+it("publishes logout immediately if access changes in the first frame commit", async () => {
+  const { model, start, change } = orders();
+  await start();
+  let cleared = false;
+  const seen: unknown[] = [];
+  model.subscribe(() => {
+    if (model.getSnapshot().residentCount === 0) cleared = true;
+  });
+  for (const commit of [
+    () => {
+      void model.setQuery({ ...orderQuery, authScope: "" });
+      seen.push(cleared);
+    },
+    () => seen.push("obsolete"),
+  ])
+    model.registerView!({
+      prepare: async () => ({ ready: () => true, cancel: vi.fn(), commit }),
+      revoke: vi.fn(),
+    });
+  await change();
+  await tick(100);
+  expect(seen).toEqual([true]);
   model.dispose();
 });

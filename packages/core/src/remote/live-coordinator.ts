@@ -83,6 +83,7 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
     pending: false,
   });
   let disposed = false;
+  let installing: number | undefined;
   let replay: NotificationReplay | undefined;
   let retried = false;
   let revalidate: (() => boolean) | undefined;
@@ -345,7 +346,13 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
                 session.getSnapshot().generation === next &&
                 session.getSnapshot().state === "ready";
               try {
-                const presented = barrier.commit();
+                let presented: Promise<void>;
+                installing = next;
+                try {
+                  presented = barrier.commit();
+                } finally {
+                  installing = undefined;
+                }
                 if (installed()) {
                   const lease = watchLease;
                   watchLease = undefined;
@@ -408,6 +415,9 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
   };
   return {
     controller,
+    get installing() {
+      return installing;
+    },
     coverageChanged() {
       revalidate?.();
     },
