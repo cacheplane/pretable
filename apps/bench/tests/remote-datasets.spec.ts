@@ -48,7 +48,12 @@ function inspect(page: Page) {
 }
 
 async function complete(page: Page, success: boolean) {
-  await expect.poll(() => inspect(page)).toMatchObject({ waiting: true });
+  // Navigation can finish before the effect that installs the test controls.
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__pretableRemoteHarness?.inspect().waiting),
+    )
+    .toBe(true);
   await page.evaluate(
     (ok) => window.__pretableRemoteHarness!.complete(ok),
     success,
