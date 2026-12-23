@@ -1,6 +1,6 @@
 # Following live values in a grouped remote grid
 
-**Design draft for review · December 22, 2026 · baseline 0.24.3**
+**Design for review · December 23, 2026 · baseline 0.24.3**
 
 A reader following an order should see its amount and the totals change
 together without losing keyboard focus or scroll position.
@@ -14,19 +14,26 @@ windows keep their behavior. Saved views remain deferred.
 
 ## Agreed direction
 
-On December 22 we agreed that an opted-in grid automatically fetches a
-consistent update when the server can prove stable membership, order
-and counts. Offer Pause and Resume. Require explicit Refresh for structural
-changes. Applications that do not opt in retain the current experience.
+| Decision           | Reader experience                                                                                                                                                                       |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opt-in live values | Follow changes automatically only when the provider proves stable membership, order and counts. Keep explicit Refresh as the default.                                                   |
+| Pause and Resume   | Pause holds the displayed values. Resume catches up to one verified version. Structural changes require Refresh.                                                                        |
+| Row selection      | Keep selected row IDs across verified value changes, including collapsed and evicted rows. Clear selected cell ranges when the new values appear. Refresh and query changes clear both. |
+| Frequency          | Start at most one live value request per second per model, including retries. Combine a burst into the latest verified target. Idle models make no periodic value requests.             |
+
+The example below covers the reader experience. The remaining sections
+describe [provider requirements](#what-the-server-must-confirm),
+[scheduling](#update-frequency), [recovery](#recovery-and-access),
+[controls](#reader-controls), [selection](#selection-and-copy) and
+[acceptance checks](#acceptance-evidence-needed).
 
 ## Proposals for review
 
-| Question            | Proposed behavior                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Who controls Pause? | All views on a model share Pause. Keep collecting notices while paused.                                                                                      |
-| How often?          | Start at most one pull per second per model, including retries. Coalesce a burst into the latest verified position.                                          |
-| What survives?      | Keep expanded groups, the focused cell, scroll anchor and selected IDs across proven value changes. Clear cell ranges. Refresh clears selection as today.    |
-| What about totals?  | Require a complete value for each configured scope. A view with both scopes publishes both together. A filtered-only view never needs authority to read All. |
+| Question                      | Proposed behavior                                                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Who controls Pause?           | All views on a model share Pause. Keep collecting notices while paused.                                                                                      |
+| How does navigation continue? | Keep expanded groups, focused row and column and the latest scroll anchor across verified value changes.                                                     |
+| What about totals?            | Require a complete value for each configured scope. A view with both scopes publishes both together. A filtered-only view never needs authority to read All. |
 
 ## What counts as one update
 
@@ -39,6 +46,7 @@ only to All.
 | ------- | ------------ | --------: | --------: | ---------: | -------: | --: |
 | A       | a 10, b 20   |        30 |        15 |         45 |       75 | 115 |
 | B       | a 10, b 25   |        35 |        15 |         50 |       80 | 120 |
+| C       | a 10, b 25   |        35 |        15 |         50 |       80 | 125 |
 
 With focus on b, the grid must never show 25 alongside 75. The same totals
 must appear if North is collapsed during the change. Opening North later
@@ -48,6 +56,12 @@ qualifies. A fall in North's sum below 15 would require Refresh.
 Now let the closed order rise from 40 to 45 at C. The visible rows and
 Filtered stay as they were at B. All becomes 125. This is still a real
 version change. An export started at B retains B's token.
+
+Select order b and the amount cells for a and b. At B the checkbox for
+b remains checked and the amount range disappears. If the reader selects
+that range again before C, it clears again at C even though only All changed.
+If the reader pauses at A and resumes after C, both totals and the amount
+change in one step. The range clears once.
 
 ### What a reader can do
 
@@ -159,6 +173,40 @@ provider can guarantee the positions of records the grid has never seen.
   All views on a model share one authorization scope. Use separate models
   for different permissions. Missing, partial and extra results fail
   admission. Discard unused A summaries. Resolve every later miss against B.
+
+### Update frequency
+
+Measure the interval between actual starts of `provider.liveValues.pull`
+on a monotonic clock. One shared clock covers every attached view, every
+target and the single allowed coverage retry. A first eligible change can
+start immediately. The next start must be at least 1,000 ms later and
+must wait for the previous attempt to settle and any outstanding view
+handover to finish. A cancelled attempt that reached the provider counts.
+Cancelling a queued attempt before dispatch consumes no interval.
+
+Keep one pending target. While waiting, replace it with the newest
+contiguous position. A request already in flight keeps its original target.
+Additional notices cannot postpone the next eligible start indefinitely.
+Recheck ownership, eligibility, replay and the target at dispatch. Never
+accumulate unused intervals or issue a catch-up burst when a tab wakes.
+Pause, Resume, watch reconnect, Refresh and query replacement on the same
+model cannot reset the clock. A new query or explicit Refresh discards
+the old target. A live swap keeps the obligation to replay any newer
+notice received during the pull.
+
+| Elapsed time | Example event                                    | Expected action                         |
+| -----------: | ------------------------------------------------ | --------------------------------------- |
+|         0 ms | B becomes eligible                               | Start the first pull.                   |
+|       150 ms | C arrives while B is in flight                   | Remember C. Keep showing A.             |
+|       400 ms | B commits                                        | Display B and resume the watch after B. |
+|       600 ms | Replay confirms C then D, with a checkpoint at D | Keep only D pending.                    |
+|       999 ms | No further changes                               | Keep B displayed.                       |
+|     1,000 ms | All views have presented B and a slot is free    | Start one pull to D.                    |
+
+If the previous handover ends at 1,400 ms, start at or after 1,400 ms.
+The next eligible start is then at or after 2,400 ms. The limit applies
+only to automatic value pulls. Explicit Refresh, watch traffic, scrolling,
+keyboard navigation and export jobs keep their existing scheduling rules.
 
 ### During a pull
 
@@ -299,8 +347,9 @@ publication and require Refresh.
 
 ### Recovery and access
 
-A gap, structural change, incomplete proof, timeout, exhausted retry or
-capacity refusal stops automatic updates with **Refresh required**. Keep A
+A gap, structural change, incomplete proof, pull timeout, exhausted retry
+or insufficient room to stage the update stops automatic updates with
+**Refresh required**. A refused viewport alone stays local to its owner. Keep A
 readable while valid. Expiry freezes its view. A consistency failure
 invalidates the affected result.
 
@@ -424,12 +473,32 @@ politely without announcing each cell. Existing CSV jobs keep their original
 query, version and formatting subject to authorization and pin expiry.
 New jobs capture the displayed version. Recheck access at delivery.
 
+### Selection and copy
+
 The [React selection hook](../../../packages/react/src/remote/use-remote-selection.ts)
-currently resets on a generation change. We propose identifying a verified
-live handover explicitly so the view can keep selected IDs, even after
-eviction. The whole-result proof covers their positions without uploading
-the selection. Clear cell ranges on handover. Refresh and query changes
-still clear both. These choices are proposals pending review.
+currently resets on a generation change. Carry row IDs only across an
+explicitly verified live handover. Use the latest selection in each view
+at presentation, including changes made while the request was running.
+The whole-result proof covers evicted IDs without uploading the selection.
+Do not fetch a row just because it is selected. Select all still applies
+only to loaded leaves in expanded groups.
+
+| Event                                                                                       | Selected row IDs                            | Selected cell range                                         |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------- |
+| Notice, Pause, reconnect, failed proof or cancelled pull while the same valid frame remains | Keep                                        | Keep while the range remains valid                          |
+| Verified version presented, including a totals-only change                                  | Keep                                        | Clear with the old frame                                    |
+| Explicit Refresh or query replacement, even with the same result token                      | Clear                                       | Clear                                                       |
+| Authorization lost                                                                          | Purge affected or uncertain IDs immediately | Remove affected selection and protected content immediately |
+
+Focus and range selection are independent. When the range clears, retain
+the focused cell if still authorized. Announce “Cell range cleared because
+values were updated” once if a range existed. Do not replay that message
+after a later notice. A copy initiated on A uses A's complete authorized
+values. Never apply the old coordinates to B or silently change a range
+copy into a row copy. Recheck access before writing to the clipboard and
+cancel an unfinished copy on access loss. A fresh range selection on B
+survives late A cleanup. Selected-row CSV continues to include only eligible
+loaded records.
 
 ## Acceptance evidence needed
 
@@ -457,6 +526,24 @@ with NVDA/Firefox and VoiceOver/Safari. Repeat across live updates and recovery.
   a focused descendant and an unaffected sibling separately. Race an export completion
   and keyboard navigation with a notice. Check both announcements and
   ensure automatic updates never move focus back after the user leaves.
+
+### Selection and frequency regression cases
+
+- Use a fake monotonic clock to replay the timing table. At 999 ms there
+  is one start. At 1,000 ms there are exactly two, targeting B then D.
+  Repeat with a delayed completion, two views and a background timer that
+  wakes several seconds late. Assert no simultaneous pulls and no idle polls.
+- Deliver 100,000 linked changes while paused. Resume after a checkpoint
+  and verify a single pull to the last version. Pause again during staging,
+  then resume before one second elapses. A late success may neither publish
+  prematurely nor bypass the start limit. Test the same boundary on a
+  coverage retry, a queued cancellation and a same-model Refresh.
+- With b checked and a range active, compare A to B, B to C and A directly
+  to C. Confirm the range clears exactly once per affected presentation.
+  Change the checked row before B is ready and verify the newest choice
+  wins. Collapse, evict, reopen and reselect. Assert no selection-driven
+  requests and no stale range copy. Refresh with the same token and confirm
+  both selections clear. Test denial while a copy is pending.
 
 ### Scheduler regression cases
 

@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed on 2026-12-22 (UTC)
+Last reviewed on 2026-12-23 (UTC)
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -120,8 +120,10 @@ signal changes and detect gaps. Readers still choose when to refresh.
    [NVDA/Firefox and VoiceOver/Safari](status/remote-datasets/accessibility.md#human-checks-still-required).
 2. **Review the [live values design](docs/superpowers/specs/2026-12-22-live-remote-values-design.md).**
    Keep explicit Refresh as the default. With both app and provider opt-in,
-   automatically fetch a consistent update after an ordered notice. Offer Pause
-   and Resume. Require proof that identities, membership, order and group counts
+   automatically fetch a consistent update after an ordered notice. Start
+   at most one live pull per second per model, including retries. Offer Pause
+   and Resume. Keep selected row IDs and clear cell ranges on verified updates.
+   Require proof that identities, membership, order and group counts
    are unchanged across the entire authorized result. Present the changed
    values, ancestor aggregates and requested totals together. Preserve focus
    and the scroll anchor. Keep existing exports on their original version.
