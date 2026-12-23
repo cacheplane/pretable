@@ -321,10 +321,16 @@ export function createResponseValidator<TRow extends object, TColumns>(
     const parent = findParent()?.node;
     return parent?.kind === "group" ? parent.childCount : undefined;
   }
-  function retainRange(r: PretableRemoteRange<TRow>) {
+  function prepareRange(r: PretableRemoteRange<TRow>) {
     const key = rangeAddress(r.route, r.start, r.end);
-    indexed.set(key, r);
-    ranges.set(key, r);
+    const install = indexed.prepare(key, r);
+    return () => {
+      install();
+      ranges.set(key, r);
+    };
+  }
+  function commitRange(r: PretableRemoteRange<TRow>) {
+    prepareRange(r)();
   }
   function* rangeSteps(
     request: PretableRemoteRangeRequest,
@@ -431,7 +437,7 @@ export function createResponseValidator<TRow extends object, TColumns>(
       )
         fail("consistency");
     }
-    if (retain) retainRange(r);
+    if (retain) commitRange(r);
     return r;
   }
   function* summarySteps(
@@ -660,10 +666,9 @@ export function createResponseValidator<TRow extends object, TColumns>(
       topology = nodes;
       topologyLookup = lookup;
     },
+    prepareRange,
     /** Commit only a successful preflight, with no external callbacks between. */
-    commitRange(r: PretableRemoteRange<TRow>) {
-      retainRange(r);
-    },
+    commitRange,
     commitSummary(s: PretableRemoteSummary) {
       summaries.set(s.scope, s);
     },

@@ -29,46 +29,46 @@ export function alignedModelBlock(
   return { route, start, end };
 }
 
-function* projectResidentsSteps<TRow extends object>(
-  ranges: RemoteSessionView<TRow>["ranges"],
+function createResidentProjection<TRow extends object>(
   index: SparseIndex | undefined,
 ) {
+  type Range = RemoteSessionView<TRow>["ranges"][number];
+  type Node = Range["entries"][number];
   const entries = new Map<string, Map<number, PretableRemoteSlot<TRow>>>();
-  const loaded: {
-    index: number;
-    node: (typeof ranges)[number]["entries"][number];
-  }[] = [];
+  const loaded: { index: number; node: Node }[] = [];
   let leaves = 0,
     groupCount = 0;
-  for (const range of ranges) {
+  function startRange(range: Range) {
     const parent = range.route.length ? remoteGroupId(range.route) : null;
     const routeKey = canonicalRemoteRoute(range.route);
     const branch =
       entries.get(routeKey) ?? new Map<number, PretableRemoteSlot<TRow>>();
     entries.set(routeKey, branch);
-    for (const [offset, node] of range.entries.entries()) {
-      yield;
+    return (node: Node, offset: number) => {
       if (node.kind === "leaf") leaves++;
       else groupCount++;
       branch.set(range.start + offset, Object.freeze({ kind: "loaded", node }));
       const rank = index?.rank(parent, range.start + offset);
       if (rank !== undefined) loaded.push(Object.freeze({ index: rank, node }));
-    }
+    };
   }
-  loaded.sort((a, b) => a.index - b.index);
-  Object.freeze(loaded);
-  return { entries, loaded, leaves, groupCount };
+  function finish() {
+    loaded.sort((a, b) => a.index - b.index);
+    Object.freeze(loaded);
+    return { entries, loaded, leaves, groupCount };
+  }
+  return { startRange, finish };
 }
 
 function projectResidents<TRow extends object>(
   ranges: RemoteSessionView<TRow>["ranges"],
   index: SparseIndex | undefined,
 ) {
-  const steps = projectResidentsSteps(ranges, index);
-  for (;;) {
-    const step = steps.next();
-    if (step.done) return step.value;
-  }
+  // Atomic publication cannot yield. Keep per-row suspension in live staging.
+  const projection = createResidentProjection<TRow>(index);
+  for (const range of ranges)
+    range.entries.forEach(projection.startRange(range));
+  return projection.finish();
 }
 
 /** A single projection per model. No snapshot, pending state or history is
@@ -92,7 +92,15 @@ export class ModelViewCache<TRow extends object> {
   ) {
     if (!view) throw new Error("Missing remote candidate");
     const { session, ranges } = view;
-    const residents = yield* projectResidentsSteps(ranges, index);
+    const projection = createResidentProjection<TRow>(index);
+    for (const range of ranges) {
+      const add = projection.startRange(range);
+      for (let offset = 0; offset < range.entries.length; offset++) {
+        yield;
+        add(range.entries[offset]!, offset);
+      }
+    }
+    const residents = projection.finish();
     this.current = { generation, session, groups, index, ranges, residents };
   }
 

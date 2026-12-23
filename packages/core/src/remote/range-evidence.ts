@@ -28,13 +28,15 @@ export class RangeEvidence<TRow extends object> {
     }
   >();
   set(key: string, range: PretableRemoteRange<TRow>) {
+    this.prepare(key, range)();
+  }
+  prepare(key: string, range: PretableRemoteRange<TRow>) {
     const offsets = Uint32Array.from(range.entries, (_, ordinal) => ordinal);
     offsets.sort((a, b) => compare(range.entries[a]!, range.entries[b]!));
-    this.blocks.set(key, {
-      range,
-      route: canonicalRemoteRoute(range.route),
-      offsets,
-    });
+    const route = canonicalRemoteRoute(range.route);
+    return () => {
+      this.blocks.set(key, { range, route, offsets });
+    };
   }
   delete(key: string) {
     this.blocks.delete(key);

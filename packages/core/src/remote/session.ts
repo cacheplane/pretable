@@ -163,7 +163,9 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
   }
   function incomingReservation(c: Context, owner: AbortController) {
     let credit: { key: string; release(): void } | undefined;
+    let installRange: (() => void) | undefined;
     const release = () => {
+      installRange = undefined;
       credit?.release();
       credit = undefined;
     };
@@ -171,6 +173,13 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
     return {
       get key() {
         return credit?.key;
+      },
+      prepareRange(range: PretableRemoteRange<TRow>) {
+        installRange = c.validator!.prepareRange(range);
+      },
+      commitRange() {
+        installRange!();
+        installRange = undefined;
       },
       *prepare(
         value: PretableRemoteRange<TRow> | PretableRemoteSummary,
@@ -797,6 +806,9 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
           handleError(c, answer.error, key, request);
           return;
         }
+        // Sort the immutable block once under its incoming metadata credit.
+        // A rebase reuses the offsets. Abort drops them with the reservation.
+        incoming.prepareRange(answer.value);
         let plan: RemoteAdmissionPlan | undefined;
         for (;;) {
           try {
@@ -834,7 +846,7 @@ export function createRemoteSessionController<TRow extends object, TColumns>(
         }
         for (const r of plan?.evictions ?? [])
           evictRange(r.route, r.start, r.end, true);
-        c.validator!.commitRange(answer.value);
+        incoming.commitRange();
         c.owners.delete(key);
         c.requests.delete(key);
         if (root) {
