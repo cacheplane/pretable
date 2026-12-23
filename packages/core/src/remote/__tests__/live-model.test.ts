@@ -102,6 +102,7 @@ const exportOptions = {
 function orders(
   options: PretableRemoteModelOptions = {},
   capability: "plain" | "watch" | "live" = "live",
+  summaries = orderCapabilities.summaries,
 ) {
   const feed = stream();
   const pull = vi.fn(
@@ -114,7 +115,7 @@ function orders(
   const open = vi.fn(async () => ({ ok: true as const, value: watched }));
   const release = vi.fn(async () => {});
   const provider: PretableRemoteProvider<Order, OrderColumns> = {
-    capabilities: orderCapabilities,
+    capabilities: { ...orderCapabilities, summaries },
     open: vi.fn(async () => ({ ok: true as const, value: watched })),
     notifications:
       capability === "plain" ? undefined : { open, watch: feed.watch },
@@ -1219,6 +1220,46 @@ it.each(["refresh", "logout"] as const)(
     expect(model.getDiagnostics().payloadEntries).toBe(
       reason === "refresh" ? rootCount : 0,
     );
+    model.dispose();
+  },
+);
+
+it.each([true, false])(
+  "omits unavailable All from live requests and coverage changes (Filtered requested %s)",
+  async (filtered) => {
+    const { model, start, provider, change } = orders({}, "live", {
+      filtered: "same-version",
+      all: "unavailable",
+    });
+    const view = model.registerView!();
+    const supported = filtered ? (["filtered"] as const) : [];
+    view.setSummaryScopes(["all", ...supported]);
+    const gate = hold();
+    const scopes: unknown[] = [];
+    provider.liveValues!.pull = async (request) => {
+      scopes.push(request.scopes);
+      if (request.scopes.includes("all"))
+        return { ok: false, error: { code: "unauthorized", scope: "session" } };
+      await gate.promise;
+      return { ok: true, value: proveOrders(request) };
+    };
+    await start();
+    await change();
+    await tick(50);
+    view.setSummaryScopes(supported);
+    gate.done();
+    await tick(1200);
+    expect(scopes).toEqual([supported]);
+    expect(model.getStatus()).toMatchObject({
+      state: "ready",
+      session: { resultToken: "B" },
+    });
+    expect(model.getSnapshot().getSummary("all").state).toBe("unavailable");
+    if (filtered)
+      expect(model.getSnapshot().getSummary("filtered")).toMatchObject({
+        state: "ready",
+        summary: { resultToken: "B" },
+      });
     model.dispose();
   },
 );

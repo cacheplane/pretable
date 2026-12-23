@@ -124,9 +124,16 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
     )
       return { generation: snapshot.generation, cursor: replay.cursor };
   }
+  function supportedScopes() {
+    const scopes = viewports.summaryScopes();
+    for (const scope of scopes)
+      if (options.capabilities.summaries[scope] !== "same-version")
+        scopes.delete(scope);
+    return scopes;
+  }
   function covered(capture: LiveCapture<TRow, TColumns>) {
     const ranges = session.getSnapshot().view?.ranges;
-    const scopes = viewports.summaryScopes();
+    const scopes = supportedScopes();
     return (
       ranges?.length === capture.ranges.length &&
       ranges.every((range, i) => range === capture.ranges[i]) &&
@@ -203,7 +210,7 @@ export function createLiveCoordinator<TRow extends object, TColumns>(
               target: base.changes,
               ranges: session.getSnapshot().view!.ranges,
               groups: retention.groups,
-              scopes: viewports.summaryScopes(),
+              scopes: supportedScopes(),
             }),
             attempt.signal,
             current,
