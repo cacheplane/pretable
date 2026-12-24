@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.26.0
+
+### Minor Changes
+
+- Group related columns under nested headings. Readers can collapse a group to key columns and navigate the header levels with the keyboard. Headings follow column widths, order and pinning, and summaries stay aligned with visible data. ([#674](https://github.com/cacheplane/pretable/pull/674))
+
 ## 0.25.0
 
 ### Minor Changes
