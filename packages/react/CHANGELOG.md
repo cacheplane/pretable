@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.26.0
+
+### Minor Changes
+
+- Group related columns under nested headings. Readers can collapse a group to key columns and navigate the header levels with the keyboard. Headings follow column widths, order and pinning, and summaries stay aligned with visible data. ([#674](https://github.com/cacheplane/pretable/pull/674))
+
+### Patch Changes
+
+- Updated dependencies [[`1dddd72`](https://github.com/cacheplane/pretable/commit/1dddd72a4640506de55717a5d0b566a66cf2ac4a)]:
+  - @pretable/core@0.26.0
+  - @pretable/ui@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes
