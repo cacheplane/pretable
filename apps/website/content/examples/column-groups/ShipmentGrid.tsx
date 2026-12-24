@@ -6,6 +6,38 @@ import {
   type PretableColumnGroup,
 } from "@pretable/react";
 
+// [!focus:start]
+const groups: readonly PretableColumnGroup<keyof Shipment>[] = [
+  { id: "network", header: "Network", children: ["id"] },
+  {
+    id: "in",
+    header: "Inbound",
+    children: ["inPlan", "inActual"],
+    collapsedColumns: ["inActual"],
+  },
+  {
+    id: "out",
+    header: "Outbound",
+    children: ["outPlan", "outActual"],
+    collapsedColumns: ["outActual"],
+  },
+];
+// [!focus:end]
+
+export function ShipmentGrid() {
+  return (
+    <PretableSurface<Shipment>
+      ariaLabel="Weekly shipments by hub"
+      toolPanel={false}
+      columns={columns}
+      columnGroups={groups}
+      rows={rows}
+      viewportHeight={408}
+      summaries={{ filtered: { authority: "engine" } }}
+    />
+  );
+}
+
 const rows = [
   {
     id: "Boston",
@@ -60,35 +92,3 @@ const columns: PretableColumn<Shipment>[] = [
   { id: "outPlan", header: "Planned", ...units },
   { id: "outActual", header: "Actual", ...units },
 ];
-
-// [!focus:start]
-const groups: readonly PretableColumnGroup<keyof Shipment>[] = [
-  { id: "network", header: "Network", children: ["id"] },
-  {
-    id: "in",
-    header: "Inbound",
-    children: ["inPlan", "inActual"],
-    collapsedColumns: ["inActual"],
-  },
-  {
-    id: "out",
-    header: "Outbound",
-    children: ["outPlan", "outActual"],
-    collapsedColumns: ["outActual"],
-  },
-];
-// [!focus:end]
-
-export function ShipmentGrid() {
-  return (
-    <PretableSurface<Shipment>
-      ariaLabel="Weekly shipments by hub"
-      toolPanel={false}
-      columns={columns}
-      columnGroups={groups}
-      rows={rows}
-      viewportHeight={408}
-      summaries={{ filtered: { authority: "engine" } }}
-    />
-  );
-}
