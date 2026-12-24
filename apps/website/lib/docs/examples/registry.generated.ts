@@ -7,6 +7,7 @@ import asyncCellEditing from "../../../content/examples/async-cell-editing/examp
 import cellPresentations from "../../../content/examples/cell-presentations/example";
 import columnFilters from "../../../content/examples/column-filters/example";
 import columnFlex from "../../../content/examples/column-flex/example";
+import columnGroups from "../../../content/examples/column-groups/example";
 import columnLayout from "../../../content/examples/column-layout/example";
 import componentsButton from "../../../content/examples/components-button/example";
 import componentsEditors from "../../../content/examples/components-editors/example";
@@ -90,6 +91,10 @@ export const exampleRegistry = {
   },
   "column-flex": {
     meta: columnFlex,
+    hasDemo: true,
+  },
+  "column-groups": {
+    meta: columnGroups,
     hasDemo: true,
   },
   "column-layout": {

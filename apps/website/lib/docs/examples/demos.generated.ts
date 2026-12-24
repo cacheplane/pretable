@@ -11,6 +11,7 @@ import asyncCellEditingDemo from "../../../content/examples/async-cell-editing/d
 import cellPresentationsDemo from "../../../content/examples/cell-presentations/demo";
 import columnFiltersDemo from "../../../content/examples/column-filters/demo";
 import columnFlexDemo from "../../../content/examples/column-flex/demo";
+import columnGroupsDemo from "../../../content/examples/column-groups/demo";
 import columnLayoutDemo from "../../../content/examples/column-layout/demo";
 import componentsButtonDemo from "../../../content/examples/components-button/demo";
 import componentsEditorsDemo from "../../../content/examples/components-editors/demo";
@@ -83,6 +84,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "cell-presentations": cellPresentationsDemo,
   "column-filters": columnFiltersDemo,
   "column-flex": columnFlexDemo,
+  "column-groups": columnGroupsDemo,
   "column-layout": columnLayoutDemo,
   "components-button": componentsButtonDemo,
   "components-editors": componentsEditorsDemo,

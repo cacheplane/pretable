@@ -504,10 +504,94 @@ export function createGridUiCore<
     drain();
   };
 
+  // Build the index only on layout changes and only while a group is
+  // folded. Pointer selection and controlled writes then cost O(ranges).
+  function projection(layout: typeof state.columnLayout) {
+    if (!layout.some((c) => c.hiddenByGroup)) return null;
+    const positions = new Map(layout.map((entry, i) => [entry.id, i]));
+    const left: number[] = [],
+      right: number[] = [];
+    for (let i = 0; i < layout.length; i++) {
+      left[i] = layout[i]!.hidden ? (left[i - 1] ?? -1) : i;
+      const j = layout.length - 1 - i;
+      right[j] = layout[j]!.hidden ? (right[j + 1] ?? layout.length) : j;
+    }
+    function repair(id: TColumnId) {
+      const i = positions.get(id);
+      if (i === undefined || !layout[i]!.hiddenByGroup) return id;
+      return layout[left[i]!]?.id ?? layout[right[i]!]?.id ?? null;
+    }
+    return {
+      focus(value: typeof state.focus) {
+        if (value.columnId === null) return value;
+        const columnId = repair(value.columnId);
+        return columnId === value.columnId
+          ? value
+          : Object.freeze({
+              columnId,
+              ref: columnId === null ? null : value.ref,
+            });
+      },
+      selection(value: typeof state.selection) {
+        const { anchor } = value;
+        const columnId = anchor === null ? null : repair(anchor.columnId);
+        let changed = anchor !== null && columnId !== anchor.columnId;
+        const ranges = value.ranges.flatMap((range) => {
+          const a = positions.get(range.start.columnId),
+            b = positions.get(range.end.columnId);
+          if (
+            a === undefined ||
+            b === undefined ||
+            (!layout[a]!.hiddenByGroup && !layout[b]!.hiddenByGroup)
+          )
+            return [range];
+          // Shrink inward. Never copy a neighbour outside the selection or
+          // discard the dataset span that survives window eviction.
+          changed = true;
+          const first = right[Math.min(a, b)]!,
+            last = left[Math.max(a, b)]!;
+          if (first > last) return [];
+          return [
+            Object.freeze({
+              ...range,
+              start: Object.freeze({
+                ...range.start,
+                columnId: layout[a <= b ? first : last]!.id,
+              }),
+              end: Object.freeze({
+                ...range.end,
+                columnId: layout[a <= b ? last : first]!.id,
+              }),
+            }),
+          ];
+        });
+        return !changed
+          ? value
+          : Object.freeze({
+              ...value,
+              ranges: Object.freeze(ranges),
+              anchor:
+                anchor === null || columnId === null
+                  ? null
+                  : Object.freeze({ ...anchor, columnId }),
+            });
+      },
+    };
+  }
+  let folded: ReturnType<typeof projection> = null;
   const publish = (
     next: PretableGridUiState<TRowId, TColumns, TColumnId>,
   ): void => {
     if (next === state) return;
+    if (next.columnLayout !== state.columnLayout) {
+      folded = projection(next.columnLayout);
+      if (folded)
+        next = {
+          ...next,
+          focus: folded.focus(next.focus),
+          selection: folded.selection(next.selection),
+        };
+    }
     state = Object.freeze(next);
     notify();
   };
@@ -644,8 +728,9 @@ export function createGridUiCore<
         columnId: focus.columnId,
       });
       command(() => {
-        if (sameFocus(state.focus, next)) return;
-        publish({ ...state, focus: next });
+        const visible = folded?.focus(next) ?? next;
+        if (sameFocus(state.focus, visible)) return;
+        publish({ ...state, focus: visible });
       });
     },
     moveFocus(movement: PretableIndexedFocusMovement, moveOptions) {
@@ -699,8 +784,9 @@ export function createGridUiCore<
         );
       }
       command(() => {
-        if (sameSelection(state.selection, next)) return;
-        publish({ ...state, selection: next });
+        const visible = folded?.selection(next) ?? next;
+        if (sameSelection(state.selection, visible)) return;
+        publish({ ...state, selection: visible });
       });
     },
     setRowSelection(rows) {
@@ -941,7 +1027,8 @@ export function createGridUiCore<
               current?.id === column.id &&
               current.widthPx === column.widthPx &&
               current.pinned === column.pinned &&
-              current.hidden === column.hidden
+              current.hidden === column.hidden &&
+              !current.hiddenByGroup
             );
           });
         if (same) return;
@@ -1047,6 +1134,7 @@ export function createGridUiCore<
                 id: current.id,
                 widthPx: current.widthPx,
                 ...(current.hidden === true ? { hidden: true } : {}),
+                ...(current.hiddenByGroup ? { hiddenByGroup: true } : {}),
               }
             : { ...current, pinned },
         );
@@ -1062,7 +1150,10 @@ export function createGridUiCore<
           (column) => column.id === columnId,
         );
         const current = state.columnLayout[index];
-        if (current === undefined || (current.hidden !== true) === visible)
+        if (
+          current === undefined ||
+          (current.hidden !== true || !!current.hiddenByGroup) === visible
+        )
           return;
         const next = state.columnLayout.slice();
         next[index] = Object.freeze(
@@ -1074,7 +1165,14 @@ export function createGridUiCore<
                   ? {}
                   : { pinned: current.pinned }),
               }
-            : { ...current, hidden: true },
+            : {
+                id: current.id,
+                widthPx: current.widthPx,
+                ...(current.pinned === undefined
+                  ? {}
+                  : { pinned: current.pinned }),
+                hidden: true,
+              },
         );
         // Visibility does not reorder — hidden entries hold their place so
         // re-showing restores it — so `orderPinnedColumns` need not re-run.
@@ -1114,6 +1212,34 @@ export function createGridUiCore<
             ? null
             : state.editing;
         publish({ ...state, columnLayout, focus, selection, editing });
+      });
+    },
+    setColumnGroupMask(columnIds) {
+      const mask = new Set(columnIds);
+      command(() => {
+        let changed = false;
+        const next = state.columnLayout.map((entry) => {
+          if (entry.hidden && !entry.hiddenByGroup) return entry;
+          const hide = mask.has(entry.id);
+          if (hide === !!entry.hiddenByGroup) return entry;
+          changed = true;
+          return Object.freeze({
+            id: entry.id,
+            widthPx: entry.widthPx,
+            ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
+            ...(hide ? { hidden: true, hiddenByGroup: true } : {}),
+          });
+        });
+        if (!changed) return;
+        const columnLayout = Object.freeze(next);
+        publish({
+          ...state,
+          columnLayout,
+          editing:
+            state.editing && mask.has(state.editing.columnId)
+              ? null
+              : state.editing,
+        });
       });
     },
     setColumnOrder(nextColumnIds) {

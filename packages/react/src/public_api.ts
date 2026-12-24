@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+export type { PretableColumnGroup } from "./column-groups";
 export type {
   PretablePivotMessages,
   PretablePivotOptions,

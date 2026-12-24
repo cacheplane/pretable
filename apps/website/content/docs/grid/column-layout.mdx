@@ -10,6 +10,36 @@ Width, order, and pin are all controlled in the grid below — drag a header to 
 
 <Example id="column-layout" />
 
+## Grouped column headers
+
+Select **Inbound** or **Outbound** to hide its planned shipments and compare
+actual volumes. Select it again to restore the plan. The hub stays pinned
+and the summary follows the visible columns.
+
+<Example id="column-groups" />
+
+Pass `columnGroups` to `Pretable` or `PretableSurface`. Each group has a unique
+`id`, a `header` and `children` containing column IDs or nested groups.
+Assign a column once. The grid keeps the current column order. Moving a
+column away from its peers or pinning it splits the heading into sections
+that expand and collapse together.
+
+- Omit `collapsedColumns` for a static heading. Otherwise, give it the IDs of
+  the descendants to keep. A column hidden in the Columns panel stays hidden.
+  If none of the requested descendants are available, one remaining column
+  keeps the group reachable.
+- Use `defaultCollapsedColumnGroupIds` for the initial state, or pair
+  `collapsedColumnGroupIds` with `onCollapsedColumnGroupIdsChange` to control it.
+- From a column heading press **Up** to enter its group. Use **Left** and
+  **Right** between groups, **Up** and **Down** between levels, **Enter** or
+  **Space** to toggle, and **Escape** to return to the column.
+
+Folding changes visible columns. Filters, sorting and summary populations
+stay in effect. Copy and visible-column exports use the leaf names.
+These headings apply to local records and application-supplied windows.
+Pivot reports generate their own headings and managed remote grids use a
+separate renderer.
+
 ## Resize
 
 Every header where `column.resizable !== false` exposes a 4px hit-target on its right edge — the one on the grid above. Pointer-down on the handle starts a drag; the engine commits the new width on pointer-up. `onColumnWidthsChange` fires once per drag-end with the full widths map for all data columns — there is no per-frame chatter during the drag.

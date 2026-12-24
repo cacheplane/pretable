@@ -63,6 +63,59 @@
     color: var(--pretable-text-cell);
   }
 
+  /* Column bands use the same type, gutter and opaque pinned surface as leaves. */
+  :where(
+    [data-pretable-column-group-row],
+    [data-pretable-column-group-gap],
+    [data-pretable-column-group]
+  ) {
+    background: var(--pretable-bg-header);
+  }
+  :where([data-pretable-column-group-row]) {
+    border-bottom: 1px solid var(--pretable-rule-header);
+  }
+  :where([data-pretable-column-group], [data-pretable-column-group-gap]) {
+    flex: none;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-right: 1px solid var(--pretable-rule-header);
+    color: var(--pretable-text-header);
+    font-family: var(--pretable-font-sans);
+    font-size: var(--pretable-font-size-header);
+    font-weight: 600;
+    text-align: start;
+  }
+  :where([data-pretable-column-group-label]) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    padding-inline: var(--pretable-cell-padding-x);
+  }
+  :where([data-pretable-column-group-label][data-pretable-narrow]) {
+    padding-inline: min(8px, var(--pretable-cell-padding-x));
+    gap: 4px;
+  }
+  :where([data-pretable-column-group-label] > span) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  :where(button[data-pretable-column-group]) {
+    cursor: pointer;
+  }
+  :where(button[data-pretable-column-group]:hover) {
+    background-image: linear-gradient(
+      var(--pretable-bg-hover),
+      var(--pretable-bg-hover)
+    );
+  }
+  :where([data-pretable-column-group]:focus-visible) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: -2px;
+  }
+
   /* Header row. The resting underline is decorative and reads
      --pretable-rule-header; the load-bearing seam against rows scrolling
      underneath is the shadow keyed on [data-pretable-scrolled] below. */
@@ -105,6 +158,25 @@
     border-right: none;
   }
 
+  /* Leave space for the leaf controls when visible. Without it, the
+     trailing funnel can sit directly on a right-aligned number heading. */
+  :where([data-pretable-group-controls]) {
+    --pretable-group-control-space: 32px;
+  }
+  :where([data-pretable-group-controls="2"]) {
+    --pretable-group-control-space: 56px;
+  }
+  :where([data-pretable-group-controls] > strong:empty) {
+    display: none;
+  }
+  :where(
+    [data-pretable-header-row]:hover [data-pretable-group-controls],
+    [data-pretable-group-controls]:has(
+      + [data-pretable-header-overlays] [data-pretable-filter-active="true"]
+    )
+  ) {
+    padding-inline-end: var(--pretable-group-control-space);
+  }
   /* Pinned header cells — the header row paints --pretable-bg-header behind
      the whole strip, but each header cell on top of it is a transparent box,
      so an unpinned header's label reads straight through a pinned one once it
@@ -517,18 +589,22 @@
      attributes are what gate the rules, so a side with nothing pinned draws
      nothing rather than a seam at x=0. */
   :where(
+    [data-pretable-pinned-left] [data-pretable-column-group-row],
     [data-pretable-pinned-left] [data-pretable-header-row],
     [data-pretable-pinned-left] [data-pretable-scroll-content],
+    [data-pretable-pinned-right] [data-pretable-column-group-row],
     [data-pretable-pinned-right] [data-pretable-header-row],
     [data-pretable-pinned-right] [data-pretable-scroll-content]
   ) {
     display: flex;
   }
   :where(
+    [data-pretable-pinned-left] [data-pretable-column-group-row],
     [data-pretable-pinned-left] [data-pretable-header-row],
     [data-pretable-pinned-left] [data-pretable-scroll-content]
   )::after,
   :where(
+    [data-pretable-pinned-right] [data-pretable-column-group-row],
     [data-pretable-pinned-right] [data-pretable-header-row],
     [data-pretable-pinned-right] [data-pretable-scroll-content]
   )::before {
@@ -550,6 +626,7 @@
     pointer-events: none;
   }
   :where(
+    [data-pretable-pinned-left] [data-pretable-column-group-row],
     [data-pretable-pinned-left] [data-pretable-header-row],
     [data-pretable-pinned-left] [data-pretable-scroll-content]
   )::after {
@@ -564,6 +641,7 @@
      the right-pinned group does — this is why --pretable-seam-color holds a
      COLOUR rather than a whole shadow: one value could not be reversed. */
   :where(
+    [data-pretable-pinned-right] [data-pretable-column-group-row],
     [data-pretable-pinned-right] [data-pretable-header-row],
     [data-pretable-pinned-right] [data-pretable-scroll-content]
   )::before {
@@ -2374,6 +2452,10 @@
      block above the rules it overrides and a phone silently keeps the desktop
      treatment, with nothing else in the suite any the wiser. */
   @media (pointer: coarse) {
+    :where([data-pretable-group-controls]) {
+      padding-inline-end: var(--pretable-group-control-space);
+    }
+
     /* No resize strip. 4px is not a target a finger can acquire at any size,
        and dragging a column edge inside a ~324px viewport is a poor interaction
        even with a large one — so this clears a WCAG 2.5.8 failure by REMOVING

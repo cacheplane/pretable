@@ -92,6 +92,12 @@ import {
   scrollTopToReveal,
 } from "@pretable-internal/renderer-dom";
 import { planColumnLayout } from "@pretable-internal/renderer-dom";
+import {
+  useColumnGroups,
+  useGroupMask,
+  type PretableColumnGroup,
+} from "./column-groups";
+import { ColumnGroupRows, type GroupNavigation } from "./column-group-rows";
 import { resolveColumnAlign } from "./column-align";
 import type { PretableRejectedWrites } from "./rejected-write";
 import { defaultMessages } from "./messages";
@@ -1237,6 +1243,16 @@ export interface PretableSurfaceSharedProps<
   processing?: PretableProcessingOptions;
   /** Metadata describing the full result represented by the loaded rows. */
   resultMeta?: PretableResultMeta;
+  /** Nested headings referencing the flat column schema. */
+  columnGroups?: readonly PretableColumnGroup<
+    PretableSurfaceColumnId<TColumns>
+  >[];
+  /** Controlled list of collapsed group IDs. */
+  collapsedColumnGroupIds?: readonly string[];
+  /** Initial IDs when the grid owns disclosure state. */
+  defaultCollapsedColumnGroupIds?: readonly string[];
+  /** Proposed collapsed IDs after a reader toggles a group. */
+  onCollapsedColumnGroupIdsChange?: (next: readonly string[]) => void;
   /** Fixed read-only totals, independently configured for matching and all input rows. */
   summaries?: PretableSummaries;
   /** Consumer-owned presentation lifecycle for loaded data. */
@@ -1968,6 +1984,10 @@ function LocalSurface<
   renderBodyState,
   allColumnsAutoWidth,
   columns: inputColumns,
+  columnGroups,
+  collapsedColumnGroupIds,
+  defaultCollapsedColumnGroupIds,
+  onCollapsedColumnGroupIdsChange,
   model,
   history,
   beforeRowChange,
@@ -2566,7 +2586,15 @@ function LocalSurface<
   // consumer put `data-density` on the root or on a wrapper around this grid.
   // Reading the root instead meant a wrapper-scoped grid painted at one density
   // and virtualized at another.
-  const { headerHeight } = useResolvedHeights(
+  const groupHeaders = useColumnGroups(
+    columnGroups,
+    collapsedColumnGroupIds,
+    defaultCollapsedColumnGroupIds,
+    onCollapsedColumnGroupIdsChange,
+  );
+  const groupNavigation = useRef<GroupNavigation | null>(null);
+  const columnGroupDepth = groupHeaders.tree.depth;
+  const { headerHeight: leafHeaderHeight } = useResolvedHeights(
     undefined,
     undefined,
     viewportRef,
@@ -2619,6 +2647,9 @@ function LocalSurface<
     },
     [summaryCount],
   );
+  const groupHeight = Math.max(24, leafHeaderHeight - 12);
+  const groupOffset = columnGroupDepth * groupHeight;
+  const headerHeight = leafHeaderHeight + groupOffset;
   const scrollViewportHeight = Math.max(
     viewportHeight - groupPanelHeight - summaryHeight,
     0,
@@ -2990,6 +3021,7 @@ function LocalSurface<
     if (allColumnsAutoWidth) indexedGrid.setAllColumnsAutoWidth(true);
   }, [allColumnsAutoWidth, indexedGrid]);
   const indexedSnapshot = indexed.gridSnapshot;
+  useGroupMask(groupHeaders, indexedGrid, indexedSnapshot.columnLayout);
   // What `state.rowSelection` last WROTE, and what it wrote it against. See
   // {@link PretableSurfaceState.rowSelection}: re-asserting an unchanged
   // request on every render would fight `onRowSelectionChange`, which fires
@@ -6419,7 +6451,7 @@ function LocalSurface<
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       aria-multiselectable="true"
-      aria-rowcount={ariaRowCount}
+      aria-rowcount={ariaRowCount === -1 ? -1 : ariaRowCount + columnGroupDepth}
       data-pretable-data-phase={dataState?.phase}
       data-pretable-hydrated={hydrated ? "true" : "false"}
       data-pretable-scroll-viewport=""
@@ -6484,6 +6516,23 @@ function LocalSurface<
       onCompositionEndCapture={composition.onCompositionEnd}
       onKeyDown={(event) => {
         if (pivotView.visible || composition.isComposing(event)) return;
+        if (
+          event.key === "ArrowUp" &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          groupNavigation.current &&
+          event.target instanceof HTMLElement
+        ) {
+          const id = event.target.closest<HTMLElement>(
+            "[data-pretable-header-cell]",
+          )?.dataset.pretableColumnId;
+          if (id !== undefined && groupNavigation.current.enter(id)) {
+            event.preventDefault();
+            return;
+          }
+        }
         // Esc during reorder drag cancels without engine mutation.
         if (
           (event.key === "Escape" || event.key === "Esc") &&
@@ -6892,11 +6941,31 @@ function LocalSurface<
       }}
     >
       {history && pivotView.visible ? null : liveRegion}
+      {columnGroupDepth > 0 ? (
+        <ColumnGroupRows
+          model={groupHeaders}
+          layout={columnLayout}
+          viewport={viewportRef}
+          columns={renderSnapshot.columns}
+          live={dragLiveWidth}
+          height={groupHeight}
+          totalWidth={renderSnapshot.totalWidth}
+          viewportWidth={viewportWidth}
+          pinnedLeft={renderSnapshot.pinnedLeftWidth}
+          pinnedRight={renderSnapshot.pinnedRightWidth}
+          scrollLeft={snapshot.viewport.scrollLeft}
+          navigation={groupNavigation}
+          headers={headerCellNodesRef}
+        />
+      ) : null}
       <div
-        aria-rowindex={1}
+        aria-rowindex={columnGroupDepth + 1}
         data-pretable-header-row=""
         role="row"
-        style={getHeaderRowStyle(renderSnapshot.totalWidth, headerHeight)}
+        style={{
+          ...getHeaderRowStyle(renderSnapshot.totalWidth, leafHeaderHeight),
+          top: groupOffset,
+        }}
       >
         {renderSnapshot.columns.flatMap((plannedCol) => {
           const column = columnsById.get(plannedCol.id);
@@ -7129,6 +7198,13 @@ function LocalSurface<
               data-pretable-column-id={column.id}
               data-pretable-column-type={column.type}
               data-pretable-column-align={resolveColumnAlign(column)}
+              data-pretable-group-controls={
+                columnGroupDepth && (showFilterFunnel || showColumnMenu)
+                  ? showFilterFunnel && showColumnMenu
+                    ? 2
+                    : 1
+                  : undefined
+              }
               data-pretable-focused={headerIsFocused ? "true" : "false"}
               data-pretable-pinned={plannedCol.pinned}
               key={column.id}
@@ -7288,7 +7364,7 @@ function LocalSurface<
                           groupInsertIndex,
                           indicatorLeft: target.indicatorLeft,
                           ghostWidth: rect.width || effWidth,
-                          ghostHeight: rect.height || headerHeight,
+                          ghostHeight: rect.height || leafHeaderHeight,
                           ghostHeader: String(column.header ?? column.id),
                         });
                         return;
@@ -7676,6 +7752,7 @@ function LocalSurface<
 
             return (
               <GroupRow
+                columnGroupDepth={columnGroupDepth}
                 columns={renderSnapshot.columns}
                 columnsById={columnsById}
                 expanded={group.expanded}
@@ -7730,7 +7807,7 @@ function LocalSurface<
           return (
             <div
               {...rowProps}
-              aria-rowindex={rowIndexOffset + rowIndex + 2}
+              aria-rowindex={rowIndexOffset + rowIndex + 2 + columnGroupDepth}
               onClick={(event) => {
                 // rowProps is spread above, so this would shadow a consumer's
                 // onClick — call it explicitly rather than dropping it.
