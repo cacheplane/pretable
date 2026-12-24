@@ -58,6 +58,7 @@ export interface GroupRowProps<TRow extends PretableRow> {
   renderId: string;
   /** Logical row-model index, shared with the indexed data-row path. */
   rowIndex: number;
+  columnGroupDepth?: number;
   top: number;
   viewportWidth: number;
 }
@@ -88,6 +89,7 @@ export function GroupRow<TRow extends PretableRow>({
   registerCell,
   renderId,
   rowIndex,
+  columnGroupDepth = 0,
   top,
   viewportWidth,
 }: GroupRowProps<TRow>) {
@@ -108,7 +110,7 @@ export function GroupRow<TRow extends PretableRow>({
       // the dataset-position offset pretable-surface.tsx computes for data
       // rows (see rowIndexOffset there) is always 0 by the time it would
       // reach here — there is no meaningful window position to thread.
-      aria-rowindex={rowIndex + 2}
+      aria-rowindex={rowIndex + 2 + columnGroupDepth}
       data-pretable-focused={isFocused ? "true" : "false"}
       data-pretable-group-row=""
       data-pretable-row-height={height}

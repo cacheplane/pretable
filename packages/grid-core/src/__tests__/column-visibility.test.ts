@@ -425,3 +425,40 @@ describe("column visibility", () => {
     expect(grid.getState().selection).toBe(selectionBefore);
   });
 });
+
+test("a group fold projects both directions of a range inward and respects manual hiding", () => {
+  const { grid } = make([{ id: "name" }, { id: "quantity" }, { id: "price" }]);
+  const start = { rowId: 1, columnId: "quantity" } as const;
+  const end = { rowId: 2, columnId: "price" } as const;
+  const selected = {
+    rows: { kind: "explicit" as const, rowIds: new Set<number>() },
+    anchor: start,
+    ranges: [
+      { start, end },
+      { start: end, end: start },
+      { start, end: start },
+    ],
+  };
+  grid.setSelection(selected);
+  grid.setFocus({ ref: { kind: "header" }, columnId: "quantity" });
+  const listener = vi.fn();
+  grid.subscribe(listener);
+  grid.setColumnGroupMask(new Set(["quantity"]));
+  expect(listener).toHaveBeenCalledTimes(1);
+  const projection = grid.getState().selection;
+  expect(
+    projection.ranges.map((r) => [r.start.columnId, r.end.columnId]),
+  ).toEqual([
+    ["price", "price"],
+    ["price", "price"],
+  ]);
+  grid.setSelection(selected);
+  grid.setFocus({ ref: { kind: "header" }, columnId: "quantity" });
+  expect(grid.getState().selection).toEqual(projection);
+  expect(grid.getState().focus.columnId).toBe("name");
+  grid.setColumnVisible("quantity", false);
+  grid.setColumnGroupMask(new Set());
+  expect(grid.getState().columnLayout[1]).toMatchObject({ hidden: true });
+  grid.setColumnVisible("quantity", true);
+  expect(grid.getState().columnLayout[1]?.hidden).toBeUndefined();
+});

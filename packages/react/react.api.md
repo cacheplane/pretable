@@ -396,6 +396,10 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
 }[] = readonly PretableColumn<TRow>[]> {
     // (undocumented)
     ariaLabel: string;
+    // (undocumented)
+    collapsedColumnGroupIds?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["collapsedColumnGroupIds"];
+    // (undocumented)
+    columnGroups?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["columnGroups"];
     columns: TColumns;
     components?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["components"];
     // (undocumented)
@@ -403,11 +407,15 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     // (undocumented)
     copyWithHeaders?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["copyWithHeaders"];
     dataState?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["dataState"];
+    // (undocumented)
+    defaultCollapsedColumnGroupIds?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["defaultCollapsedColumnGroupIds"];
     getRowId?: (row: TRow) => TRowId;
     // (undocumented)
     locale?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["locale"];
     // (undocumented)
     messages?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["messages"];
+    // (undocumented)
+    onCollapsedColumnGroupIdsChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onCollapsedColumnGroupIdsChange"];
     // (undocumented)
     onColumnOrderChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onColumnOrderChange"];
     // (undocumented)
@@ -793,6 +801,17 @@ export type PretableColumnFactoryOptions<TRow extends object, TRowId extends Pre
         readonly column: PretableReactColumnContext<TRow, TId, TValue, TType, TAggregate>;
     }) => string;
 } & PretableColumnPresentation<TRow, TRowId, PretableReactColumnContext<TRow, TId, TValue, TType, TAggregate>>;
+
+// @public
+export interface PretableColumnGroup<ColumnId extends string = string> {
+    // (undocumented)
+    readonly children: readonly (ColumnId | PretableColumnGroup<ColumnId>)[];
+    readonly collapsedColumns?: readonly ColumnId[];
+    // (undocumented)
+    readonly header: string;
+    // (undocumented)
+    readonly id: string;
+}
 
 // @public
 export interface PretableColumnPresentation<TRow extends object, TRowId extends PretableRowId, TColumn> extends PretableColumnPresentationOptions<TRow, TRowId, TColumn> {
@@ -1261,6 +1280,7 @@ export interface PretableGridUiColumn<TColumnId extends string> {
 // @public
 export interface PretableGridUiColumnLayout<TColumnId extends string> {
     readonly hidden?: boolean;
+    readonly hiddenByGroup?: boolean;
     // (undocumented)
     readonly id: TColumnId;
     // (undocumented)
@@ -1303,6 +1323,7 @@ export interface PretableGridUiCore<TRow extends object, TRowId extends Pretable
     // (undocumented)
     readonly selectRowRange: (startRowId: TRowId, endRowId: TRowId) => void;
     readonly setColumnAggregate: (columnId: TColumnId, aggregate: unknown) => void;
+    readonly setColumnGroupMask: (columnIds: ReadonlySet<string>) => void;
     // (undocumented)
     readonly setColumnOrder: (columnIds: readonly TColumnId[]) => void;
     // (undocumented)
@@ -2168,6 +2189,7 @@ export type PretableReactGrid<TRow extends object, TRowId extends PretableRowId,
     readonly setColumnAutoWidth: (columnId: TColumnId, auto: boolean) => void;
     readonly setColumnPinned: (columnId: TColumnId, pinned: "left" | "right" | null) => void;
     readonly setColumnVisible: (columnId: TColumnId, visible: boolean) => void;
+    readonly setColumnGroupMask: (columnIds: ReadonlySet<string>) => void;
     readonly setColumnOrder: (columnIds: readonly TColumnId[]) => void;
     readonly setHideGroupedColumns: (value: boolean) => void;
     readonly setColumnAggregate: (columnId: TColumnId, aggregate: unknown) => void;
@@ -3798,11 +3820,14 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     ariaDescribedBy?: string;
     // (undocumented)
     ariaLabel: string;
+    collapsedColumnGroupIds?: readonly string[];
+    columnGroups?: readonly PretableColumnGroup<PretableSurfaceColumnId<TColumns>>[];
     components?: PretableComponents;
     copyToClipboard?: (payload: CopyPayload) => void | Promise<void>;
     copyWithHeaders?: boolean;
     csvOptions?: PretableCsvOptions<TRowId>;
     dataState?: PretableDataState;
+    defaultCollapsedColumnGroupIds?: readonly string[];
     // (undocumented)
     getBodyCellClassName?: (input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>) => string | undefined;
     // (undocumented)
@@ -3824,6 +3849,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     hideGroupedColumns?: boolean;
     locale?: PretableLocale;
     messages?: PretableSurfaceMessages;
+    onCollapsedColumnGroupIdsChange?: (next: readonly string[]) => void;
     // (undocumented)
     onColumnOrderChange?: (next: readonly PretableSurfaceInteractionColumnId<TColumns>[]) => void;
     // (undocumented)

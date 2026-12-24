@@ -86,6 +86,26 @@ export interface PretableBaseProps<
    * concise preset must not be stricter than the surface it wraps.
    */
   columns: TColumns;
+  columnGroups?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["columnGroups"];
+  collapsedColumnGroupIds?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["collapsedColumnGroupIds"];
+  defaultCollapsedColumnGroupIds?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["defaultCollapsedColumnGroupIds"];
+  onCollapsedColumnGroupIdsChange?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["onCollapsedColumnGroupIdsChange"];
   /**
    * Stable row identity. Optional when `TRow` has a conventional
    * `id: string | number` — the engine reads `row.id` — and required by

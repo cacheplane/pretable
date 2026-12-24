@@ -787,8 +787,10 @@ export interface PretableGridUiColumnLayout<TColumnId extends string> {
   readonly id: TColumnId;
   readonly widthPx: number;
   readonly pinned?: "left" | "right";
-  /** Present only when `true` — see {@link PretableGridUiColumn.hidden}. */
+  /** Effective visibility, including the temporary column group mask. */
   readonly hidden?: boolean;
+  /** True only when a group is the sole reason this column is hidden. */
+  readonly hiddenByGroup?: boolean;
 }
 
 /** A correlated, data-row-only editing session. @public */
@@ -991,6 +993,8 @@ export interface PretableGridUiCore<
    * already has publishes nothing.
    */
   readonly setColumnVisible: (columnId: TColumnId, visible: boolean) => void;
+  /** Apply a temporary group mask in one layout update, preserving explicit visibility choices. */
+  readonly setColumnGroupMask: (columnIds: ReadonlySet<string>) => void;
   readonly setColumnOrder: (columnIds: readonly TColumnId[]) => void;
   /**
    * Write {@link PretableGridUiState.hideGroupedColumns}. Idempotent: applying

@@ -101,10 +101,10 @@ const RUNTIME_VARS = new Set([
 
 /**
  * `--pretable-*` custom properties grid.css DECLARES on an element and then
- * reads back, rather than inheriting from a theme's `:root`. They resolve — on
- * `[data-pretable-header-overlays]`, where they are declared, and again inside
- * `@media (pointer: coarse)` where the touch geometry re-spaces them — so a
- * theme defining them at `:root` would be defining something it does not own.
+ * reads back. The header overlays and grouped leaf headers own these
+ * measurements. The coarse-pointer media query adjusts touch spacing.
+ *
+ * The group control space reserves room for the visible leaf controls.
  *
  * - `--pretable-header-resize-slot`: how far back from a column's trailing edge
  *   the resize strip starts. @pretable/react writes it as the strip's inline
@@ -115,7 +115,10 @@ const RUNTIME_VARS = new Set([
  * the loop below demands grid.css declare each of these itself, so a typo'd or
  * never-declared token still fails.
  */
-const ELEMENT_SCOPED_VARS = new Set(["--pretable-header-resize-slot"]);
+const ELEMENT_SCOPED_VARS = new Set([
+  "--pretable-header-resize-slot",
+  "--pretable-group-control-space",
+]);
 
 function loadCSS(absolutePath: string): () => void {
   const css = fs.readFileSync(absolutePath, "utf8");

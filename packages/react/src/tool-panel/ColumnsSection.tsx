@@ -34,6 +34,7 @@ interface ColumnsSectionLayoutEntry {
   readonly pinned?: "left" | "right";
   /** Present only when `true` — the engine's own encoding. */
   readonly hidden?: boolean;
+  readonly hiddenByGroup?: boolean;
 }
 
 /**
@@ -357,7 +358,10 @@ export function ColumnsSection({
       if ((entry.pinned ?? null) !== (initialEntry.pinned ?? null)) {
         grid.setColumnPinned(entry.id, initialEntry.pinned ?? null);
       }
-      if ((entry.hidden === true) !== (initialEntry.hidden === true)) {
+      if (
+        (entry.hidden === true && !entry.hiddenByGroup) !==
+        (initialEntry.hidden === true)
+      ) {
         grid.setColumnVisible(entry.id, initialEntry.hidden !== true);
       }
       // The auto-width half of the baseline (spec B4): a reset that restores
@@ -431,7 +435,8 @@ export function ColumnsSection({
               {messages.toolPanelColumnGroupLabel({ pinned: group.pinned })}
             </div>
             {group.rows.map(({ entry, label }, localIndex) => {
-              const visible = entry.hidden !== true;
+              const visible =
+                entry.hidden !== true || entry.hiddenByGroup === true;
               return (
                 <Fragment key={entry.id}>
                   {indicatorAt === localIndex ? (

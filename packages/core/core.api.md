@@ -728,6 +728,7 @@ export interface PretableGridUiColumn<TColumnId extends string> {
 // @public
 export interface PretableGridUiColumnLayout<TColumnId extends string> {
     readonly hidden?: boolean;
+    readonly hiddenByGroup?: boolean;
     // (undocumented)
     readonly id: TColumnId;
     // (undocumented)
@@ -770,6 +771,7 @@ export interface PretableGridUiCore<TRow extends object, TRowId extends Pretable
     // (undocumented)
     readonly selectRowRange: (startRowId: TRowId, endRowId: TRowId) => void;
     readonly setColumnAggregate: (columnId: TColumnId, aggregate: unknown) => void;
+    readonly setColumnGroupMask: (columnIds: ReadonlySet<string>) => void;
     // (undocumented)
     readonly setColumnOrder: (columnIds: readonly TColumnId[]) => void;
     // (undocumented)

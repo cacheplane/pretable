@@ -1413,3 +1413,36 @@ test("switching to a pivot cancels a pending history paste from that surface", a
     undoCount: 0,
   });
 });
+
+test("a source column fold survives a pivot round trip without hiding its measure", async () => {
+  render(
+    <Pretable
+      {...props}
+      columnGroups={[
+        {
+          id: "order",
+          header: "Order details",
+          children: ["amount", "status"],
+          collapsedColumns: ["status"],
+        },
+      ]}
+      pivot={{ scope: store(), config }}
+    />,
+  );
+  click("Pivot");
+  await cell(/West.*Q1/);
+  click("Table");
+  fireEvent.click(screen.getByRole("columnheader", { name: "Order details" }));
+  expect(
+    screen.queryByRole("columnheader", { name: "Sort Amount" }),
+  ).toBeNull();
+  click("Pivot");
+  await cell(/West.*Q1/);
+  click("Table");
+  expect(
+    screen.getByRole("columnheader", { name: "Order details" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  expect(
+    screen.queryByRole("columnheader", { name: "Sort Amount" }),
+  ).toBeNull();
+});

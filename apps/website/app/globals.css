@@ -256,7 +256,11 @@ html[data-drawer] .drawer-content {
   line-height: 1.65;
   color: var(--pt-text-secondary);
 }
-.docs-prose table:not(:where(dialog[data-pretable-pivot] *)) {
+/* Summary tables in running examples inherit the grid's own gutters and type. */
+.docs-prose
+  table:not(
+    :where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)
+  ) {
   margin-top: 1.5rem;
   display: block;
   max-width: 100%;
@@ -265,24 +269,31 @@ html[data-drawer] .drawer-content {
   font-size: 13px;
   border-collapse: collapse;
 }
-.docs-prose thead:not(:where(dialog[data-pretable-pivot] *)) {
+.docs-prose
+  thead:not(
+    :where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)
+  ) {
   background-color: var(--pt-bg-card);
   border-bottom: 1px solid var(--pt-rule);
 }
-.docs-prose th:not(:where(dialog[data-pretable-pivot] *)) {
+.docs-prose
+  th:not(:where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)) {
   padding: 0.5rem 0.75rem;
   text-align: left;
   font-weight: 500;
   color: var(--pt-text-primary);
   white-space: nowrap;
 }
-.docs-prose td:not(:where(dialog[data-pretable-pivot] *)) {
+.docs-prose
+  td:not(:where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)) {
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--pt-rule-soft);
   vertical-align: top;
   color: var(--pt-text-secondary);
 }
-.docs-prose tr:last-child td:not(:where(dialog[data-pretable-pivot] *)) {
+.docs-prose
+  tr:last-child
+  td:not(:where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)) {
   border-bottom: 0;
 }
 

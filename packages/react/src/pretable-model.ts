@@ -166,6 +166,8 @@ export type PretableReactGrid<
    * runtime-reachable method behind a cast and keep it out of `react.api.md`.
    */
   readonly setColumnVisible: (columnId: TColumnId, visible: boolean) => void;
+  /** Apply a temporary group mask in one layout update, preserving explicit visibility choices. */
+  readonly setColumnGroupMask: (columnIds: ReadonlySet<string>) => void;
   readonly setColumnOrder: (columnIds: readonly TColumnId[]) => void;
   /**
    * Write the engine's `hideGroupedColumns`. Declared here for the same reason
@@ -1029,7 +1031,9 @@ export function usePretableModelInternal<
           departedColumnLayoutRef.current.set(id, {
             widthPx: entry.widthPx,
             ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
-            ...(entry.hidden === true ? { hidden: true } : {}),
+            ...(entry.hidden === true && !entry.hiddenByGroup
+              ? { hidden: true }
+              : {}),
           });
         }
       }
@@ -1041,7 +1045,9 @@ export function usePretableModelInternal<
             ...column,
             widthPx: live.widthPx,
             pinned: live.pinned,
-            ...(live.hidden === true ? { hidden: true } : {}),
+            ...(live.hidden === true && !live.hiddenByGroup
+              ? { hidden: true }
+              : {}),
           };
         }
         const remembered = departedColumnLayoutRef.current.get(column.id);
