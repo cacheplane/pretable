@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.27.0
+
+### Minor Changes
+
+- Compare up to four measures side by side in a local pivot. Add, reorder, and remove measures in Pivot settings, then open any value or total to see which records contributed. Headless applications can use `buildMulti` on an existing pivot session. ([#677](https://github.com/cacheplane/pretable/pull/677))
+
 ## 0.26.0
 
 ### Minor Changes
