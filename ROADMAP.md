@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed on 2026-12-23 (UTC)
+Last reviewed on 2026-12-25 (UTC)
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -20,7 +20,7 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.24.3`. The shipped grid includes local
+The aligned public-package baseline is `0.26.0`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
@@ -28,7 +28,7 @@ streaming transactions. It also includes native number and canonical calendar-da
 formatting, a configurable tool panel and replaceable UI components.
 Local grids support undo and redo, summaries, and pivot tables with drill-through.
 For server data, applications can supply a flat window of rows or use a
-managed remote model for read-only grouped browsing.
+managed remote model for read-only grouped browsing with optional live values.
 
 Canonical calendar dates shipped in `0.14.0` via
 [#480](https://github.com/cacheplane/pretable/pull/480). The S8 PMS benchmark
@@ -78,6 +78,14 @@ See the current [core changelog](packages/core/CHANGELOG.md),
   open or child range. [#670](https://github.com/cacheplane/pretable/pull/670)
   preserves scroll position and leaves outside focus alone.
   [#671](https://github.com/cacheplane/pretable/pull/671) released all four packages.
+- **0.25.0** added [verified live updates](#live-remote-values-for-0250)
+  with Pause, Resume and Refresh in [#672](https://github.com/cacheplane/pretable/pull/672).
+  [#673](https://github.com/cacheplane/pretable/pull/673) released all four packages.
+- **0.26.0** added [grouped column headers](docs/superpowers/specs/2026-12-24-grouped-column-headers-design.md)
+  to record grids, including application-owned windows. Groups follow pinned
+  and reordered columns and support keyboard navigation and optional collapse.
+  [#674](https://github.com/cacheplane/pretable/pull/674) shipped the feature and
+  [#675](https://github.com/cacheplane/pretable/pull/675) released all four packages.
 
 ## Grouped remote browsing
 
@@ -125,7 +133,11 @@ authorized result. Otherwise readers use Refresh.
   behavior. See the [design](docs/superpowers/specs/2026-12-22-live-remote-values-design.md)
   and [validation record](status/remote-datasets/live-validation.md).
 
-## Recommended next step
+Try [live parcel rates](https://pretable.ai/docs/server-data/remote#follow-live-values).
+The hosted example updates six simulated stations, three subtotals and the
+overall rate together. The grouped orders example still uses manual Refresh.
+
+## Recommended next steps
 
 1. **Listen to the live controls.** Complete the
    [NVDA/Firefox and VoiceOver/Safari checks](status/remote-datasets/accessibility.md#human-checks-still-required)
@@ -134,8 +146,9 @@ authorized result. Otherwise readers use Refresh.
    change took about 80 ms with 100-row blocks and about one second with
    1,000-row blocks. Separate validation and layout time from time spent
    yielding before tuning either. Keep the 8 ms processing limits.
-3. **Design grouped column headers.** They would help readers navigate wide
-   tables and give multi-measure pivots a place to show related values.
+3. **Review the [multi-measure pivot design](docs/superpowers/specs/2026-12-25-multi-measure-pivot-design.md).**
+   Group related measures under each generated column value and keep
+   drill-through specific to the chosen measure.
 
 ## Future work — remote scale, analytics, and collaboration
 
@@ -146,7 +159,7 @@ view management are outside this sequence.
    membership, positions and group counts. Reconcile missed changes on reconnect.
 2. Add revisioned mutations with command IDs, base revisions, optimistic and
    pessimistic execution, conflicts, rollback, retries, and resync.
-3. Add grouped column headers, native Excel export and more expressive filter
+3. Add native Excel export and more expressive filter
    controls. Remote pivots and server drill-through require aggregates across
    the full result, including records outside the loaded ranges. Extend editing
    with context actions, range edits, fill and row creation or reordering.
@@ -163,7 +176,7 @@ The comparison spans AG Grid Community and Enterprise. AG Grid offers
 and [Excel export][excel] in Enterprise. The links document AG Grid behavior.
 The remaining work reflects Pretable's own priorities.
 
-| Area                           | Pretable 0.24.3                                                                                  | Remaining gap                                                                                                                     |
+| Area                           | Pretable 0.26.0                                                                                  | Remaining gap                                                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates              | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result       |
 | Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection. | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                      |
@@ -171,7 +184,7 @@ The remaining work reflects Pretable's own priorities.
 | Editing                        | Typed async editing, multi-range selection, validated paste and local undo/redo                  | [Fill handle][fill], range editing, cut, HTML paste and [row reordering][row-drag]                                                |
 | Export                         | Local and loaded-row CSV, plus full-result server CSV jobs                                       | [Excel workbooks][excel] with typed cells, formatting and explicit rules for summaries and pivots                                 |
 | Filtering                      | Column menus, a visual builder for nested AND/OR groups and pivot filter descriptions            | [Local quick search][quick-filter], [expression autocomplete][advanced-filter] and controls limited to server-supported operators |
-| Layout                         | Pinned, resizable and reorderable columns, variable row heights                                  | [Grouped column headers][column-groups] and [spanning cells][spanning]                                                            |
+| Layout                         | [Grouped headers][column-groups], pinning, resizing, reordering and variable row heights         | [Spanning cells][spanning] and grouped headers in managed remote grids                                                            |
 | Hierarchy                      | Grouping by field values and pivot record inspection                                             | [Parent-child trees][tree] and [embedded detail grids][detail]                                                                    |
 | Navigation and actions         | Keyboard navigation to unloaded targets, header menus and tool panels                            | Built-in [server pagination][pagination] and [cell context menus][context]                                                        |
 | Localization and accessibility | Locale formatting, customizable messages and keyboard tests                                      | [Packaged translations][locales] and broader assistive-technology evidence                                                        |

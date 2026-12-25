@@ -97,6 +97,25 @@ longer to become visible even with similar frame cadence.
 PRETABLE_BENCH_REMOTE_LIVE_MOUNTED=1 pnpm bench:e2e remote-live-mounted.spec.ts --workers=1 --retries=0
 ```
 
+### Next profiling pass
+
+Keep the 8 ms processing limits. In the mounted samples, increasing the
+block from 100 to 1,000 rows added about 0.9 seconds for a visible change
+at both dataset sizes. The All-only change also slowed down. The headless
+runs below show a similar pattern before React renders. The revisions
+differ, so subtracting their timings cannot isolate React work.
+
+On a quiet machine, use the same commit and browser for the four mounted
+cases and the short eviction matrix. Capture a baseline without tracing.
+Then collect separate Chromium traces for a visible change and an All-only
+change. For each target, record provider completion, model publication and
+the first frame observing matching rows and totals. Within the first
+interval, report active validation and projection time separately from
+time waiting between scheduled tasks. Within the second, inspect React,
+layout and frame scheduling. Compare task counts and longest processing
+turns alongside elapsed time. Repeat without tracing after any change and
+keep the version, memory and disposal checks enabled.
+
 ## Eviction and replay in Chromium
 
 [Four isolated runs](https://github.com/cacheplane/pretable/actions/runs/51434363313)
