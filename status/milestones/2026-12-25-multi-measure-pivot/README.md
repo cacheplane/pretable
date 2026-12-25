@@ -56,3 +56,29 @@ During development on a busy M1 Max the arithmetic checks and commit
 limits passed, while four of eight workloads exceeded the slice limit.
 The slowest callback was 29.429 ms for two sparse measures, with no
 observed garbage collection overlap. This run is diagnostic only.
+
+### Isolated measurements
+
+[GitHub Actions run 51819056280](https://github.com/cacheplane/pretable/actions/runs/51819056280)
+tested the source from `861e6fbd` with a workflow-only addition, using
+Node 24.19.0 and separate Ubuntu runners for sparse, dense, lifecycle and
+Chromium checks. All eight workloads passed the original limits. Heap
+deltas compare the process before creation with the same process after
+disposal and forced collection. Negative deltas include reclaimed memory
+from previous work.
+
+| Workload     | Build p95 (ms) | Max slice (ms) | Commit p95 (ms) | Heap delta (bytes) |
+| ------------ | -------------: | -------------: | --------------: | -----------------: |
+| sparse       |        131.093 |          2.475 |           0.420 |             393256 |
+| sparse-2     |        140.749 |          1.529 |           0.236 |              37856 |
+| sparse-4     |        123.274 |          2.442 |           0.167 |              73992 |
+| dense        |         40.337 |          0.455 |           0.315 |          -16108064 |
+| dense-2      |         32.516 |          0.709 |           0.137 |          -16783120 |
+| dense-4      |         43.835 |          0.489 |           0.144 |              62440 |
+| skewed       |        199.137 |          0.532 |           0.326 |             385472 |
+| cancellation |         68.262 |          1.178 |           0.150 |              58192 |
+
+Chromium 160 measured a 16.70 ms idle cadence and a 16.95 ms frame
+budget. Across 120 measured frames per report, p95 was 16.70 ms for the
+single measure and 16.80 ms for four measures. Both kept 17 mounted rows
+with zero gaps and zero drift.
