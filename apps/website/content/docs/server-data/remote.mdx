@@ -185,7 +185,13 @@ The built-in `PretableRemoteUpdates` toolbar control announces **Updates availab
 
 Use live values for a read-only remote grid when an amount can change without moving the order or its groups. The grid shows the new amount, customer subtotal, region subtotal and requested summaries together. If the new amount moves an order or a group in the sort order, the toolbar shows **Refresh required**. Local grids and application-managed windows are unaffected.
 
-Set both options on the model. This example reuses the orders columns and query above. Supply your own stable provider with ordered notifications and `liveValues.pull`. The hosted example supports manual Refresh only.
+<Example id="remote-live" />
+
+The demo checks a public server clock every six seconds. Each tick changes the simulated parcel rates. Station order stays fixed, so a new rate can never move a row. Try selecting a station and pressing **Pause**. **Resume** keeps it selected. **Refresh** starts a fresh result and clears selection. The server can replay up to 60 missed ticks. If a suspended tab loses its place, choose **Refresh**.
+
+The demo shares the grouped example’s [HTTP helper](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/provider.ts) and [grid styles](https://github.com/cacheplane/pretable/blob/main/apps/website/content/examples/remote-grouped/grid.module.css). See the [server implementation](https://github.com/cacheplane/pretable/blob/main/apps/website/lib/remote-demo/live.ts) for the replay and snapshot logic.
+
+Set both options on the model. This example reuses the orders columns and query above. Supply your own stable provider with ordered notifications and `liveValues.pull`. The [grouped orders demo](/docs/server-data/remote-grouped) sorts by amount and uses manual Refresh.
 
 ```tsx
 "use client";

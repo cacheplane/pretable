@@ -17,7 +17,7 @@ const invalid = { ok: false, error: { code: "invalid-response" } } as const;
 
 // Bound decoded bytes even when Content-Length is absent or compressed.
 // These routes return small JSON envelopes, including on 4xx and 504.
-async function post<T>(
+export async function post<T>(
   url: string,
   body: object,
   signal: PretableRemoteSignal,

@@ -1,0 +1,34 @@
+.live [data-pretable-remote-updates] {
+  flex-direction: row;
+  gap: 8px;
+  width: 100%;
+}
+.live [data-pretable-remote-updates] > span {
+  min-inline-size: 0;
+  flex: 1 1 0;
+}
+.live [role="gridcell"]:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.live [data-pretable-remote] > div:first-child {
+  row-gap: 8px !important;
+}
+
+.live [data-pretable-summaries] caption {
+  color: var(--pt-text-secondary);
+  background: var(--pt-bg-raised);
+}
+
+/* Keep the total in view when selection adds a second toolbar row.
+   The station column has no measure, so the caption can occupy it. */
+@container (min-width: 248px) {
+  .live [data-pretable-summary-state="ready"] caption {
+    position: absolute;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    z-index: 1;
+    max-inline-size: calc(100% - 72px);
+    font-size: 12px;
+  }
+}

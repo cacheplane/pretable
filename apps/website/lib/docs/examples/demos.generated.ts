@@ -64,6 +64,7 @@ import presentationStatusDemo from "../../../content/examples/presentation-statu
 import pretableDropInDemo from "../../../content/examples/pretable-drop-in/demo";
 import rangeSelectionDemo from "../../../content/examples/range-selection/demo";
 import remoteGroupedDemo from "../../../content/examples/remote-grouped/demo";
+import remoteLiveDemo from "../../../content/examples/remote-live/demo";
 import serverDataOverviewDemo from "../../../content/examples/server-data-overview/demo";
 import serverQueryOwnershipDemo from "../../../content/examples/server-query-ownership/demo";
 import serverTotalsDemo from "../../../content/examples/server-totals/demo";
@@ -137,6 +138,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "pretable-drop-in": pretableDropInDemo,
   "range-selection": rangeSelectionDemo,
   "remote-grouped": remoteGroupedDemo,
+  "remote-live": remoteLiveDemo,
   "server-data-overview": serverDataOverviewDemo,
   "server-query-ownership": serverQueryOwnershipDemo,
   "server-totals": serverTotalsDemo,
