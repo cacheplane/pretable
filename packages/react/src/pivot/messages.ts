@@ -1,6 +1,7 @@
 import {
   isValidDateValue,
   type FilterOperator,
+  type PretableMultiPivotConfig,
   type PretablePivotConfig,
   type PretablePivotScope,
   type PretablePivotMeasure,
@@ -13,7 +14,9 @@ import { isSurfaceFilterGroup, type SurfaceFilterNode } from "../filter-tree";
 export interface PretablePivotOptions {
   readonly scope: PretablePivotScope;
   /** Seeds the first report and applies semantic changes. Required and authoritative with external settings. */
-  readonly config?: PretablePivotConfig;
+  readonly config?:
+    | (PretablePivotConfig & { readonly measures?: never })
+    | (PretableMultiPivotConfig & { readonly measure?: never });
   readonly messages?: Partial<PretablePivotMessages>;
 }
 
@@ -32,6 +35,15 @@ export interface PretablePivotMessages {
   field: string;
   choose: string;
   count: string;
+  countRecords?: string;
+  total?: string;
+  addMeasure?: string;
+  moveUp?: (measure: string) => string;
+  moveDown?: (measure: string) => string;
+  removeMeasure?: (measure: string) => string;
+  measureLimits?: string;
+  duplicateMeasure?: string;
+  projectedWidth?: (dataColumns: number, totals: number) => string;
   avg: string;
   sum: string;
   min: string;
@@ -127,7 +139,7 @@ const describeFilter: PretablePivotMessages["filter"] = (
   return `${label} ${phrase} ${literal(value)}`;
 };
 
-export const defaults: PretablePivotMessages = {
+export const defaults: Required<PretablePivotMessages> = {
   table: "Table",
   pivot: "Pivot",
   settings: "Pivot settings",
@@ -141,6 +153,22 @@ export const defaults: PretablePivotMessages = {
   field: "Field",
   choose: "Choose field",
   count: "Count rows",
+  countRecords: "Count records",
+  total: "Total",
+  addMeasure: "Add measure",
+  moveUp: (measure) => "Move up " + measure,
+  moveDown: (measure) => "Move down " + measure,
+  removeMeasure: (measure) => "Remove " + measure,
+  measureLimits: "Choose 1 to 4 measures.",
+  duplicateMeasure:
+    "Choose a different measure. Each combination must be unique.",
+  projectedWidth: (data, totals) =>
+    data +
+    (data === 1 ? " data column" : " data columns") +
+    " + " +
+    totals +
+    (totals === 1 ? " total" : " totals") +
+    (data > 100 ? ". The data column limit is 100." : ""),
   avg: "Average",
   sum: "Sum",
   min: "Minimum",

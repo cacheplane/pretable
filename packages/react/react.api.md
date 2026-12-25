@@ -1741,6 +1741,39 @@ export interface PretableMoveFocusOptions {
     pageRows?: number;
 }
 
+// @public
+export interface PretableMultiPivotConfig {
+    // (undocumented)
+    readonly columns: string;
+    // (undocumented)
+    readonly measures: readonly [PretablePivotMeasure, PretablePivotMeasure] | readonly [PretablePivotMeasure, PretablePivotMeasure, PretablePivotMeasure] | readonly [PretablePivotMeasure, PretablePivotMeasure, PretablePivotMeasure, PretablePivotMeasure];
+    // (undocumented)
+    readonly rows: string;
+}
+
+// @public
+export interface PretableMultiPivotReport {
+    // (undocumented)
+    readonly columns: readonly PretablePivotAxis[];
+    // (undocumented)
+    readonly config: PretableMultiPivotConfig;
+    details(row: string | null, column: string | null, measureKey: string, pageSize?: number): PretablePivotRequest<PretablePivotDetailResult>;
+    lookup(row: string | null, column: string | null, measureKey: string): PretablePivotCell | undefined;
+    // (undocumented)
+    readonly measures: readonly PretablePivotMeasureDescriptor[];
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly rows: readonly PretablePivotAxis[];
+    // (undocumented)
+    readonly status: "ready";
+    // (undocumented)
+    readonly valid: boolean;
+}
+
+// @public (undocumented)
+export type PretableMultiPivotResult = PretableMultiPivotReport | PretablePivotFailure;
+
 // @public (undocumented)
 export type PretableMutationIssue<TRowId extends PretableRowId> = {
     readonly code: "unknown-update-id";
@@ -1855,7 +1888,14 @@ export type PretablePivotMeasure = {
 };
 
 // @public
+export type PretablePivotMeasureDescriptor = PretablePivotMeasure & {
+    readonly key: string;
+};
+
+// @public
 export interface PretablePivotMessages {
+    // (undocumented)
+    addMeasure?: string;
     // (undocumented)
     all: (field: string) => string;
     // (undocumented)
@@ -1881,11 +1921,15 @@ export interface PretablePivotMessages {
     // (undocumented)
     count: string;
     // (undocumented)
+    countRecords?: string;
+    // (undocumented)
     counts: (matches: number, contributors: number) => string;
     // (undocumented)
     details: string;
     // (undocumented)
     different: string;
+    // (undocumented)
+    duplicateMeasure?: string;
     // (undocumented)
     empty: string;
     // (undocumented)
@@ -1909,9 +1953,15 @@ export interface PretablePivotMessages {
     // (undocumented)
     measure: string;
     // (undocumented)
+    measureLimits?: string;
+    // (undocumented)
     min: string;
     // (undocumented)
     missing: string;
+    // (undocumented)
+    moveDown?: (measure: string) => string;
+    // (undocumented)
+    moveUp?: (measure: string) => string;
     // (undocumented)
     nan: string;
     // (undocumented)
@@ -1933,7 +1983,11 @@ export interface PretablePivotMessages {
     // (undocumented)
     previous: string;
     // (undocumented)
+    projectedWidth?: (dataColumns: number, totals: number) => string;
+    // (undocumented)
     quantity: (measure: string, field: string) => string;
+    // (undocumented)
+    removeMeasure?: (measure: string) => string;
     // (undocumented)
     reopen: string;
     // (undocumented)
@@ -1951,6 +2005,8 @@ export interface PretablePivotMessages {
     // (undocumented)
     table: string;
     // (undocumented)
+    total?: string;
+    // (undocumented)
     typed: (label: string, type: string) => string;
     // (undocumented)
     unfiltered: string;
@@ -1962,7 +2018,11 @@ export interface PretablePivotMessages {
 
 // @public
 export interface PretablePivotOptions {
-    readonly config?: PretablePivotConfig;
+    readonly config?: (PretablePivotConfig & {
+        readonly measures?: never;
+    }) | (PretableMultiPivotConfig & {
+        readonly measure?: never;
+    });
     // (undocumented)
     readonly messages?: Partial<PretablePivotMessages>;
     // (undocumented)
@@ -2037,6 +2097,7 @@ export interface PretablePivotScopeSnapshot {
 // @public (undocumented)
 export interface PretablePivotSession {
     build(config: PretablePivotConfig): PretablePivotRequest<PretablePivotResult>;
+    buildMulti(config: PretableMultiPivotConfig): PretablePivotRequest<PretableMultiPivotResult>;
     // (undocumented)
     dispose(): void;
 }

@@ -123,18 +123,21 @@ See [Row grouping and aggregation](/docs/grid/grouping) for typed grouping, aggr
 
 ## Local pivots and drill-through
 
-Choose **Pivot** to see the average amount of five fulfilled orders. The sixth
-order, worth 900, is cancelled. Open **West × Q2** to see 20, 30 and 40.
-West's total includes a Q1 order worth 10, so its average is 100 ÷ 4 = **25**.
-The East Q1 order worth zero brings the grand average to 100 ÷ 5 = **20**.
-Every total uses the underlying orders.
+Choose **Pivot**, then **Compare measures** to load four West orders.
+Q1 has one order for $100. Q2 has three orders for $20 each. Close **Pivot settings**
+or scroll right to **Total**. Open **$40** to see all four orders. The report divides $160 by
+four orders. Averaging the two quarter averages would give $60.
 
 <Example id="local-pivot" />
 
-**Add missing amount** adds a fourth West Q2 match. Only three amounts
-contribute, so the average stays 30. Open the cell to see why or switch to
-**Count rows** and apply to see four. **Load 201 orders** puts every order
-in West Q2 so you can page through three sets of records.
+**Add missing amount** adds a fourth Q2 match. **Count records** rises to
+four. **Average Amount** stays at $20 because only three orders have amounts.
+Open either value to see which orders contributed and why.
+
+**Six orders** restores the initial example with a single average. The
+Fulfilled filter excludes a cancelled order worth 900. West's four orders
+average 25, and East's zero brings the grand average to 20. **Load 201 orders**
+puts every order in West Q2 so you can page through three sets of records.
 
 ### Set up a report
 
@@ -152,22 +155,29 @@ for the connectors between conditions.
   ariaLabel="Orders"
   rows={orders}
   columns={columns}
-  viewportHeight={400}
+  viewportHeight={488}
   pivot={{
     scope,
     config: {
       rows: "region",
       columns: "quarter",
-      measure: { kind: "avg", field: "amount" },
+      measures: [{ kind: "count" }, { kind: "avg", field: "amount" }],
     },
-    messages: { avg: "Average order" },
   }}
 />
 ```
 
-Choose two different column IDs for the axes. Use `{ kind: "count" }` for
-matches or supply a `field` of type `"number"` for `"sum"`, `"avg"`, `"min"`
-or `"max"`. The active filters define membership. Selection, sort, collapsed
+Choose two different column IDs for the axes. For a single header row,
+use `measure: { kind: "avg", field: "amount" }`. For two to four values,
+use `measures` instead. Each column group, including **Total**, repeats the
+measures in the supplied order.
+
+Use `{ kind: "count" }` once to count every match. For `"sum"`, `"avg"`,
+`"min"` or `"max"`, supply a `field` of type `"number"`. You can compare sum
+and average for the same field. Each combination must be unique. Counts
+use integers, and each numeric result uses its field's `numberFormat`.
+
+The active filters define membership. Selection, sort, collapsed
 groups and the visible viewport have no effect on it. Keys appear in first
 matching source order. Use deterministic scalar accessors, such as a quarter
 string derived from a date. Numeric 1 and text "1" stay separate.
@@ -178,8 +188,10 @@ the form. The grid and its details use the applied settings until **Apply**
 succeeds. To provide your own settings with the panel disabled or an explicit
 section list that omits `"pivot"`, supply `config`.
 
-Use the arrow keys to move, **End** for a row total and **Ctrl+End** for the
-grand total. Click or press **Enter** on a populated cell to inspect matches.
+Use the arrow keys to move between values. **Home** and **End** reach the
+first and last values in a row. **Ctrl+End** reaches the last grand total.
+Click or press **Enter** or **Space** on a populated cell to inspect matches
+for that measure.
 A dash means no matches. Zero is a real value. **No numeric values** means
 matches exist but none contributed.
 
@@ -189,10 +201,10 @@ available direction. **Escape** closes details and returns focus to the cell
 when available.
 
 **Table** discards unapplied changes and closes the report. Return to **Pivot**
-to rebuild the last successfully applied axes and measure with the current rows
+to rebuild the last successfully applied axes and measures with the current rows
 and filters. The grid remembers these settings in memory until it unmounts or
 you replace the model, change a column ID or type, or change the access scope
-or its generation. A change to the axes or measure in `pivot.config` supplies
+or its generation. Changing axes, measures or their order in `pivot.config` supplies
 new settings. Passing an equivalent object preserves the reader’s choices.
 Removing a previously supplied configuration resets the form.
 
@@ -207,7 +219,9 @@ Implement `PretablePivotScope` with `getSnapshot()` and `subscribe(listener)`
 returning an unsubscribe function. See **scope.ts** in the example. Keep the
 same immutable snapshot until a change. Supply a nonempty `sourceId`,
 `coverage: "complete"`, `canInspect: true`, approved `pivotFields` for axes
-and measures, and at least one approved `detailFields` entry. Details expose
+and every numeric measure, and at least one approved `detailFields` entry.
+One unauthorized field blocks the entire request. Adding a measure never
+grants access to its source field in details. Details expose
 those values in allowlist order. Set `includeRowIds: true` only when the
 underlying identifiers may also be disclosed.
 
@@ -222,20 +236,34 @@ model. React refreshes the report, marks open details stale and offers
 
 Use `model.createPivot?.(scope)` on a local row model from `@pretable/core`.
 A model has one session. Creating another replaces it, so avoid a second
-session alongside a React report on that model.
+session alongside a React report on that model. For one measure, call
+`session.build(config)`, then `report.lookup(rowKey, columnKey)`. The optional
+third argument to `report.details(rowKey, columnKey, 50)` sets the page size.
+
+For a comparison, pass a `PretableMultiPivotConfig` to `buildMulti`. Read the
+measure key from the resulting `PretableMultiPivotReport`. This example
+inspects West's average across all quarters.
 
 ```ts
 const session = model.createPivot?.(scope);
 if (session) {
   try {
-    const request = session.build(config);
-    const report = await request.finished;
+    const report = await session.buildMulti({
+      rows: "region",
+      columns: "quarter",
+      measures: [{ kind: "count" }, { kind: "avg", field: "amount" }],
+    }).finished;
     if (report.status === "ready" && report.valid) {
-      const grand = report.lookup(null, null);
-      if (grand?.matchCount) {
-        const page = await report.details(null, null).finished;
+      const west = report.rows.find((row) => row.value === "West");
+      const average = report.measures.find(
+        (m) => m.kind === "avg" && m.field === "amount",
+      );
+      if (west && average) {
+        const total = report.lookup(west.key, null, average.key);
+        const page = await report.details(west.key, null, average.key, 50)
+          .finished;
         if (page.status === "ready") {
-          console.log(page.records.length);
+          if (page.valid) console.log(total?.value, page.records.length);
           page.close();
         }
       }
@@ -247,17 +275,25 @@ if (session) {
 ```
 
 Pass a key from `report.rows` or `report.columns` for a specific axis, or
-`null` for its total. Each lookup reports `value`, `matchCount` and
-`contributorCount`. Build and detail requests expose `cancel()` and
+`null` for its total. Both comparison methods require a third argument,
+the measure key. Its identity depends on the aggregation and field ID and
+survives reordering or renaming a heading. For example,
+`report.lookup(null, null, average.key)` gives the grand average.
+Each lookup reports `value`, `matchCount` and `contributorCount`.
+Build and detail requests expose `cancel()` and
 `finished`. Check the result status and handle validity after asynchronous
 work. A new detail request or `next()` / `previous()` retires the old page.
 
-The limits are 100 data columns plus a total, 50,000 populated pairs, 32 MiB
-of estimated working storage including current and pending projections, 4,096
-decimal digits per bigint key or detail value, and 100 records per page.
-Narrow the filter or choose fields with fewer distinct values if a build
-exceeds a limit. Reports are read-only and support one measure. Nested axes,
-custom aggregators, server pivots, saved reports and pivot exports are outside
+The report allows 100 data columns plus one total per measure. Multiply the
+distinct column values by the number of measures. For example, 25 values
+with four measures produce 100 data columns and four totals. Each populated
+row and column pair also counts once per measure toward the 50,000 limit.
+
+The session allows 32 MiB of estimated working storage across current and
+pending reports, 4,096 decimal digits per bigint key or detail value, and
+one active detail page of up to 100 records. Narrow the filter or remove a
+measure if a build exceeds a limit. Reports are read-only. Additional axes,
+custom aggregators, server pivots, saved views and pivot exports are outside
 this API.
 
 ## Server-applied filtering and sorting

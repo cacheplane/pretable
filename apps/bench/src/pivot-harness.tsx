@@ -18,11 +18,22 @@ const columns = [
   { id: "quarter", type: "text", header: "Quarter" },
 ] as const;
 
+const groupedSnapshot = {
+  ...snapshot,
+  pivotFields: [...snapshot.pivotFields, "amount"],
+};
+const groupedScope = { ...scope, getSnapshot: () => groupedSnapshot };
+const groupedColumns = [
+  ...columns,
+  { id: "amount", type: "number", header: "Amount" },
+] as const;
+
 export function PivotHarness() {
-  return new URLSearchParams(window.location.search).get("layout") === "rtl" ? (
+  const layout = new URLSearchParams(window.location.search).get("layout");
+  return layout === "rtl" ? (
     <RtlPivot />
   ) : (
-    <SparsePivot />
+    <SparsePivot grouped={layout === "grouped"} />
   );
 }
 
@@ -75,30 +86,42 @@ function RtlPivot() {
   );
 }
 
-// Each row label contributes to exactly one of the 50 column keys.
-function SparsePivot() {
+// Each row contributes to one column. Four measures fill the 100 data leaves.
+function SparsePivot({ grouped }: { grouped: boolean }) {
   const [rows] = useState(() =>
     Array.from({ length: 10_000 }, (_, id) => ({
       id,
       region: "R" + id,
-      quarter: "Q" + (id % 50),
+      quarter: "Q" + (id % (grouped ? 25 : 50)),
+      amount: id + 1,
     })),
   );
   return (
     <PretableSurface
       ariaLabel="Sparse orders"
       rows={rows}
-      columns={columns}
+      columns={grouped ? groupedColumns : columns}
       locale="en-US"
       viewportHeight={480}
       toolPanel={false}
       pivot={{
-        scope,
-        config: {
-          rows: "region",
-          columns: "quarter",
-          measure: { kind: "count" },
-        },
+        scope: grouped ? groupedScope : scope,
+        config: grouped
+          ? {
+              rows: "region",
+              columns: "quarter",
+              measures: [
+                { kind: "count" },
+                { kind: "sum", field: "amount" },
+                { kind: "min", field: "amount" },
+                { kind: "max", field: "amount" },
+              ],
+            }
+          : {
+              rows: "region",
+              columns: "quarter",
+              measure: { kind: "count" },
+            },
       }}
     />
   );

@@ -2935,7 +2935,6 @@
     flex: 1;
     overflow: auto;
     overflow-anchor: none;
-    scroll-padding-block: 40px 56px;
     scroll-padding-inline: 144px 0;
     font-variant-numeric: tabular-nums;
   }
@@ -2945,16 +2944,20 @@
     min-height: 100%;
   }
   :where(.pt-pivot-row) {
-    display: flex;
+    display: grid;
+    grid-template-rows: 100%;
+    grid-template-columns: var(--pt-label, 144px) repeat(
+        var(--pt-leaves),
+        minmax(0, 1fr)
+      );
     height: 40px;
     flex: none;
     background: var(--pretable-bg-grid);
   }
   :where(.pt-pivot-row > div) {
-    flex: 1 1 128px;
     box-sizing: border-box;
     text-align: end;
-    padding-inline: 16px;
+    padding-inline: var(--pt-gutter, 16px);
     line-height: 40px;
     border-bottom: 1px solid var(--pretable-rule);
     background: inherit;
@@ -2962,20 +2965,20 @@
   :where(.pt-pivot-row > div:first-child) {
     position: sticky;
     inset-inline-start: 0;
+    padding-inline-start: 16px;
     text-align: start;
-    flex: 0 0 144px;
     z-index: 1;
   }
-  :where(.pt-pivot-row > div:last-child, .pt-pivot-header, .pt-pivot-footer) {
+  :where(.pt-pivot-row > [data-total], .pt-pivot-header, .pt-pivot-footer) {
     background: var(--pretable-bg-header);
     font-weight: 600;
   }
   @container (min-width: 416px) {
-    :where(.pt-pivot-row > div:last-child) {
+    :where(.pt-pivot-sheet:not([data-grouped]) .pt-pivot-row > [data-total]) {
       position: sticky;
       inset-inline-end: 0;
     }
-    :where(.pt-pivot-row > div) {
+    :where(.pt-pivot-sheet:not([data-grouped]) .pt-pivot-row > div) {
       scroll-margin-inline-end: 128px;
     }
   }
@@ -3005,12 +3008,72 @@
     line-height: 56px;
     border: 0;
   }
-  :where(.pt-pivot-footer > div:last-child) {
+  :where(.pt-pivot-sheet[data-scroll-footer] .pt-pivot-footer) {
+    position: static;
+    height: 40px;
+  }
+  :where(.pt-pivot-sheet[data-scroll-footer] .pt-pivot-footer > div) {
+    line-height: 40px;
+  }
+  :where(.pt-pivot-sheet[data-scroll-header] .pt-pivot-header) {
+    position: static;
+  }
+  :where(.pt-pivot-footer > [data-total]) {
     font-weight: 700;
     color: var(--pretable-text-selected);
     background: var(--pretable-bg-selected);
   }
+  :where(.pt-pivot-groups > div) {
+    color: var(--pretable-text-header);
+    border-bottom-color: var(--pretable-rule-header);
+    text-align: start;
+  }
+  /* Clip at each band edge without creating another sticky scroll container. */
+  :where(.pt-pivot-groups [aria-colspan]) {
+    overflow: clip;
+  }
+  :where(.pt-pivot-groups [aria-colspan] > span) {
+    position: sticky;
+    inset-inline-start: calc(var(--pt-label, 144px) + var(--pt-gutter, 16px));
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :where(
+    .pt-pivot-sheet[data-grouped]
+      .pt-pivot-header:not(.pt-pivot-groups)
+      > div:not(:first-child)
+  ) {
+    display: flex;
+    align-items: center;
+  }
+  :where(
+    .pt-pivot-sheet[data-grouped]
+      .pt-pivot-header:not(.pt-pivot-groups)
+      > div
+      > span
+  ) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 16px;
+    text-align: end;
+  }
+  :where(
+    .pt-pivot-groups > div:not(:first-child),
+    .pt-pivot-sheet[data-grouped] [data-start]
+  ) {
+    border-inline-start: 1px solid var(--pretable-rule-header);
+  }
   :where([data-pretable-tool-section]:has(> [data-pretable-pivot="settings"])) {
+    contain: size;
     padding: 0;
   }
   :where([data-pretable-pivot="settings"]) {
@@ -3046,6 +3109,31 @@
     flex: 1 1 8em;
     min-width: 0;
     max-width: 100%;
+  }
+  :where(.pt-pivot-controls .pt-pivot-line, .pt-pivot-order) {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  :where(.pt-pivot-hint) {
+    color: var(--pretable-text-dim);
+    overflow-wrap: anywhere;
+  }
+  :where(.pt-pivot-measure) {
+    display: grid;
+    gap: 8px;
+    padding-block: 8px;
+    border-top: 1px solid var(--pretable-rule);
+  }
+  :where(.pt-pivot-order) {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  :where(.pt-pivot-order button) {
+    font-size: var(--pretable-font-size-cell);
+  }
+  :where(.pt-pivot-measure select[aria-invalid="true"]) {
+    border-color: var(--pretable-text-error);
   }
   :where(.pt-pivot-drawer-error) {
     padding: 8px 16px;
@@ -3128,6 +3216,8 @@
   }
   :where(.pt-pivot-heading, .pt-pivot-result > div) {
     display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
     gap: 4px;
   }
   :where(
@@ -3173,19 +3263,18 @@
     min-width: 32px;
   }
   @container (max-width: 415px) {
-    :where(.pt-pivot-sheet) {
+    :where(.pt-pivot-sheet:not([data-grouped])) {
       --pt-label: 104px;
       --pt-number: 88px;
+      --pt-gutter: 8px;
     }
-    :where(.pt-pivot-row > div:first-child) {
-      flex-basis: 104px;
-    }
-    :where(.pt-pivot-row > div) {
-      padding-inline-end: 8px;
-    }
-    :where(.pt-pivot-row > div:not(:first-child)) {
-      flex-basis: 88px;
-      padding-inline-start: 8px;
+  }
+  /* The wide layout needs 144px plus six 128px leaves for two groups and totals. */
+  @container (max-width: 911px) {
+    :where(.pt-pivot-sheet[data-grouped]) {
+      --pt-label: 104px;
+      --pt-number: 88px;
+      --pt-gutter: 8px;
     }
   }
   @media (pointer: coarse) {

@@ -5649,6 +5649,7 @@ function LocalSurface<
     viewportHeight,
     label: labelForColumn,
     columns: authoritativeColumns,
+    numberFormats: valueFormatters.numbers,
     filters: rowModelSnapshot.query.filters,
     locale,
     beforeEnter: () => {

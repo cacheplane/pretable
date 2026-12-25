@@ -8,10 +8,13 @@ import { rowPassesFilter } from "./filter-membership";
 import type { RevisionRoot } from "./internal-types";
 import { aggregateTreeBuiltinAggregators } from "./persistent/aggregate-tree";
 import type {
+  PretableMultiPivotConfig,
   PretablePivotAxis,
   PretablePivotCell,
   PretablePivotConfig,
   PretablePivotFailure,
+  PretablePivotMeasure,
+  PretablePivotMeasureDescriptor,
   PretablePivotRecord,
   PretablePivotScopeSnapshot,
 } from "./pivot-types";
@@ -51,17 +54,23 @@ interface Column<TRow> {
   readonly type: string;
   readonly accessor: (row: TRow) => unknown;
 }
+export type PivotInput =
+  { single: PretablePivotConfig } | { multi: PretableMultiPivotConfig };
+
 interface Plan<TRow> {
-  readonly config: PretablePivotConfig;
+  readonly config: PretablePivotConfig | PretableMultiPivotConfig;
+  readonly measures: readonly PretablePivotMeasureDescriptor[];
+  readonly fields: readonly Column<TRow>[];
+  /** Index into fields, or -1 for a fieldless count. */
+  readonly fieldIndices: readonly number[];
   readonly rows: Column<TRow>;
   readonly columns: Column<TRow>;
-  readonly measure?: Column<TRow>;
   readonly details: readonly Column<TRow>[];
   readonly includeRowIds: boolean;
 }
 
 export function pivotPlan<TRow>(
-  input: PretablePivotConfig,
+  input: PivotInput,
   scope: PretablePivotScopeSnapshot,
   derivations: readonly unknown[],
   budget: PivotBudget,
@@ -73,19 +82,53 @@ export function pivotPlan<TRow>(
       throw new PivotError("invalid-config");
     return column;
   };
-  const { rows, columns: cols, measure } = input;
-  const kind = measure.kind;
-  if (rows === cols || !["count", "sum", "avg", "min", "max"].includes(kind))
+  const { rows, columns: cols } =
+    "single" in input ? input.single : input.multi;
+  const requested =
+    "single" in input ? [input.single.measure] : input.multi.measures;
+  if (rows === cols || !Array.isArray(requested))
+    throw new PivotError("invalid-config");
+  // Snapshot the upper bound before any host-defined property reads.
+  const width = requested.length;
+  if (
+    "multi" in input &&
+    (!Number.isSafeInteger(width) || width < 2 || width > 4)
+  )
     throw new PivotError("invalid-config");
   const row = field(rows),
     col = field(cols);
-  const value = kind === "count" ? undefined : field(measure.field);
-  if (value && value.type !== "number") throw new PivotError("invalid-config");
   budget.reserve(
     4096 +
       scope.detailFields.length * 64 +
-      4 * (rows.length + cols.length + (value?.id.length ?? 0)),
+      4 * (rows.length + cols.length) +
+      512 * width,
   );
+  const fields = [row, col];
+  const fieldIndices: number[] = [];
+  const definitions: PretablePivotMeasure[] = [];
+  const measures: PretablePivotMeasureDescriptor[] = [];
+  for (let i = 0; i < width; i++) {
+    if (!Object.prototype.hasOwnProperty.call(requested, i))
+      throw new PivotError("invalid-config");
+    const measure: PretablePivotMeasure = requested[i];
+    const kind = measure?.kind;
+    if (!["count", "sum", "avg", "min", "max"].includes(kind))
+      throw new PivotError("invalid-config");
+    const value = kind === "count" ? undefined : field(measure.field);
+    if (value && value.type !== "number")
+      throw new PivotError("invalid-config");
+    budget.reserve(6 * (value?.id.length ?? 0));
+    const key = frame("M", kind) + frame("F", value?.id ?? "");
+    if (measures.some((m) => m.key === key))
+      throw new PivotError("invalid-config");
+    const definition = Object.freeze(
+      kind === "count" ? { kind } : { kind, field: value!.id },
+    );
+    definitions.push(definition);
+    measures.push(Object.freeze({ ...definition, key }));
+    if (value && !fields.includes(value)) fields.push(value);
+    fieldIndices.push(value ? fields.indexOf(value) : -1);
+  }
   // Resolve each approved field once, in allowlist order. Consuming entries
   // also rejects duplicates. Array iteration by index never skips holes.
   const indexBytes = 96 * columns.length;
@@ -107,18 +150,24 @@ export function pivotPlan<TRow>(
     details.push(column);
   }
   budget.release(indexBytes);
-  const config = Object.freeze({
-    rows,
-    columns: cols,
-    measure: Object.freeze(
-      kind === "count" ? { kind } : { kind, field: value!.id },
-    ),
-  });
+  const config =
+    "single" in input
+      ? Object.freeze({ rows, columns: cols, measure: definitions[0] })
+      : Object.freeze({
+          rows,
+          columns: cols,
+          // Length was checked before copying each definition.
+          measures: Object.freeze(
+            definitions,
+          ) as PretableMultiPivotConfig["measures"],
+        });
   return {
     config,
     rows: row,
     columns: col,
-    measure: value,
+    measures: Object.freeze(measures),
+    fields,
+    fieldIndices,
     details,
     includeRowIds: scope.includeRowIds === true,
   };
@@ -153,18 +202,20 @@ function textBytes(value: PretableGroupKey) {
     value > -SMALL_BIGINT && value < SMALL_BIGINT ? 20 : BIGINT_DIGITS;
   return 2 * (digits + 1);
 }
-function exclusion<TRow>(
-  plan: Plan<TRow>,
-  value: unknown,
-): PretablePivotRecord["reason"] {
-  if (!plan.measure) return null;
+function numericValue(value: unknown) {
+  return typeof value === "number" && !Number.isNaN(value) ? value : undefined;
+}
+function exclusion(value: unknown): PretablePivotRecord["reason"] {
   if (value == null) return "missing";
   if (typeof value !== "number") return "non-numeric";
-  return Number.isNaN(value) ? "nan" : null;
+  return numericValue(value) === undefined ? "nan" : null;
 }
 
 interface Bucket {
   matchCount: number;
+  values: Accumulator[];
+}
+interface Accumulator {
   contributorCount: number;
   state: unknown;
   value: number | null;
@@ -188,6 +239,7 @@ export interface Projection<TRow> {
   lookup(
     row: string | null,
     column: string | null,
+    measureIndex: number,
   ): PretablePivotCell | undefined;
 }
 
@@ -201,22 +253,32 @@ export function* project<
   budget: PivotBudget,
   check: () => void,
 ): Generator<void, Projection<TRow>> {
-  const { kind } = plan.config.measure;
-  const aggregate = aggregateTreeBuiltinAggregators[kind] as PretableAggregator<
-    object,
-    unknown,
-    unknown,
-    number | null
-  >;
-  const stateBytes = kind === "avg" || kind === "sum" ? 352 : 64;
+  const width = plan.measures.length;
+  const aggregates = plan.measures.map(
+    ({ kind }) =>
+      aggregateTreeBuiltinAggregators[kind] as PretableAggregator<
+        object,
+        unknown,
+        unknown,
+        number | null
+      >,
+  );
+  const stateBytes = plan.measures.reduce(
+    (bytes, { kind }) => bytes + (kind === "avg" || kind === "sum" ? 352 : 64),
+    0,
+  );
   const buckets: Bucket[] = [];
-  function bucket() {
-    budget.reserve(192 + stateBytes);
+  function bucket(): Bucket {
+    // Retain the per-measure estimate after releasing aggregate states.
+    // The shared match count and accumulator array cost extra per bucket.
+    budget.reserve(48 + 192 * width + stateBytes);
     const b = {
       matchCount: 0,
-      contributorCount: 0,
-      value: null,
-      state: aggregate.init(),
+      values: aggregates.map((aggregate) => ({
+        contributorCount: 0,
+        value: null,
+        state: aggregate.init(),
+      })),
     };
     buckets.push(b);
     return b;
@@ -233,7 +295,8 @@ export function* project<
     const byValue = isColumn ? columnValues : rowValues;
     const found = byValue.get(value);
     if (found) return found;
-    if (isColumn && columns.length >= 100) throw new PivotError("columns");
+    if (isColumn && (columns.length + 1) * width > 100)
+      throw new PivotError("columns");
     const axis = isColumn ? columns : rows;
     // Value, typed key, temporary address and indexes including the margin.
     budget.reserve(352 + textBytes(value) * 3);
@@ -251,50 +314,67 @@ export function* project<
     (isColumn ? byColumn : byRow).set(key, entry);
     return entry;
   }
+  // Share reads without retaining excluded accessor results across yields.
+  const values: (number | undefined)[] = [];
   for (const { rowId } of root.sourceOrder.entries()) {
     if (rowPassesFilter(root, rowId)) {
       const source = root.rows.get(rowId)!.row;
-      const row = member(scalar(plan.rows.accessor(source)), false);
+      const rowValue = scalar(plan.rows.accessor(source));
+      const row = member(rowValue, false);
       check();
-      const col = member(scalar(plan.columns.accessor(source)), true);
+      const columnValue = scalar(plan.columns.accessor(source));
+      const col = member(columnValue, true);
       check();
-      const value = plan.measure?.accessor(source);
-      check();
-      const admitted = exclusion(plan, value) === null;
+      values[0] = numericValue(rowValue);
+      values[1] = numericValue(columnValue);
+      for (let i = 2; i < plan.fields.length; i++) {
+        values[i] = numericValue(plan.fields[i].accessor(source));
+        check();
+      }
       const pair = row.axis.index * 100 + col.axis.index;
       let cell = cells.get(pair);
       if (!cell) {
-        if (cells.size >= 50000) throw new PivotError("pairs");
+        if ((cells.size + 1) * width > 50000) throw new PivotError("pairs");
         cell = bucket();
         cells.set(pair, cell);
       }
-      for (const target of [cell, row.total, col.total, grand]) {
-        target.matchCount++;
-        if (admitted) {
-          target.contributorCount++;
-          target.state = aggregate.accumulate(target.state, value, source);
+      const targets = [cell, row.total, col.total, grand];
+      for (const target of targets) target.matchCount++;
+      for (let i = 0; i < width; i++) {
+        const index = plan.fieldIndices[i];
+        const value = index === -1 ? undefined : values[index];
+        if (index !== -1 && value === undefined) continue;
+        for (const target of targets) {
+          const accumulator = target.values[i];
+          accumulator.contributorCount++;
+          accumulator.state = aggregates[i].accumulate(
+            accumulator.state,
+            value,
+            source,
+          );
         }
       }
     }
     yield;
   }
   for (const target of buckets) {
-    target.value = aggregate.finalize(target.state);
-    target.state = undefined;
+    for (let i = 0; i < width; i++) {
+      const accumulator = target.values[i];
+      accumulator.value = aggregates[i].finalize(accumulator.state);
+      accumulator.state = undefined;
+    }
     budget.release(stateBytes);
     yield;
   }
-  const prefix =
-    frame("R", plan.rows.id) +
-    frame("C", plan.columns.id) +
-    frame("M", kind) +
-    frame("F", plan.measure?.id ?? "");
+  const prefix = frame("R", plan.rows.id) + frame("C", plan.columns.id);
   return {
     revision: root.revision,
     plan,
     rows: Object.freeze(rows),
     columns: Object.freeze(columns),
-    lookup(row, column) {
+    lookup(row, column, measureIndex) {
+      if (measureIndex < 0) return undefined;
+      const measure = plan.measures[measureIndex];
       const r = row === null ? undefined : byRow.get(row),
         c = column === null ? undefined : byColumn.get(column);
       if (!grand.matchCount || (row !== null && !r) || (column !== null && !c))
@@ -303,17 +383,19 @@ export function* project<
         r && c
           ? cells.get(r.axis.index * 100 + c.axis.index)
           : (r?.total ?? c?.total ?? grand);
+      const accumulator = b?.values[measureIndex];
       return Object.freeze({
-        address: prefix + coordinate(row) + coordinate(column),
+        address: prefix + measure.key + coordinate(row) + coordinate(column),
         matchCount: b?.matchCount ?? 0,
-        contributorCount: b?.contributorCount ?? 0,
-        value: b?.value ?? null,
+        contributorCount: accumulator?.contributorCount ?? 0,
+        value: accumulator?.value ?? null,
       });
     },
   };
 }
 
 export interface DetailCursor {
+  measureIndex: number;
   row: string | null;
   column: string | null;
   count: number;
@@ -341,6 +423,8 @@ export function* inspect<
   check: () => void,
 ): Generator<void, DetailData> {
   const { row, column, size, start, count, backwards } = cursor;
+  const index = plan.fieldIndices[cursor.measureIndex];
+  const measure = index === -1 ? undefined : plan.fields[index];
   const length = Math.min(size, count - start);
   budget.reserve(2048 + length * (192 + plan.details.length * 64));
   const records: PretablePivotRecord[] = [];
@@ -364,13 +448,13 @@ export function* inspect<
         matches(source, plan.rows, row) &&
         matches(source, plan.columns, column)
       ) {
-        const measured = plan.measure?.accessor(source);
+        const measured = measure?.accessor(source);
         check();
-        const reason = exclusion(plan, measured);
+        const reason = measure ? exclusion(measured) : null;
         const values: Record<string, PretableGroupKey> = Object.create(null);
         for (const field of plan.details) {
           const value = scalar(
-            field === plan.measure ? measured : field.accessor(source),
+            field === measure ? measured : field.accessor(source),
           );
           check();
           budget.reserve(textBytes(value));

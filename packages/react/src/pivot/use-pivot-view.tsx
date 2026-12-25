@@ -35,6 +35,7 @@ interface Args {
   paneWidth: number | null;
   viewportHeight: number;
   label: (id: string) => string;
+  numberFormats: ReadonlyMap<string, Intl.NumberFormat>;
   columns: readonly { id: string; type?: string }[];
   schema: readonly { id: string; type?: string }[];
   filters: readonly unknown[];
@@ -55,6 +56,7 @@ export function usePivotView({
   paneWidth,
   viewportHeight,
   label,
+  numberFormats,
   columns,
   schema,
   filters,
@@ -71,7 +73,16 @@ export function usePivotView({
     schema,
   );
   const visible = !!pivot.active && pivot.eligible;
-  const m = options?.messages ? { ...defaults, ...options.messages } : defaults;
+  const m = options?.messages
+    ? {
+        ...defaults,
+        ...options.messages,
+        countRecords:
+          options.messages.countRecords ??
+          options.messages.count ??
+          defaults.countRecords,
+      }
+    : defaults;
   const prior = useRef<string | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
 
@@ -106,6 +117,35 @@ export function usePivotView({
       )
       ?.focus();
   });
+  const { typed } = m;
+  const fieldLabel = useMemo(() => {
+    if (!visible || !pivot.authority) return label;
+    const ids = new Set([
+      ...pivot.authority.pivotFields,
+      ...pivot.authority.detailFields,
+    ]);
+    const names = new Map<string, string>();
+    const reserved = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const id of ids) {
+      const name = label(id);
+      if (reserved.has(name)) duplicates.add(name);
+      reserved.add(name);
+      names.set(id, name);
+    }
+    // A generated label may itself be a literal header. Reserve all raw
+    // names first, then each generated name, including localized collisions.
+    for (const [id, name] of names) {
+      if (!duplicates.has(name)) continue;
+      const base = typed(name, id);
+      let unique = base;
+      let suffix = 2;
+      while (reserved.has(unique)) unique = base + " #" + suffix++;
+      reserved.add(unique);
+      names.set(id, unique);
+    }
+    return (id: string) => names.get(id) ?? label(id);
+  }, [visible, pivot.authority, label, typed]);
   const fields = useMemo(() => {
     if (!visible) return [];
     const axes = new Set(pivot.authority?.pivotFields);
@@ -113,10 +153,10 @@ export function usePivotView({
       .filter((c) => axes.has(c.id))
       .map((c) => ({
         id: c.id,
-        label: label(c.id),
+        label: fieldLabel(c.id),
         numeric: c.type === "number",
       }));
-  }, [columns, label, pivot.authority, visible]);
+  }, [columns, fieldLabel, pivot.authority, visible]);
   const numeric = useMemo(
     () =>
       new Set(
@@ -158,7 +198,9 @@ export function usePivotView({
   const sections = descriptor
     ? resolveToolPanelRoster(roster, [...builtins, descriptor])
     : tableSections;
-  const filter = visible ? filterLabel(m, label, asSurfaceNodes(filters)) : "";
+  const filter = visible
+    ? filterLabel(m, fieldLabel, asSurfaceNodes(filters))
+    : "";
   const applyPending = useRef(false);
   useLayoutEffect(() => {
     if (
@@ -243,7 +285,8 @@ export function usePivotView({
               }}
               pivot={pivot}
               m={m}
-              label={label}
+              label={fieldLabel}
+              numberFormats={numberFormats}
               numeric={numeric}
               filter={filter}
               locale={locale}
