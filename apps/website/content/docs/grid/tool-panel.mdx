@@ -169,7 +169,11 @@ Every string is a message: `toolPanelGroupByLabel`, `toolPanelAddRowGroupLabel`,
 
 A [local pivot](/docs/grid/pretable-surface#local-pivots-and-drill-through) adds **Pivot settings** while the report is active. The table keeps its previous sections. Supplying `"pivot"` in the roster alone grants no access. To choose the order, pass e.g. `toolPanel={{ sections: ["pivot", "filters"] }}` alongside the authorized `pivot` prop. If your roster omits `"pivot"` or you disable the panel, provide `pivot.config` to use your own controls.
 
-Choose different **Rows** and **Columns**, then choose a measure. **Swap** exchanges the axes in the draft. The tab marks unapplied changes. Visiting another section, inspecting records or dismissing the narrow drawer keeps the draft. **Apply** replaces the report on success. **Cancel** stops a pending change and discards the draft. Use `pivot.messages.settings` to translate the tab label.
+Choose different **Rows** and **Columns**. **Swap** exchanges them in the draft. Under **Values**, keep one to four measures. **Count records** counts every match. For a numeric field choose **Sum**, **Average**, **Minimum** or **Maximum**.
+
+To compare order volume with average order value, select **Count records**, choose **Add measure**, then select **Average** and **Amount**. Add **Sum** for **Amount** to see revenue alongside the average. Each field and aggregation pair must be unique, and **Count records** can appear once. The panel previews the number of data columns and totals when it knows the column values.
+
+Use **Move up** and **Move down** to change the order within every column group, or **Remove** to drop a measure. The tab marks unapplied changes. Visiting another section, inspecting records or dismissing the narrow drawer keeps the draft. **Apply** updates the entire report on success. If the build fails, you can correct the draft while any still-valid report stays visible. **Cancel** stops a pending change and restores the applied list and order. Use `pivot.messages.settings` to translate the tab label.
 
 Going back to **Table** discards the draft. Choose **Pivot** again to use the last applied settings with the latest data and filters. Replacing the model, changing column IDs or types, or changing the authorization scope resets those settings. If you supply your own controls in place of the sidebar, `pivot.config` determines the layout each time.
 

@@ -3,10 +3,12 @@ import type {
   PretablePivotScope,
   PretablePivotScopeSnapshot,
   PretablePivotSession,
+  PretableMultiPivotReport,
+  PretableMultiPivotConfig,
+  PretablePivotMeasure,
   PretablePivotReport,
   PretablePivotConfig,
   PretablePivotRequest,
-  PretablePivotResult,
   PretablePivotFailure,
 } from "@pretable/core";
 
@@ -18,13 +20,15 @@ interface Source {
 }
 
 type Schema = ReadonlyMap<string, string | undefined>;
+type Config = PretablePivotConfig | PretableMultiPivotConfig;
+export type PivotReport = PretablePivotReport | PretableMultiPivotReport;
 
 interface State {
   authority?: PretablePivotScopeSnapshot;
   active?: boolean;
-  applied?: PretablePivotConfig;
-  report?: PretablePivotReport;
-  draft?: PretablePivotConfig;
+  applied?: Config;
+  report?: PivotReport;
+  draft?: Config;
   pending?: "apply" | "refresh";
   failure?: PretablePivotFailure["reason"];
 }
@@ -35,17 +39,30 @@ const blank: PretablePivotConfig = {
   measure: { kind: "count" },
 };
 
-function equal(
-  a: PretablePivotConfig | undefined,
-  b: PretablePivotConfig | undefined,
-) {
+function isMulti(config: Config): config is PretableMultiPivotConfig {
+  return "measures" in config && config.measures !== undefined;
+}
+
+export function measuresOf(config: Config): readonly PretablePivotMeasure[] {
+  return isMulti(config) ? config.measures : [config.measure];
+}
+
+export function sameMeasure(a: PretablePivotMeasure, b: PretablePivotMeasure) {
+  return (
+    a.kind === b.kind &&
+    (a.kind === "count" || (b.kind !== "count" && a.field === b.field))
+  );
+}
+
+function equal(a: Config | undefined, b: Config | undefined) {
   if (!a || !b) return a === b;
+  const left = measuresOf(a),
+    right = measuresOf(b);
   return (
     a.rows === b.rows &&
     a.columns === b.columns &&
-    a.measure.kind === b.measure.kind &&
-    (a.measure.kind === "count" ||
-      (b.measure.kind !== "count" && a.measure.field === b.measure.field))
+    left.length === right.length &&
+    left.every((measure, i) => sameMeasure(measure, right[i]!))
   );
 }
 
@@ -56,9 +73,10 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
   let schema: Schema | undefined;
   let highest: PretablePivotScopeSnapshot | undefined;
   let session: PretablePivotSession | undefined;
-  let request: PretablePivotRequest<PretablePivotResult> | undefined;
+  let request:
+    PretablePivotRequest<PivotReport | PretablePivotFailure> | undefined;
   let notify: (() => void) | undefined;
-  let supplied: PretablePivotConfig | undefined;
+  let supplied: Config | undefined;
   let external = false;
   let superseded = false;
   let reading = false;
@@ -138,12 +156,14 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       reading = false;
     }
   }
-  function build(config: PretablePivotConfig, kind: "refresh" | "apply") {
+  function build(config: Config, kind: "refresh" | "apply") {
     if (!session || !state.active) return;
     cancel();
     const previous = { ...state, failure: undefined };
     const owner = session;
-    const candidate = owner.build(config);
+    const candidate = isMulti(config)
+      ? owner.buildMulti(config)
+      : owner.build(config);
     if (session !== owner) {
       candidate.cancel();
       return;
@@ -266,11 +286,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       if (state.authority) reset({});
       refresh();
     },
-    configure(
-      config: PretablePivotConfig | undefined,
-      enabled: boolean,
-      settings: boolean,
-    ) {
+    configure(config: Config | undefined, enabled: boolean, settings: boolean) {
       const changed = !equal(supplied, config);
       const takingControl = !settings && !external;
       supplied = config;
@@ -296,7 +312,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
     enter,
     exit,
     discard,
-    change(draft: PretablePivotConfig) {
+    change(draft: Config) {
       publish({ ...state, failure: undefined, draft });
     },
     apply() {
@@ -308,7 +324,7 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
 export function usePivot(
   source: Source,
   scope: PretablePivotScope | undefined,
-  config: PretablePivotConfig | undefined,
+  config: Config | undefined,
   enabled: boolean,
   settings: boolean,
   columns: readonly { id: string; type?: string }[],

@@ -942,3 +942,411 @@ test("reports local authority without starting a pivot session", () => {
   expect(manual.canPivot?.()).toBe(false);
   manual.dispose();
 });
+
+const count = { kind: "count" } as const;
+const sum = { kind: "sum", field: "amount" } as const;
+const comparison = {
+  rows: config.rows,
+  columns: config.columns,
+  measures: [count, config.measure],
+} as const;
+
+test("compares weighted margins with count and preserves single-measure addresses across reorder", async () => {
+  const model = modelFor();
+  const session = model.createPivot!(scopeStore());
+  const single = ready(await session.build(config).finished);
+  const west = single.rows[0]!.key;
+  const average = single.lookup(west, null);
+  expect(average).toMatchObject({
+    address:
+      "R6:regionC7:quarterM3:avgF6:amountK" + west.length + ":" + west + "T",
+    value: 25,
+  });
+  const report = ready(await session.buildMulti(comparison).finished);
+  const [ordersKey, averageKey] = report.measures.map((m) => m.key);
+  expect(report.lookup(west, null, averageKey)).toEqual(average);
+  expect(report.lookup(west, null, ordersKey)?.value).toBe(4);
+  expect(report.lookup(west, null, "unknown")).toBeUndefined();
+  expect(await report.details(null, null, "unknown").finished).toMatchObject({
+    status: "unavailable",
+  });
+  const reordered = ready(
+    await session.buildMulti({
+      ...comparison,
+      measures: [config.measure, count, sum],
+    }).finished,
+  );
+  expect(reordered.measures.map((m) => m.key)).toEqual([
+    averageKey,
+    ordersKey,
+    expect.any(String),
+  ]);
+  expect(reordered.lookup(west, null, averageKey)).toEqual(average);
+  expect(report.valid).toBe(false);
+  expect(report.measures).toEqual([]);
+  model.dispose();
+});
+
+test("one scan reconciles every typed intersection and margin with independent reductions and single reports", async () => {
+  const rows = [
+    ...orders,
+    ...[
+      null,
+      undefined,
+      NaN,
+      Infinity,
+      -Infinity,
+      "x" as unknown as number,
+    ].map((amount, i) => ({
+      ...orders[1]!,
+      id: i + 7,
+      amount,
+      region: [1, "1", "Total", "Total", "Total", null][i] as string,
+    })),
+  ];
+  const id = h.accessor("id", { type: "number" });
+  let rowReads = 0,
+    columnReads = 0,
+    amountReads = 0;
+  const model = createLocalRowModel({
+    rows,
+    columns: [...columns, id] as const,
+    derivations: [
+      {
+        ...columns[0],
+        accessor: (order: Order) => {
+          rowReads++;
+          return order.region;
+        },
+      },
+      {
+        ...columns[1],
+        accessor: (order: Order) => {
+          columnReads++;
+          return order.quarter;
+        },
+      },
+      {
+        ...columns[2],
+        accessor: (order: Order) => {
+          amountReads++;
+          return order.amount;
+        },
+      },
+      columns[3],
+      id,
+    ],
+    query: {
+      filters: [{ columnId: "status", operator: "equals", value: "Fulfilled" }],
+      rowGroups: [],
+      sort: [],
+    },
+  });
+  const session = model.createPivot!(
+    scopeStore({
+      pivotFields: ["region", "quarter", "amount", "id"],
+      includeRowIds: false,
+      detailFields: ["quarter"],
+    }),
+  );
+  const other = { kind: "max", field: "id" } as const;
+  const input = {
+    ...comparison,
+    measures: [count, sum, config.measure, other],
+  } as const;
+  const filtered = rows.filter((o) => o.status === "Fulfilled");
+  rowReads = columnReads = amountReads = 0;
+  const report = ready(await session.buildMulti(input).finished);
+  expect([rowReads, columnReads, amountReads]).toEqual(
+    Array(3).fill(filtered.length),
+  );
+  expect(report.rows).toHaveLength(new Set(filtered.map((o) => o.region)).size);
+  expect(report.config).toEqual(input);
+  expect(Object.isFrozen(report.config.measures)).toBe(true);
+  expect(Object.isFrozen(report.measures)).toBe(true);
+  const addresses = new Set<string>();
+  const comparisons = report.measures.map((measure) => {
+    expect(Object.isFrozen(measure)).toBe(true);
+    const cells = [];
+    for (const r of [...report.rows, null]) {
+      for (const c of [...report.columns, null]) {
+        const matches = filtered.filter(
+          (o) => (!r || r.value === o.region) && (!c || c.value === o.quarter),
+        );
+        const numbers = matches
+          .map((o) => o.amount)
+          .filter(
+            (v): v is number => typeof v === "number" && !Number.isNaN(v),
+          );
+        const total = numbers.reduce((sum, n) => sum + n, 0);
+        const row = r?.key ?? null,
+          col = c?.key ?? null;
+        const cell = report.lookup(row, col, measure.key)!;
+        expect(addresses.has(cell.address)).toBe(false);
+        addresses.add(cell.address);
+        const contributors =
+          measure.kind === "sum" || measure.kind === "avg"
+            ? numbers.length
+            : matches.length;
+        expect(cell).toMatchObject({
+          matchCount: matches.length,
+          contributorCount: contributors,
+          value: !contributors
+            ? null
+            : measure.kind === "max"
+              ? Math.max(...matches.map((o) => o.id))
+              : measure.kind === "count"
+                ? contributors
+                : measure.kind === "sum"
+                  ? total
+                  : total / contributors,
+        });
+        cells.push({ row, col, cell });
+      }
+    }
+    return { measure, cells };
+  });
+  const details = ready(
+    await report.details(null, null, report.measures[3]!.key).finished,
+  );
+  expect(details.records[0]).toEqual({
+    values: { quarter: "Q1" },
+    contributes: true,
+    reason: null,
+  });
+  for (const { measure, cells } of comparisons) {
+    const single = ready(await session.build({ ...config, measure }).finished);
+    for (const { row, col, cell } of cells)
+      expect(single.lookup(row, col)).toEqual(cell);
+  }
+  model.setRows([orders[5]!]);
+  const empty = ready(await session.buildMulti(input).finished);
+  for (const { key } of empty.measures)
+    expect(empty.lookup(null, null, key)).toBeUndefined();
+  model.dispose();
+});
+
+test("detail pages follow the selected measure and expire on replacement or permission loss", async () => {
+  const rows = many(201).map((o, i) => ({
+    ...o,
+    amount: i === 0 ? null : i === 100 ? NaN : 0,
+  }));
+  const model = createLocalRowModel({ rows, columns });
+  const scope = scopeStore();
+  const session = model.createPivot!(scope);
+  const report = ready(await session.buildMulti(comparison).finished);
+  const [all, avg] = report.measures;
+  const first = ready(await report.details(null, null, avg!.key, 100).finished);
+  expect(first.records).toHaveLength(100);
+  expect(first.records[0]?.reason).toBe("missing");
+  const next = ready(await first.next!().finished);
+  expect(next.records[0]?.reason).toBe("nan");
+  const previous = ready(await next.previous!().finished);
+  expect(previous.records[0]?.reason).toBe("missing");
+  expect(
+    await report.details(null, null, all!.key, 101).finished,
+  ).toMatchObject({ reason: "invalid-config" });
+  const page = ready(await report.details(null, null, all!.key).finished);
+  expect(previous.valid).toBe(false);
+  expect(page.records[0]?.contributes).toBe(true);
+  const more = page.next!;
+  const candidate = session.buildMulti(comparison);
+  scope.change({ pivotFields: ["region", "quarter"] });
+  expect(report.valid).toBe(false);
+  expect(report.measures).toEqual([]);
+  expect(report.config.rows).toBe("");
+  expect(page.records).toEqual([]);
+  expect((await more().finished).status).toBe("stale");
+  expect((await candidate.finished).status).toBe("stale");
+  expect(await session.buildMulti(comparison).finished).toMatchObject({
+    reason: "invalid-config",
+  });
+  model.dispose();
+});
+
+test("both build methods share supersession, cancellation and atomic invalid-config failures", async () => {
+  const model = modelFor();
+  const session = model.createPivot!(scopeStore());
+  const one = session.build(config);
+  const two = session.buildMulti(comparison);
+  const three = session.build(config);
+  expect((await one.finished).status).toBe("cancelled");
+  expect((await two.finished).status).toBe("cancelled");
+  const single = ready(await three.finished);
+  const initial = ready(await single.details(null, null, 2).finished);
+  const cancelled = session.buildMulti(comparison);
+  cancelled.cancel();
+  expect((await cancelled.finished).status).toBe("cancelled");
+  expect(initial.valid).toBe(true);
+  const report = ready(await session.buildMulti(comparison).finished);
+  expect(initial.valid).toBe(false);
+  const page = ready(
+    await report.details(null, null, report.measures[0]!.key).finished,
+  );
+  for (const measures of [
+    [],
+    [count],
+    [count, count],
+    [sum, sum],
+    [
+      count,
+      sum,
+      config.measure,
+      { kind: "max", field: "amount" },
+      { kind: "min", field: "amount" },
+    ],
+    [count, { kind: "sum", field: "region" }],
+    [count, { kind: "median", field: "amount" }],
+    [count, { kind: "sum", field: "unknown" }],
+    new Array(2),
+  ]) {
+    expect(
+      await session.buildMulti({
+        ...comparison,
+        measures,
+      } as unknown as typeof comparison).finished,
+    ).toMatchObject({ reason: "invalid-config" });
+  }
+  expect(report.valid).toBe(true);
+  expect(page.valid).toBe(true);
+  model.setRows(orders.slice(1));
+  expect(page.valid).toBe(false);
+  expect(report.valid).toBe(false);
+  model.dispose();
+});
+
+test("generated data leaves and populated measure intersections exclude margins", async () => {
+  const input = {
+    ...comparison,
+    measures: [count, sum, config.measure, { kind: "min", field: "amount" }],
+  } as const;
+  const model = createLocalRowModel({ rows: many(25, 25), columns });
+  const session = model.createPivot!(scopeStore());
+  const atLimit = ready(await session.buildMulti(input).finished);
+  expect(atLimit.columns).toHaveLength(25);
+  for (const { key } of atLimit.measures)
+    expect(atLimit.lookup(null, null, key)?.matchCount).toBe(25);
+  model.setRows(many(26, 26));
+  const retained = ready(await session.buildMulti(comparison).finished);
+  expect(await session.buildMulti(input).finished).toMatchObject({
+    reason: "columns",
+  });
+  expect(retained.valid).toBe(true);
+  for (const n of [12500, 12501]) {
+    model.setRows(many(n, 25).map((o) => ({ ...o, amount: null })));
+    const result = await session.buildMulti(input).finished;
+    if (n === 12500) {
+      const report = ready(result);
+      expect(report.lookup(null, null, report.measures[1]!.key)).toMatchObject({
+        matchCount: n,
+        contributorCount: 0,
+        value: null,
+      });
+    } else expect(result).toMatchObject({ reason: "pairs" });
+  }
+  model.dispose();
+}, 30000);
+
+test("multi-measure accumulators share the 32 MiB pool with current results", async () => {
+  const rows = many(25000, 50);
+  const model = createLocalRowModel({ rows, columns });
+  const session = model.createPivot!(scopeStore());
+  const input = { ...comparison, measures: [sum, config.measure] } as const;
+  const current = ready(await session.buildMulti(input).finished);
+  expect(await session.buildMulti(input).finished).toMatchObject({
+    reason: "memory",
+  });
+  expect(current.valid).toBe(true);
+  model.dispose();
+}, 30000);
+
+test("measure validation cannot shrink the comparison during normalization", async () => {
+  const model = modelFor();
+  const session = model.createPivot!(scopeStore());
+  const measures: [typeof count, typeof sum] = [count, sum];
+  Object.defineProperty(measures, 0, {
+    get() {
+      measures.pop();
+      return count;
+    },
+  });
+  expect(
+    await session.buildMulti({ ...comparison, measures }).finished,
+  ).toMatchObject({ reason: "invalid-config" });
+  model.dispose();
+});
+
+test.each([1, 2])(
+  "rejects excess columns before reading numeric accessors (measure count %i)",
+  async (width) => {
+    const max = 100 / width;
+    let reads = 0;
+    const model = createLocalRowModel({
+      rows: many(max + 1, max + 1),
+      columns,
+      derivations: [
+        columns[0],
+        columns[1],
+        {
+          ...columns[2],
+          accessor: (order: Order) => {
+            reads++;
+            if (order.id === max)
+              throw new Error("should not read this record");
+            return order.amount;
+          },
+        },
+        columns[3],
+      ],
+    });
+    const session = model.createPivot!(scopeStore());
+    reads = 0;
+    const request =
+      width === 1 ? session.build(config) : session.buildMulti(comparison);
+    expect(await request.finished).toMatchObject({ reason: "columns" });
+    expect(reads).toBe(max);
+    model.dispose();
+  },
+);
+
+test("reuses a numeric axis for measures without admitting blank or NaN axis values", async () => {
+  let reads = 0;
+  const rows = [0, null, NaN, 1, 1].map((amount, id) => ({
+    ...orders[0]!,
+    id,
+    amount,
+  }));
+  const model = createLocalRowModel({
+    rows,
+    columns,
+    derivations: [
+      columns[0],
+      columns[1],
+      {
+        ...columns[2],
+        accessor: (order: Order) => {
+          reads++;
+          return order.amount;
+        },
+      },
+      columns[3],
+    ],
+  });
+  const session = model.createPivot!(scopeStore());
+  reads = 0;
+  const report = ready(
+    await session.buildMulti({
+      ...comparison,
+      rows: "amount",
+      measures: [sum, config.measure],
+    }).finished,
+  );
+  expect(reads).toBe(rows.length);
+  expect(report.lookup(null, null, report.measures[0]!.key)).toMatchObject({
+    matchCount: 5,
+    contributorCount: 3,
+    value: 2,
+  });
+  expect(report.lookup(null, null, report.measures[1]!.key)?.value).toBe(2 / 3);
+  model.dispose();
+});

@@ -9,17 +9,20 @@ import {
   PivotBudget,
   PivotError,
   type Projection,
+  type PivotInput,
   type DetailData,
   type DetailCursor,
 } from "./pivot-projection";
 import type {
+  PretableMultiPivotConfig,
+  PretableMultiPivotReport,
   PretablePivotScope,
   PretablePivotScopeSnapshot,
   PretablePivotSession,
   PretablePivotReport,
   PretablePivotConfig,
   PretablePivotRequest,
-  PretablePivotResult,
+  PretablePivotFailure,
   PretablePivotDetailPage,
   PretablePivotDetailResult,
 } from "./pivot-types";
@@ -32,20 +35,26 @@ const EMPTY_CONFIG = Object.freeze({
   measure: Object.freeze({ kind: "count" as const }),
 });
 
+const EMPTY_MULTI_CONFIG: PretableMultiPivotConfig = Object.freeze({
+  rows: "",
+  columns: "",
+  measures: Object.freeze([
+    EMPTY_CONFIG.measure,
+    Object.freeze({ kind: "sum", field: "" }),
+  ] as const),
+});
+
 // The handle only points at its owner while live. A host may keep a closed
 // page or an old request indefinitely without pinning the model or its rows.
 interface Link<T> {
   current?: T;
 }
 interface ReportOwner {
-  read():
-    | (Omit<Projection<object>, "plan"> & {
-        plan: { config: PretablePivotConfig };
-      })
-    | undefined;
+  read(): Projection<never> | undefined;
   details(
     row: string | null,
     column: string | null,
+    measureIndex: number,
     size: number,
   ): PretablePivotRequest<PretablePivotDetailResult>;
 }
@@ -60,7 +69,8 @@ function reportHandle(link: Link<ReportOwner>): PretablePivotReport {
       return read()?.revision ?? -1;
     },
     get config() {
-      return read()?.plan.config ?? EMPTY_CONFIG;
+      const config = read()?.plan.config;
+      return config && "measure" in config ? config : EMPTY_CONFIG;
     },
     get rows() {
       return read()?.rows ?? EMPTY;
@@ -69,10 +79,54 @@ function reportHandle(link: Link<ReportOwner>): PretablePivotReport {
       return read()?.columns ?? EMPTY;
     },
     lookup(row: string | null, column: string | null) {
-      return read()?.lookup(row, column);
+      return read()?.lookup(row, column, 0);
     },
     details(row: string | null, column: string | null, size = 100) {
-      return link.current?.details(row, column, size) ?? failed("stale");
+      return link.current?.details(row, column, 0, size) ?? failed("stale");
+    },
+  });
+}
+function multiReportHandle(link: Link<ReportOwner>): PretableMultiPivotReport {
+  const read = () => link.current?.read();
+  return Object.freeze({
+    status: "ready",
+    get valid() {
+      return !!read();
+    },
+    get revision() {
+      return read()?.revision ?? -1;
+    },
+    get config() {
+      const config = read()?.plan.config;
+      return config && "measures" in config ? config : EMPTY_MULTI_CONFIG;
+    },
+    get measures() {
+      return read()?.plan.measures ?? EMPTY;
+    },
+    get rows() {
+      return read()?.rows ?? EMPTY;
+    },
+    get columns() {
+      return read()?.columns ?? EMPTY;
+    },
+    lookup(row: string | null, column: string | null, key: string) {
+      const report = read();
+      return report?.lookup(
+        row,
+        column,
+        report.plan.measures.findIndex((m) => m.key === key),
+      );
+    },
+    details(
+      row: string | null,
+      column: string | null,
+      key: string,
+      size = 100,
+    ) {
+      const report = read();
+      if (!report) return failed("stale");
+      const index = report.plan.measures.findIndex((m) => m.key === key);
+      return link.current?.details(row, column, index, size) ?? failed("stale");
     },
   });
 }
@@ -120,6 +174,8 @@ function sessionHandle(link: Link<Controller>) {
   const session: PretablePivotSession = Object.freeze({
     build: (config: PretablePivotConfig) =>
       link.current?.build(config) ?? failed("unavailable"),
+    buildMulti: (config: PretableMultiPivotConfig) =>
+      link.current?.buildMulti(config) ?? failed("unavailable"),
     dispose,
   });
   return {
@@ -166,7 +222,7 @@ export function createPivotSession<
   let reading = false;
   let disposed = false;
   let unsubscribe: (() => void) | undefined;
-  let building: PivotJob<Projection<TRow>, PretablePivotReport> | undefined;
+  let building: Pick<PivotJob<Projection<TRow>, unknown>, "stop"> | undefined;
   let inspecting: PivotJob<DetailData, PretablePivotDetailPage> | undefined;
   let accepted:
     | { link: Link<ReportOwner>; report: Projection<TRow>; budget: PivotBudget }
@@ -335,14 +391,15 @@ export function createPivotSession<
       current() && accepted?.link === link ? accepted.report : undefined;
     link.current = {
       read,
-      details(row, column, size) {
+      details(row, column, measureIndex, size) {
         const report = read();
         if (!report) return failed("stale");
         if (!Number.isSafeInteger(size) || size < 1 || size > 100)
           return failed("invalid-config");
-        const count = report.lookup(row, column)?.matchCount;
+        const count = report.lookup(row, column, measureIndex)?.matchCount;
         if (!count) return failed("unavailable");
         return open({
+          measureIndex,
           row,
           column,
           size,
@@ -354,12 +411,13 @@ export function createPivotSession<
       },
     };
     accepted = { link, report, budget: allocation };
-    return reportHandle(link);
+    return link;
   }
 
-  function build(
-    input: PretablePivotConfig,
-  ): PretablePivotRequest<PretablePivotResult> {
+  function build<R>(
+    input: PivotInput,
+    handle: (link: Link<ReportOwner>) => R,
+  ): PretablePivotRequest<R | PretablePivotFailure> {
     const auth = current(true);
     if (!auth) return failed("unavailable");
     const before = epoch;
@@ -371,9 +429,7 @@ export function createPivotSession<
       const plan = pivotPlan<TRow>(input, auth, source.columns(), allocation);
       if (!current() || epoch !== before || building)
         throw new PivotError("stale");
-      const job = new PivotJob<Projection<TRow>, PretablePivotReport>(
-        source.runtime,
-      );
+      const job = new PivotJob<Projection<TRow>, R>(source.runtime);
       building = job;
       const valid = () => !!current() && building === job && epoch === before;
       const check = () => {
@@ -389,7 +445,7 @@ export function createPivotSession<
           if (!valid() || inspecting || page) throw new PivotError("stale");
           detachReport();
           building = undefined;
-          return publish(report, allocation);
+          return handle(publish(report, allocation));
         },
         discard() {
           if (building === job) building = undefined;
@@ -416,7 +472,8 @@ export function createPivotSession<
   }
   const controller: Link<Controller> = {
     current: {
-      build,
+      build: (single) => build({ single }, reportHandle),
+      buildMulti: (multi) => build({ multi }, multiReportHandle),
       dispose,
       invalidate,
       scopeChanged() {

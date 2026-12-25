@@ -15,11 +15,12 @@ async function example(page: Page) {
   const button = (name: string) =>
     figure.getByRole("button", { name, exact: true });
   const cell = (name: RegExp) => figure.getByRole("gridcell", { name });
-  await expect(button("Pivot")).toBeVisible();
+  // The example bundle loads only after its preview enters the viewport.
+  await expect(button("Pivot")).toBeVisible({ timeout: 20_000 });
   return { figure, button, cell, dialog: page.getByRole("dialog") };
 }
 
-async function checkAlignment(figure: Locator) {
+async function checkAlignment(figure: Locator, measures = 1) {
   const edges = await figure
     .getByRole("grid")
     .getByRole("row")
@@ -27,13 +28,188 @@ async function checkAlignment(figure: Locator) {
       rows.map((row) =>
         Array.from(row.children)
           .slice(1)
-          .map((el) => el.getBoundingClientRect().right),
+          .map((el) => {
+            const { left, right } = el.getBoundingClientRect();
+            return { left, right };
+          }),
       ),
     );
-  expect(edges).toHaveLength(4);
-  expect(edges[0]).toHaveLength(3);
+  if (measures > 1) {
+    const groups = edges.shift();
+    const leaves = edges[0]!;
+    expect(groups).toEqual(
+      [0, 1, 2].map((i) => ({
+        left: leaves[i * measures]!.left,
+        right: leaves[(i + 1) * measures - 1]!.right,
+      })),
+    );
+  }
+  // The comparison has only West. The single-measure example also has East.
+  expect(edges).toHaveLength(measures > 1 ? 3 : 4);
+  expect(edges[0]).toHaveLength(3 * measures);
   for (const row of edges.slice(1)) expect(row).toEqual(edges[0]);
 }
+
+test("compares orders and amounts, inspecting the weighted total by keyboard", async ({
+  page,
+}) => {
+  const { figure, button, cell, dialog } = await example(page);
+  await button("Pivot").click();
+  await expect(cell(/^West, Q2, Average/)).toHaveText("30");
+  await button("Compare measures").click();
+  const grid = figure.getByRole("grid");
+  const first = cell(/^West, Q1, Count records/);
+  const average = cell(/^West, All quarters, Average/);
+  await expect(first).toHaveText("1");
+  await expect(
+    grid.getByRole("row").first().getByRole("columnheader"),
+  ).toHaveText(["Quarter", "Q1", "Q2", "Total"]);
+  await expect(
+    grid.getByRole("row").nth(1).getByRole("columnheader"),
+  ).toHaveText([
+    "Region",
+    "Count records",
+    "Average Amount",
+    "Count records",
+    "Average Amount",
+    "Count records",
+    "Average Amount",
+  ]);
+  await expect(cell(/^West, Q1, Average/)).toHaveText("$100");
+  await expect(cell(/^West, Q2, Count records/)).toHaveText("3");
+  await expect(cell(/^West, Q2, Average/)).toHaveText("$20");
+  await checkAlignment(figure, 2);
+  const report = figure.locator('[data-pretable-pivot="report"]');
+  const pane = figure.locator("[data-pretable-tool-pane]");
+  const settings = figure.locator('[data-pretable-pivot="settings"]');
+  const bottom = (locator: Locator) =>
+    locator.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(await bottom(pane)).toBeCloseTo(await bottom(report), 0);
+  expect(await bottom(settings)).toBeCloseTo(await bottom(report), 0);
+  const widthHint = settings.getByText("4 data columns + 2 totals");
+  await expect(widthHint).toBeInViewport({ ratio: 1 });
+
+  const tab = figure.getByRole("tab", { name: /Pivot settings/ });
+  await tab.click();
+  await expect(pane).toHaveCount(0);
+  await expect
+    .poll(() => grid.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBe(0);
+  await checkAlignment(figure, 2);
+
+  await first.press("ArrowRight");
+  await expect(cell(/^West, Q1, Average/)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(average).toBeFocused();
+  await expect(average).toHaveText("$40");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveAccessibleName(
+    /West, All quarters, Average.*\$40/,
+  );
+  await expect(dialog.locator("tbody tr")).toHaveCount(4);
+  await page.keyboard.press("Escape");
+  await expect(average).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  const count = cell(/^West, All quarters, Count records/);
+  await expect(count).toBeFocused();
+  await expect(count).toHaveText("4");
+  await page.keyboard.press("Space");
+  await expect(dialog).toContainText("4 matches, 4 contributors");
+  await page.keyboard.press("Escape");
+  await expect(count).toBeFocused();
+
+  await button("Add missing amount").click();
+  await expect(count).toHaveText("5");
+  await expect(average).toHaveText("$40");
+  await average.press("Enter");
+  await expect(dialog).toContainText("5 matches, 4 contributors");
+  await expect(dialog).toContainText("Missing value");
+  await page.keyboard.press("Escape");
+  await button("Six orders").click();
+  await expect(cell(/^West, Q2, Average/)).toHaveText("30");
+  await checkAlignment(figure);
+});
+
+test("keeps the focused value and grand total clear of sticky tiers in a short report", async ({
+  page,
+}) => {
+  const { figure, button, cell } = await example(page);
+  await button("Pivot").click();
+  await button("Compare measures").click();
+  const first = cell(/^West, Q1, Count records/);
+  const grand = cell(/Grand total, Average Amount/);
+  await expect(first).toHaveText("1");
+  await figure.getByRole("tab", { name: /Pivot settings/ }).click();
+  const report = figure.locator('[data-pretable-pivot="report"]');
+  // IntersectionObserver alone cannot detect sticky rows covering a cell.
+  async function checkVisible(target: Locator) {
+    await expect(target).toBeFocused();
+    await expect
+      .poll(() =>
+        target.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(
+              box.x + box.width / 2,
+              box.y + box.height / 2,
+            ),
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  for (const height of [180, 148]) {
+    await report.evaluate((el, px) => {
+      el.style.height = px + "px";
+      el.scrollIntoView({ block: "center" });
+    }, height);
+    await first.press("Control+Home");
+    await checkVisible(first);
+    await page.keyboard.press("Control+End");
+    await checkVisible(grand);
+    await page.keyboard.press("Control+Home");
+    await checkVisible(first);
+  }
+});
+
+test("cancels a reordered draft and applies another measure in the narrow drawer", async ({
+  page,
+}) => {
+  const { figure, button, cell, dialog } = await example(page);
+  await button("Compare measures").click();
+  await button("Pivot").click();
+  const tab = figure.getByRole("tab", { name: /Pivot settings/ });
+  const first = cell(/^West, Q1, Count records/);
+  await expect(first).toHaveAttribute("aria-colindex", "2");
+  await button("Move down Count records").press("Enter");
+  const measures = figure.getByRole("combobox", { name: "Measure" });
+  await expect(measures.nth(1)).toBeFocused();
+  await expect(first).toHaveAttribute("aria-colindex", "2");
+  await button("Cancel").click();
+  await expect(tab).toBeFocused();
+  await page.setViewportSize({ width: 420, height: 850 });
+  await tab.click();
+  await expect(dialog).toBeVisible();
+  await expect(measures.first()).toHaveValue("count");
+  await expect(measures.nth(1)).toHaveValue("avg");
+  await button("Add measure").click();
+  await expect(measures.last()).toHaveValue("sum");
+  await button("Move down Count records").click();
+  await button("Apply").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(first).toHaveAttribute("aria-colindex", "3");
+  await checkAlignment(figure, 3);
+  await first.press("End");
+  const sum = cell(/^West, All quarters, Sum/);
+  await expect(sum).toBeFocused();
+  await expect(sum).toHaveText("$160");
+  await expect
+    .poll(() => figure.getByRole("grid").evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(0);
+  await checkAlignment(figure, 3);
+  await page.keyboard.press("Home");
+  await expect(cell(/^West, Q1, Average/)).toBeFocused();
+});
 
 test("reconciles fulfilled orders, navigates totals and preserves drafts while inspecting", async ({
   page,

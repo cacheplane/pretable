@@ -31,6 +31,30 @@ export interface PretablePivotConfig {
   readonly measure: PretablePivotMeasure;
 }
 
+/** Ordered, distinct measures for one pair of dimensions. @public */
+export interface PretableMultiPivotConfig {
+  readonly rows: string;
+  readonly columns: string;
+  readonly measures:
+    | readonly [PretablePivotMeasure, PretablePivotMeasure]
+    | readonly [
+        PretablePivotMeasure,
+        PretablePivotMeasure,
+        PretablePivotMeasure,
+      ]
+    | readonly [
+        PretablePivotMeasure,
+        PretablePivotMeasure,
+        PretablePivotMeasure,
+        PretablePivotMeasure,
+      ];
+}
+
+/** The key depends only on aggregate kind and field ID. @public */
+export type PretablePivotMeasureDescriptor = PretablePivotMeasure & {
+  readonly key: string;
+};
+
 /** @public */
 export interface PretablePivotAxis {
   readonly key: string;
@@ -115,9 +139,41 @@ export interface PretablePivotReport {
 /** @public */
 export type PretablePivotResult = PretablePivotReport | PretablePivotFailure;
 
+/** Read-only comparison. As with a single report, release host copies on expiry. @public */
+export interface PretableMultiPivotReport {
+  readonly status: "ready";
+  readonly valid: boolean;
+  readonly revision: number;
+  readonly config: PretableMultiPivotConfig;
+  readonly rows: readonly PretablePivotAxis[];
+  readonly columns: readonly PretablePivotAxis[];
+  readonly measures: readonly PretablePivotMeasureDescriptor[];
+  /** Null selects an axis total. Unknown or expired addresses return undefined. */
+  lookup(
+    row: string | null,
+    column: string | null,
+    measureKey: string,
+  ): PretablePivotCell | undefined;
+  /** Opens the selected measure's details, retiring prior pages. Defaults to 100 records. */
+  details(
+    row: string | null,
+    column: string | null,
+    measureKey: string,
+    pageSize?: number,
+  ): PretablePivotRequest<PretablePivotDetailResult>;
+}
+
+/** @public */
+export type PretableMultiPivotResult =
+  PretableMultiPivotReport | PretablePivotFailure;
+
 /** @public */
 export interface PretablePivotSession {
   /** Supersedes any pending configuration. A failed replacement keeps a valid prior report. */
   build(config: PretablePivotConfig): PretablePivotRequest<PretablePivotResult>;
+  /** Shares the pending build and current report with build(). */
+  buildMulti(
+    config: PretableMultiPivotConfig,
+  ): PretablePivotRequest<PretableMultiPivotResult>;
   dispose(): void;
 }

@@ -11,27 +11,22 @@ import type {
   PretablePivotDetailResult,
   PretablePivotDetailPage,
   PretablePivotCell,
-  PretablePivotReport,
   PretablePivotRequest,
 } from "@pretable/core";
 import type { PretablePivotMessages } from "./messages";
+import type { PivotReport } from "./runtime";
+import { resolveTarget, type Target } from "./position";
 import { Modal } from "./modal";
 
-export interface Target {
-  r: number;
-  c: number;
-  row: string | null;
-  column: string | null;
-  address: string;
-}
 export interface Inspection extends Target {
-  owner: PretablePivotReport;
+  owner: PivotReport;
   name: string;
 }
+
 interface DetailsProps {
   liveRegion: ReactElement | null;
   inspection: Inspection;
-  current: PretablePivotReport | undefined;
+  current: PivotReport | undefined;
   fields: readonly string[];
   numeric: ReadonlySet<string>;
   title: string;
@@ -70,10 +65,10 @@ export function Details({
   dismiss,
   reopen,
 }: DetailsProps) {
-  const { row, column, owner, name, address } = inspection;
+  const { owner, name } = inspection;
   const active = current === owner && owner.valid;
-  const cell = current?.lookup(row, column);
-  const canReopen = cell?.address === address && cell.matchCount > 0;
+  const cell = current && resolveTarget(current, inspection)?.cell;
+  const canReopen = !!cell?.matchCount;
   const close = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     recoverFocus(close.current);
@@ -163,16 +158,20 @@ function Records({
       setResult(page);
     });
   }
+  const { owner, row, column, measureKey } = inspection;
   useLayoutEffect(() => {
-    const { owner, row, column } = inspection;
-    load(owner.details(row, column));
+    load(
+      "measures" in owner
+        ? owner.details(row, column, measureKey!)
+        : owner.details(row, column),
+    );
     return () => {
       const handle = owned.current;
       owned.current = undefined;
       if (handle && "cancel" in handle) handle.cancel();
       else handle?.close();
     };
-  }, [inspection]);
+  }, [owner, row, column, measureKey]);
   const settled = typeof result === "object" ? result : undefined;
   const page = settled?.status === "ready" ? settled : undefined;
   useLayoutEffect(() => {

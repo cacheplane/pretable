@@ -14,11 +14,14 @@ import {
   createModelHistory,
   createColumnHelper,
   type PretablePivotScopeSnapshot,
+  type PretableMultiPivotConfig,
+  type PretablePivotConfig,
 } from "@pretable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { Pretable, PretableSurface } from "../public_api";
 import { Details } from "../pivot/details";
 import { defaults } from "../pivot/messages";
+import { targetAt } from "../pivot/position";
 
 afterEach(() => {
   cleanup();
@@ -89,6 +92,22 @@ const change = (name: string, value: string) =>
     target: { value },
   });
 const cell = (name: RegExp) => screen.findByRole("gridcell", { name });
+test("an explicitly undefined measures property preserves single-measure semantics", async () => {
+  const scope = store();
+  const count = { ...config, measure: { kind: "count" } } as const;
+  // Consumers without exactOptionalPropertyTypes can supply this shape.
+  const supplied = { ...count, measures: undefined };
+  const single: PretablePivotConfig = supplied;
+  const view = render(
+    <Pretable {...props} pivot={{ scope, config: single }} />,
+  );
+  click("Pivot");
+  expect(await cell(/^West, Q1, Count rows/)).toHaveTextContent("1");
+  click("Swap");
+  view.rerender(<Pretable {...props} pivot={{ scope, config: count }} />);
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("quarter");
+});
+
 test("switches a rows grid, preserves drafts across sections and restores the original table", async () => {
   const scope = store();
   render(<Pretable {...props} pivot={{ scope }} />);
@@ -1445,4 +1464,479 @@ test("a source column fold survives a pivot round trip without hiding its measur
   expect(
     screen.queryByRole("columnheader", { name: "Sort Amount" }),
   ).toBeNull();
+});
+
+const comparison = {
+  rows: "region",
+  columns: "quarter",
+  measures: [{ kind: "count" }, config.measure],
+} as const;
+
+const priced = [
+  columns[0],
+  columns[1],
+  c.accessor("amount", {
+    type: "number",
+    header: "Amount",
+    numberFormat: { style: "currency", currency: "USD" },
+  }),
+  columns[3],
+] as const;
+
+test("multiple measures share column groups, format totals independently and inspect the selected contributors", async () => {
+  render(
+    <Pretable
+      {...props}
+      columns={priced}
+      locale="en-US"
+      pivot={{ scope: store(), config: comparison }}
+    />,
+  );
+  click("Pivot");
+  const first = await cell(/^West, Q1, Count records, 1,/);
+  const grid = screen.getByRole("grid");
+  expect(grid).toHaveAttribute("aria-rowcount", "5");
+  expect(grid).toHaveAttribute("aria-colcount", "7");
+  const headers = within(grid).getAllByRole("row");
+  expect(
+    within(headers[0]!).getByRole("columnheader", { name: "Q1" }),
+  ).toHaveAttribute("aria-colspan", "2");
+  expect(
+    within(headers[0]!).getByRole("columnheader", { name: "Total" }),
+  ).toHaveAttribute("aria-colindex", "6");
+  expect(
+    within(headers[1]!)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent),
+  ).toEqual([
+    "Region",
+    "Count records",
+    "Average Amount",
+    "Count records",
+    "Average Amount",
+    "Count records",
+    "Average Amount",
+  ]);
+  expect(first.closest('[role="row"]')).toHaveAttribute("aria-rowindex", "3");
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(await cell(/^West, Q1, Average Amount, \$0.00/)).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: "End" });
+  expect(await cell(/^West, All quarters, Average Amount/)).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: "End", ctrlKey: true });
+  const grand = await cell(/Grand total, Average Amount, \$6.00/);
+  expect(grand).toHaveFocus();
+  expect(grand).toHaveAttribute("aria-colindex", "7");
+  fireEvent.keyDown(grand, { key: " " });
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText("Missing value");
+  expect(within(dialog).getByText("$6.00")).toBeVisible();
+  expect(within(dialog).getByText("3 matches, 2 contributors")).toBeVisible();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(grand).toHaveFocus();
+  fireEvent.keyDown(grand, { key: "Home", ctrlKey: true });
+  expect(first).toHaveFocus();
+  expect(await cell(/^East, Q1, Count records, No matching/)).toHaveTextContent(
+    "—",
+  );
+  expect(await cell(/^West, Q2, Average Amount/)).toHaveTextContent(
+    "No numeric values",
+  );
+  fireEvent.click(await cell(/^West, All quarters, Count records/));
+  expect(
+    await within(screen.getByRole("dialog")).findAllByText("Included"),
+  ).toHaveLength(2);
+});
+
+test("Values keeps a distinct ordered draft, focuses changed items and applies all measures together", async () => {
+  const scope = store();
+  render(<Pretable {...props} pivot={{ scope, config }} />);
+  click("Pivot");
+  await cell(/^West, Q1, Average/);
+  expect(
+    screen.getByRole("button", { name: /Remove.*Average Amount/ }),
+  ).toBeDisabled();
+  click("Add measure");
+  expect(screen.getByText(/4 data columns/)).toBeVisible();
+  expect(screen.getByRole("grid")).toHaveAttribute("aria-colcount", "4");
+  const measures = () => screen.getAllByRole("combobox", { name: /Measure/ });
+  expect(measures()[1]).toHaveFocus();
+  fireEvent.change(measures()[1]!, { target: { value: "avg" } });
+  expect(screen.getByRole("alert")).toHaveTextContent(/different measure/);
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  fireEvent.change(measures()[1]!, { target: { value: "sum" } });
+  click("Move up Sum Amount");
+  expect(measures()[0]).toHaveFocus();
+  expect(measures()[0]).toHaveValue("sum");
+  click("Apply");
+  await cell(/^West, Q1, Sum/);
+  expect(screen.getByRole("grid")).toHaveAttribute("aria-colcount", "7");
+  click("Add measure");
+  click("Add measure");
+  expect(screen.getByRole("button", { name: "Add measure" })).toBeDisabled();
+  fireEvent.change(measures()[3]!, { target: { value: "count" } });
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  click("Remove Average Amount");
+  expect(measures()[1]).toHaveFocus();
+  click("Move down Sum Amount");
+  expect(measures()[1]).toHaveFocus();
+  click("Cancel");
+  fireEvent.click(tab());
+  expect(measures().map((x) => (x as HTMLSelectElement).value)).toEqual([
+    "sum",
+    "avg",
+  ]);
+  click("Table");
+  click("Pivot");
+  await cell(/^West, Q1, Sum/);
+  expect(measures().map((x) => (x as HTMLSelectElement).value)).toEqual([
+    "sum",
+    "avg",
+  ]);
+  click("Remove Average Amount");
+  expect(measures()[0]).toHaveFocus();
+  click("Apply");
+  await waitFor(() =>
+    expect(screen.getByRole("grid")).toHaveAttribute("aria-colcount", "4"),
+  );
+});
+
+test("external measure order, data refresh and access changes respect the inspected address", async () => {
+  const scope = store();
+  const model = createLocalRowModel({ rows, columns: priced });
+  const surface = (measures: PretableMultiPivotConfig["measures"]) => (
+    <PretableSurface
+      model={model}
+      ariaLabel="Orders"
+      viewportHeight={320}
+      locale="en-US"
+      toolPanel={false}
+      pivot={{ scope, config: { ...comparison, measures } }}
+    />
+  );
+  const view = render(surface(comparison.measures));
+  click("Pivot");
+  fireEvent.click(await cell(/^West, Q2, Average/));
+  await screen.findByText("Missing value");
+  view.rerender(surface([{ kind: "count" }, { ...config.measure }]));
+  expect(screen.queryByText(/out of date/)).toBeNull();
+  view.rerender(surface([config.measure, { kind: "count" }]));
+  await screen.findByRole("button", { name: "Reopen" });
+  click("Close");
+  const moved = await cell(/^West, Q2, Average/);
+  expect(moved).toHaveAttribute("aria-colindex", "4");
+  expect(moved).toHaveFocus();
+  fireEvent.keyDown(moved, { key: "Enter" });
+  act(() => {
+    model.setRows([...rows].reverse().map((row) => ({ ...row, amount: 20 })));
+  });
+  view.rerender(surface(comparison.measures));
+  await cell(/^West, Q2, Average Amount, \$20.00/);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("gridcell", { name: /^West, Q2, Average/ }),
+    ).toHaveAttribute("aria-colindex", "3"),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  const reopened = within(screen.getByRole("dialog"));
+  await reopened.findByText("Included");
+  expect(reopened.getByRole("heading")).toHaveTextContent("West × Q2");
+  expect(reopened.getByText("Average Amount")).toBeVisible();
+  expect(reopened.getByText("$20.00")).toBeVisible();
+  expect(screen.getByRole("dialog")).toHaveAccessibleName(
+    /West, Q2, Average Amount, \$20.00/,
+  );
+  view.rerender(surface([{ kind: "count" }, { kind: "sum", field: "amount" }]));
+  await cell(/^West, Q2, Sum/);
+  expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  click("Close");
+  expect(await cell(/^West, Q2, Sum/)).toHaveFocus();
+  expect(screen.getByText(/no longer in the report/)).toBeVisible();
+  fireEvent.click(await cell(/^West, Q2, Sum/));
+  scope.publish({ pivotFields: ["region", "quarter"] });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("gridcell", { name: /West, Q2/ })).toBeNull();
+  click("Pivot");
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("gridcell", { name: /West, Q2/ })).toBeNull();
+});
+
+test("a rejected multi-measure build preserves the previous report, corrected draft and field identities", async () => {
+  const scope = store();
+  scope.publish({ pivotFields: ["region", "quarter", "amount", "id"] });
+  const schema = [
+    ...columns,
+    c.accessor("id", { type: "number", header: "Amount" }),
+  ] as const;
+  const many = Array.from({ length: 51 }, (_, id) => ({
+    ...rows[0]!,
+    id,
+    region: "R" + id,
+  }));
+  render(
+    <Pretable
+      {...props}
+      rows={many}
+      columns={schema}
+      pivot={{ scope, config: comparison }}
+    />,
+  );
+  click("Pivot");
+  await cell(/^R0, Q1, Average Amount \(amount\)/);
+  expect(
+    within(screen.getByRole("combobox", { name: "Field" })).getByRole(
+      "option",
+      { name: "Amount (id)" },
+    ),
+  ).toBeDefined();
+  click("Swap");
+  expect(screen.getByText(/102 data columns/)).toHaveTextContent(
+    /limit is 100/,
+  );
+  click("Apply");
+  await screen.findByText(/Too many columns/);
+  expect(await cell(/^R0, Q1, Count/)).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Rows" })).toHaveValue("quarter");
+  click("Swap");
+  change("Field", "id");
+  click("Apply");
+  expect(await cell(/^R0, Q1, Average Amount \(id\)/)).toBeInTheDocument();
+});
+
+test.each([
+  [176, 80, 56, 1],
+  [175, 80, 0, 2],
+  [132, 80, 0, 1],
+  [120, 80, 0, 1],
+  [119, 0, 0, 2],
+] as const)(
+  "grouped navigation keeps a full row visible at %ipx",
+  async (height, header, footer, page) => {
+    const many = Array.from({ length: 20 }, (_, id) => ({
+      ...rows[0]!,
+      id,
+      region: "R" + id,
+    }));
+    render(
+      <Pretable
+        {...props}
+        rows={many}
+        pivot={{ scope: store(), config: comparison }}
+      />,
+    );
+    click("Pivot");
+    const first = await cell(/^R0, Q1, Count/);
+    const grid = screen.getByRole("grid");
+    Object.defineProperty(grid, "clientHeight", { value: height });
+    fireEvent.scroll(grid);
+    expect(parseInt(grid.style.scrollPaddingBlockStart, 10)).toBe(header);
+    expect(parseInt(grid.style.scrollPaddingBlockEnd, 10)).toBe(footer);
+    fireEvent.keyDown(first, { key: "PageDown" });
+    expect(await cell(new RegExp("^R" + page + ", Q1, Count"))).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "End", ctrlKey: true });
+    expect(await cell(/Grand total, Average/)).toHaveFocus();
+    if (!footer)
+      expect(grid.scrollTop).toBe(80 + (many.length + 1) * 40 - height);
+    fireEvent.keyDown(document.activeElement!, { key: "Home", ctrlKey: true });
+    expect(await cell(/^R0, Q1, Count/)).toHaveFocus();
+    expect(grid.scrollTop).toBeLessThanOrEqual(80 - header);
+  },
+);
+
+test("grouped PageDown reserves both header rows and a literal Total stays distinct", async () => {
+  const many = Array.from({ length: 20 }, (_, id) => ({
+    ...rows[0]!,
+    id,
+    region: "R" + id,
+    quarter: "Total",
+  }));
+  render(
+    <Pretable
+      {...props}
+      rows={many}
+      pivot={{
+        scope: store(),
+        config: comparison,
+        messages: { count: "Orders" },
+      }}
+    />,
+  );
+  click("Pivot");
+  const first = await cell(/^R0, "Total", Orders/);
+  expect(screen.getByRole("columnheader", { name: '"Total"' })).toHaveAttribute(
+    "aria-colindex",
+    "2",
+  );
+  expect(screen.getByRole("columnheader", { name: "Total" })).toHaveAttribute(
+    "aria-colindex",
+    "4",
+  );
+  fireEvent.keyDown(first, { key: "PageDown" });
+  expect(await cell(/^R4, "Total", Orders/)).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: "PageUp" });
+  expect(first).toHaveFocus();
+});
+
+test("a live inspection updates its accessible result when only formatting changes", async () => {
+  const scope = store();
+  const pivot = { scope, config: comparison };
+  const view = render(<Pretable {...props} pivot={pivot} locale="en-US" />);
+  click("Pivot");
+  fireEvent.click(await cell(/^East, Q2, Average Amount/));
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText("Included");
+  view.rerender(
+    <Pretable {...props} columns={priced} pivot={pivot} locale="en-US" />,
+  );
+  expect(within(dialog).getByText("$12.00")).toBeVisible();
+  expect(dialog).toHaveAccessibleName(/East, Q2, Average Amount, \$12.00/);
+});
+
+test("a focused replacement at the same coordinates remains navigable when the group shrinks", async () => {
+  const scope = store();
+  const surface = (settings: PretableMultiPivotConfig | typeof config) => (
+    <Pretable
+      {...props}
+      toolPanel={false}
+      pivot={{ scope, config: settings }}
+    />
+  );
+  const view = render(surface(comparison));
+  click("Pivot");
+  fireEvent.keyDown(await cell(/^West, Q1, Count/), {
+    key: "End",
+    ctrlKey: true,
+  });
+  const last = await cell(/Grand total, Average/);
+  expect(last).toHaveFocus();
+  view.rerender(
+    surface({
+      ...comparison,
+      measures: [{ kind: "count" }, { kind: "sum", field: "amount" }],
+    }),
+  );
+  const replacement = await cell(/Grand total, Sum/);
+  expect(replacement).toBe(last);
+  expect(replacement).toHaveFocus();
+  view.rerender(surface(config));
+  const single = await cell(/Grand total, Average/);
+  expect(single).toHaveFocus();
+  expect(single).toHaveAttribute("tabindex", "0");
+  expect(
+    screen.getAllByRole("gridcell").filter((node) => node.tabIndex === 0),
+  ).toEqual([single]);
+});
+test("a queued focus event cannot resolve an expired multi-measure report", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  const session = model.createPivot!(store());
+  const report = await session.buildMulti(comparison).finished;
+  if (report.status !== "ready") throw new Error(report.reason);
+  session.dispose();
+  expect(targetAt(report, 0, 1)).toBeNull();
+});
+
+test("group headers expose the full typed bigint without expanding cell labels", async () => {
+  const key = BigInt("7".repeat(700));
+  const order = { ...rows[0]!, quarter: key };
+  const col = createColumnHelper<typeof order>();
+  const schema = [
+    col.accessor("region", { type: "text", header: "Region" }),
+    col.accessor("quarter", { type: "text", header: "Quarter" }),
+    col.accessor("amount", { type: "number", header: "Amount" }),
+  ] as const;
+  render(
+    <Pretable
+      rows={[order]}
+      columns={schema}
+      ariaLabel="Orders"
+      pivot={{ scope: store(), config: comparison }}
+    />,
+  );
+  click("Pivot");
+  const compact = await cell(/^West, #1 .*Average/);
+  expect(compact.getAttribute("aria-label")!.length).toBeLessThan(512);
+  const full = String(key) + " (bigint)";
+  const header = screen.getByRole("columnheader", { name: full });
+  expect(header).toHaveAttribute("title", full);
+  expect(header).toHaveAttribute("aria-label", full);
+});
+
+test("focus follows a single measure through an in-place grouped match and back to a different single measure", async () => {
+  const scope = store();
+  const surface = (
+    settings: PretableMultiPivotConfig | PretablePivotConfig,
+  ) => (
+    <Pretable
+      {...props}
+      toolPanel={false}
+      pivot={{ scope, config: settings }}
+    />
+  );
+  const view = render(surface(config));
+  click("Pivot");
+  const first = await cell(/^West, Q1, Average/);
+  act(() => first.focus());
+  view.rerender(
+    surface({ ...comparison, measures: [config.measure, { kind: "count" }] }),
+  );
+  await cell(/^West, Q1, Count records/);
+  expect(await cell(/^West, Q1, Average/)).toBe(first);
+  expect(first).toHaveFocus();
+  view.rerender(surface({ ...config, measure: { kind: "count" } }));
+  const replacement = await cell(/^West, Q1, Count rows/);
+  expect(replacement).toHaveFocus();
+  fireEvent.keyDown(replacement, { key: "ArrowRight" });
+  expect(await cell(/^West, Q2, Count rows/)).toHaveFocus();
+});
+
+test("disambiguating repeated field names reserves raw and generated labels", async () => {
+  const rows = [
+    { id: 1, region: "West", quarter: "Q1", net: 1, gross: 2, raw: 3 },
+  ];
+  const col = createColumnHelper<(typeof rows)[number]>();
+  const columns = [
+    col.accessor("region", { type: "text", header: "Region" }),
+    col.accessor("quarter", { type: "text", header: "Quarter" }),
+    col.accessor("net", { type: "number", header: "Amount" }),
+    col.accessor("gross", { type: "number", header: "Amount" }),
+    col.accessor("raw", { type: "number", header: "Amount (net)" }),
+  ] as const;
+  const scope = store();
+  scope.publish({
+    pivotFields: columns.map((column) => column.id),
+    detailFields: ["net", "gross", "raw"],
+  });
+  render(
+    <Pretable
+      ariaLabel="Orders"
+      rows={rows}
+      columns={columns}
+      pivot={{
+        scope,
+        config: {
+          rows: "region",
+          columns: "quarter",
+          measures: [
+            { kind: "sum", field: "net" },
+            { kind: "sum", field: "gross" },
+            { kind: "sum", field: "raw" },
+          ],
+        },
+      }}
+    />,
+  );
+  click("Pivot");
+  await screen.findAllByRole("gridcell", { name: /^West, Q1, Sum/ });
+  const fields = screen.getAllByRole("combobox", { name: "Field" });
+  const labels = within(fields[0]!)
+    .getAllByRole("option")
+    .slice(1)
+    .map((option) => option.textContent);
+  expect(new Set(labels).size).toBe(3);
+  expect(labels[2]).toBe("Amount (net)");
+  const headings = within(screen.getAllByRole("row")[1]!)
+    .getAllByRole("columnheader")
+    .slice(1, 4);
+  expect(headings.map((node) => node.textContent)).toEqual(
+    labels.map((label) => "Sum " + label),
+  );
 });

@@ -3,10 +3,27 @@
 import { useState, useSyncExternalStore, type ComponentProps } from "react";
 import { PretableButton, PretableSurface } from "@pretable/react";
 
-import { columns, orders, missing, many, type Order } from "./orders";
+import {
+  columns,
+  comparison,
+  comparisonWithMissing,
+  currencyColumns,
+  many,
+  orders,
+  ordersWithMissing,
+  type Order,
+} from "./orders";
 import { createOrderScope } from "./scope";
 
-const config = {
+// [!focus:start]
+const compare = {
+  rows: "region",
+  columns: "quarter",
+  measures: [{ kind: "count" }, { kind: "avg", field: "amount" }],
+} as const;
+// [!focus:end]
+
+const average = {
   rows: "region",
   columns: "quarter",
   measure: { kind: "avg", field: "amount" },
@@ -14,6 +31,7 @@ const config = {
 
 export function OrderPivot() {
   const [rows, setRows] = useState(orders);
+  const comparing = rows === comparison || rows === comparisonWithMissing;
   const [scope] = useState(createOrderScope);
   const { canInspect } = useSyncExternalStore(
     scope.subscribe,
@@ -39,8 +57,16 @@ export function OrderPivot() {
           Six orders
         </PretableButton>
         <PretableButton
-          disabled={rows !== orders}
-          onClick={() => setRows(missing)}
+          disabled={rows === comparison}
+          onClick={() => setRows(comparison)}
+        >
+          Compare measures
+        </PretableButton>
+        <PretableButton
+          disabled={rows !== orders && rows !== comparison}
+          onClick={() =>
+            setRows(comparing ? comparisonWithMissing : ordersWithMissing)
+          }
         >
           Add missing amount
         </PretableButton>
@@ -53,12 +79,13 @@ export function OrderPivot() {
       </div>
       <PretableSurface
         ariaLabel="Orders"
-        columns={columns}
+        columns={comparing ? currencyColumns : columns}
+        locale="en-US"
         rows={rows}
         query={query}
         onQueryChange={setQuery}
-        pivot={{ scope, config }}
-        viewportHeight={400}
+        pivot={{ scope, config: comparing ? compare : average }}
+        viewportHeight={488}
       />
     </div>
   );
