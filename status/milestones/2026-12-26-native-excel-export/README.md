@@ -18,7 +18,34 @@ The Open XML SDK 3.5.1 reported zero validation errors. Python openpyxl 3.1.5 an
 
 LibreOfficeDev 26.8.0.0.alpha0 opened all five workbooks headlessly. An initial failure isolated a mismatch in the ZIP descriptor flags emitted by fflate 0.8.4. The writer now makes the local and central flags agree. A regression test checks that contract. Calc showed the intended literal `_x0041_` while openpyxl returned its Office escape spelling. Excel serials 1, 59 and 61 decoded as January 1, February 28 and March 1, 1900 in openpyxl. This Calc build displayed the first two one day earlier. Pretable preserves Excel serials and skips serial 60.
 
-The installed Mac Excel 16.16.27 did not respond to the read-only automation probe. Current desktop and web Excel, interactive repair prompts, NVDA with Firefox, VoiceOver with Safari and assistive navigation inside Excel still require manual verification.
+### Excel for Mac verification
+
+On December 26, 2026, **Excel for Mac 16.16.27 opened all five workbooks**
+from the table above. The earlier automation attempt timed out. Each read-only
+copy opened from Excel's file picker reached Ready without a repair,
+recovery or conversion prompt. The only banner concerned Office updates.
+The used ranges matched the expected sheet sizes. After closing without
+saving, all five copies matched their sources byte for byte.
+
+Visual spot checks at 100% zoom covered the grouped table and two-measure pivot.
+
+- West and Matching rows each showed USD 160.00. All input rows showed
+  USD 1,159.00. The missing amount stayed blank. Shares displayed as 12.5%.
+- The order column displayed `=1+2`, `00017`, `_x0041_` and Japanese text.
+  The 19-digit identifier retained all digits. Excel flagged numeric-looking
+  text with green indicators.
+- The first three dates displayed as `1/1/00`, `2/28/00` and `3/1/00`.
+  A separate XML check confirmed serials 1, 59 and 61. The two early dates
+  showed no one-day shift in this Excel build.
+- The pivot showed one Q1 order at USD 100.00 and four Q2 orders averaging
+  USD 20.00. West and All regions each showed five orders and an average
+  of USD 40.00 across the four numeric amounts.
+
+These checks cover one Mac build. The cell-by-cell and frozen-pane checks
+above used independent readers and XML. Live cell inspection and scrolling
+with frozen panes remain unverified in Excel. Repeat on current Microsoft 365
+for Mac, Windows and the web. Assistive navigation in Excel and screen-reader
+checks of the export dialog with NVDA/Firefox and VoiceOver/Safari remain open.
 
 ## Visual and browser checks
 
