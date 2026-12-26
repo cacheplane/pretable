@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.28.0
+
+### Minor Changes
+
+- Export a complete local table or applied pivot to a single Excel worksheet. The optional `@pretable/react/excel` adapter previews the authorized report, prepares typed values and totals in a dedicated worker, and checks access again before download. ([#680](https://github.com/cacheplane/pretable/pull/680))
+
 ## 0.27.0
 
 ### Minor Changes
