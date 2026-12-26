@@ -1,3 +1,4 @@
+import type { CreateLocalRowModelOptions } from "@pretable-internal/row-model";
 import {
   createColumnHelper,
   createLocalRowModel,
@@ -60,10 +61,28 @@ const authority: PretablePivotScopeSnapshot = {
   canInspect: true,
   detailFields: ["amount"],
 };
-function table(data = rows, grouped = false, aggregateFilteredRows = false) {
+
+// Use the internal scheduler controls only for these tiny model fixtures.
+// Wall-clock preemption must not decide whether acquisition yields.
+function fixtureTiming(
+  transitionMaxUnitsPerSlice?: number,
+): Pick<
+  CreateLocalRowModelOptions<typeof columns, number>,
+  "transitionClock" | "transitionMaxUnitsPerSlice"
+> {
+  return { transitionClock: () => 0, transitionMaxUnitsPerSlice };
+}
+
+function table(
+  data = rows,
+  grouped = false,
+  aggregateFilteredRows = false,
+  transitionMaxUnitsPerSlice?: number,
+) {
   const model = createLocalRowModel({
     columns,
     rows: data,
+    ...fixtureTiming(transitionMaxUnitsPerSlice),
     aggregateFilteredRows,
     initialExpansion: { kind: "expanded" },
     query: {
@@ -258,6 +277,32 @@ test("fails closed for source, view, coverage and transition mismatches", () => 
   );
   expect(() => projectSheet({ ...source, busy: true }, grant)).toThrow("busy");
 });
+test("blocks review until both requested summary scopes have committed", async () => {
+  const source = {
+    ...table([...rows, { ...rows[0]!, id: 8, active: false }], true, false, 1),
+    summaries: {
+      filtered: { authority: "engine" },
+      all: { authority: "engine" },
+    },
+  } as const;
+  const release = source.model.acquireSummaryScopes!(["filtered", "all"]);
+  try {
+    expect(() => projectSheet(source, grant)).toThrow("unavailable");
+    await vi.waitFor(() => {
+      const { snapshot } = source.model.getState();
+      expect(snapshot.getSummary?.("filtered")).toBeDefined();
+      expect(snapshot.getSummary?.("all")).toBeDefined();
+    });
+    const sheet = projectSheet(source, grant);
+    expect([...sheet.validate()]).toHaveLength(6);
+    expect(sheet.cell(sheet.layout.rows - 2, 1)).toMatchObject({ value: 160 });
+    expect(sheet.cell(sheet.layout.rows - 1, 1)).toMatchObject({ value: 260 });
+  } finally {
+    release();
+    source.model.dispose();
+  }
+});
+
 test("uses pinned, folded layout, absolute model order, scope and distinct engine totals", () => {
   const source = table([...rows, { ...rows[0]!, id: 8, active: false }], true);
   source.model.acquireSummaryScopes!(["all", "filtered"]);
@@ -644,7 +689,11 @@ test("blocks a custom aggregate that can read an unrelated record field", () => 
     helper.accessor("amount", { type: "number", aggregate: custom }),
     columns[3],
   ] as const;
-  const model = createLocalRowModel({ columns: derived, rows });
+  const model = createLocalRowModel({
+    columns: derived,
+    rows,
+    ...fixtureTiming(),
+  });
   model.acquireSummaryScopes!(["all"]);
   const source = { ...table(), columns: derived, model };
   expect(() =>
@@ -705,6 +754,7 @@ test("date values keep their style while custom group and summary counts use int
   ] as const;
   const model = createLocalRowModel({
     columns: dated,
+    ...fixtureTiming(),
     rows: [{ ...rows[0]!, quarter: "1900-03-01" }],
     initialExpansion: { kind: "expanded" },
     query: { filters: [], sort: [], rowGroups: [{ columnId: "region" }] },
