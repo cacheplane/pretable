@@ -57,6 +57,43 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
     if (direction === "edit") return "Edit saved";
     return `${direction === "undo" ? "Undid" : "Redid"} ${gesture}${gesture === "paste" ? ` of ${count}` : ""}`;
   },
+  selectionStatisticsLabel: ({ part }) =>
+    ({
+      region: "Selection statistics",
+      metrics: "Selection metrics",
+      selection: "Selection",
+      sum: "Sum",
+      average: "Average",
+      min: "Min",
+      max: "Max",
+    })[part],
+  selectionStatisticsCount: ({ unit, count, formatted }) =>
+    `${formatted} ${count === 1 ? unit.slice(0, -1) : unit}`,
+  selectionStatisticsState: ({ state }) =>
+    ({
+      idle: "Select cells to see statistics",
+      pending: "Calculating…",
+      unavailable: "Statistics unavailable",
+      "multiple-columns": "Multiple columns",
+      "no-numbers": "No numbers",
+      overflow: "Outside numeric range",
+    })[state],
+  selectionStatisticsAnnouncement: ({
+    selection,
+    cells,
+    numbers,
+    reason,
+    metrics,
+  }) =>
+    [
+      selection,
+      cells,
+      numbers,
+      reason,
+      ...(metrics?.map(({ label, value }) => `${label} ${value}`) ?? []),
+    ]
+      .filter(Boolean)
+      .join(", ") + ".",
   summaryCaption: ({ scope, loaded }) =>
     scope === "filtered"
       ? loaded

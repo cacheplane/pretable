@@ -337,7 +337,10 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
     readonly id: infer TId extends PretableRowId;
 } ? TId : PretableRowId, const TColumns extends readonly {
     readonly id: string;
-}[] = readonly PretableColumn<TRow>[]>(props: PretableModelProps<TRow, TRowId, TColumns>): ReactElement;
+}[] = readonly PretableColumn<TRow>[]>(props: PretableModelProps<TRow, TRowId, TColumns> | (Omit<PretableSurfaceModelProps<TRow, TRowId, TColumns>, "viewportHeight" | "viewportStyle"> & {
+    readonly history?: never;
+    readonly selectionStatistics: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"]>;
+})): ReactElement;
 
 // @public
 export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends PretableRowId = TRow extends {
@@ -459,6 +462,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     rows: readonly TRow[];
     // (undocumented)
     rowSelectionColumn?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["rowSelectionColumn"];
+    // (undocumented)
+    selectionStatistics?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"];
     // (undocumented)
     summaries?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["summaries"];
     // (undocumented)
@@ -2996,6 +3001,7 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly query?: never;
     readonly onQueryChange?: never;
     readonly history?: never;
+    readonly selectionStatistics?: never;
     readonly pivot?: never;
     readonly excelExport?: never;
     readonly onPaste?: never;
@@ -3412,6 +3418,14 @@ export interface PretableSelectionState {
 }
 
 // @public
+export interface PretableSelectionStatistics<ColumnId extends string = string> {
+    readonly columns: readonly ColumnId[];
+    // (undocumented)
+    readonly coverage: "complete";
+    readonly generation: number;
+}
+
+// @public
 export type PretableSelectOption = {
     readonly value: string;
     readonly disabled?: boolean;
@@ -3702,6 +3716,28 @@ export interface PretableSurfaceMessages {
     selectAllLabel?: (args: {
         scope: "all" | "loaded";
     }) => string;
+    selectionStatisticsAnnouncement?: (input: {
+        selection: string;
+        cells?: string;
+        numbers?: string;
+        reason?: string;
+        metrics?: readonly {
+            label: string;
+            value: string;
+        }[];
+    }) => string;
+    selectionStatisticsCount?: (input: {
+        unit: "cells" | "numbers";
+        count: number;
+        formatted: string;
+    }) => string;
+    selectionStatisticsLabel?: (input: {
+        part: "region" | "metrics" | "selection" | "sum" | "average" | "min" | "max";
+    }) => string;
+    // (undocumented)
+    selectionStatisticsState?: (input: {
+        state: "idle" | "pending" | "unavailable" | "multiple-columns" | "no-numbers" | "overflow";
+    }) => string;
     // (undocumented)
     summaryCaption?: (input: {
         scope: "filtered" | "all";
@@ -3991,6 +4027,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     saveFile?: (file: PretableCsvFile) => void | Promise<void>;
     // (undocumented)
     selectFocusedRowOnArrowKey?: boolean;
+    selectionStatistics?: PretableSelectionStatistics<PretableSurfaceColumnId<TColumns>>;
     state?: PretableSurfaceState<TRowId, TColumns> | null;
     summaries?: PretableSummaries;
     tabBehavior?: "wrap-rows" | "exit";

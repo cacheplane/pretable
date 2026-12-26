@@ -187,6 +187,11 @@ export interface PretableBaseProps<
     TRowId,
     TColumns
   >["onGridReady"];
+  selectionStatistics?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["selectionStatistics"];
   summaries?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["summaries"];
   /** The data lifecycle phase driving the body-state blocks. */
   dataState?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["dataState"];
@@ -234,7 +239,23 @@ export function Pretable<
     : PretableRowId,
   const TColumns extends readonly { readonly id: string }[] =
     readonly PretableColumn<TRow>[],
->(props: PretableModelProps<TRow, TRowId, TColumns>): ReactElement;
+>(
+  props:
+    | PretableModelProps<TRow, TRowId, TColumns>
+    | (Omit<
+        PretableSurfaceModelProps<TRow, TRowId, TColumns>,
+        "viewportHeight" | "viewportStyle"
+      > & {
+        readonly history?: never;
+        readonly selectionStatistics: NonNullable<
+          PretableSurfaceSharedProps<
+            TRow,
+            TRowId,
+            TColumns
+          >["selectionStatistics"]
+        >;
+      }),
+): ReactElement;
 /** Drop-in grid with application-owned rows. @public */
 export function Pretable<
   TRow extends PretableRow = PretableRow,
@@ -259,7 +280,11 @@ export function Pretable<
   props:
     | PretableRemoteProps<TRow, TColumns>
     | PretableProps<TRow, TRowId, TColumns>
-    | PretableModelProps<TRow, TRowId, TColumns>,
+    | PretableModelProps<TRow, TRowId, TColumns>
+    | (Omit<
+        PretableSurfaceModelProps<TRow, TRowId, TColumns>,
+        "viewportHeight" | "viewportStyle"
+      > & { readonly history?: never }),
 ): ReactElement {
   const viewport = {
     viewportStyle: BENCHMARK_VIEWPORT_STYLE,

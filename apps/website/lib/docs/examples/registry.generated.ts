@@ -63,6 +63,7 @@ import pretableDropIn from "../../../content/examples/pretable-drop-in/example";
 import rangeSelection from "../../../content/examples/range-selection/example";
 import remoteGrouped from "../../../content/examples/remote-grouped/example";
 import remoteLive from "../../../content/examples/remote-live/example";
+import selectionStatistics from "../../../content/examples/selection-statistics/example";
 import serverDataOverview from "../../../content/examples/server-data-overview/example";
 import serverQueryOwnership from "../../../content/examples/server-query-ownership/example";
 import serverTotals from "../../../content/examples/server-totals/example";
@@ -317,6 +318,10 @@ export const exampleRegistry = {
   },
   "remote-live": {
     meta: remoteLive,
+    hasDemo: true,
+  },
+  "selection-statistics": {
+    meta: selectionStatistics,
     hasDemo: true,
   },
   "server-data-overview": {

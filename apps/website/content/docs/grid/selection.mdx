@@ -1,6 +1,6 @@
 ---
 title: Selection
-description: "Cell-range selection model, row selection, controlled state, and three-state checkbox column."
+description: "Select cells, check subtotals with selection statistics, and control cell ranges and row checkboxes independently."
 nav: Grid
 ---
 
@@ -66,7 +66,7 @@ const initialSelection: PretableSelectionFor<typeof columns> = {
 A few invariants worth knowing:
 
 - **IDs, not indices.** Ranges reference rows and columns by stable id (`getRowId`, `column.id`). Sort, filter, and column reorder do not invalidate the selection — the cells you selected stay selected even when their visual position changes.
-- **Focus has its own slice.** Surface focus is `{ ref, columnId }`, where `ref` is discriminated as `{ kind: "data", rowId }` or `{ kind: "group", groupId }`. A focused data cell is part of a range; group focus remains unambiguous even if a data row has the same serialized id. Collapsing selection (Esc, plain click) reduces data-cell ranges to a single cell at the focused address.
+- **Focus has its own slice.** Surface focus is `{ ref, columnId }`, where `ref` is discriminated as `{ kind: "data", rowId }` or `{ kind: "group", groupId }`. Group focus stays unambiguous even if a data row has the same serialized id. A plain click selects a single cell. Pressing Esc after selecting a range clears the selection and leaves focus in the grid.
 - **Multiple ranges allowed.** Cmd/Ctrl+click adds discontiguous ranges. The anchor moves to the most recent range start.
 
 ## Click + drag
@@ -83,9 +83,50 @@ Cell-level click semantics match Excel/Sheets — the same gestures you just tri
 
 Drag is suppressed when shift or cmd/ctrl is held on pointer-down — those click variants apply instead.
 
+## Selection statistics
+
+The five selected Amount cells below have a sum of **$160** and an average of **$40**. One cell is blank, so the average uses four numbers. Choose **Zero instead of blank** to include a fifth number. The sum stays at **$160** and the average falls to **$32**.
+
+<Example id="selection-statistics" />
+
+Click the first $20 amount and press **Shift+Down** twice. The selection now totals **$60**. The [Matching rows summary](/docs/grid/grouping#grand-totals-and-summary-rows) still covers all five orders. To check separate orders, click one amount and **Cmd/Ctrl+click** another. **Overlapping ranges** selects orders 1–3 and 3–4, counting order 3 once.
+
+### Enable statistics for local data
+
+Pass `selectionStatistics` to `<Pretable>` or `<PretableSurface>` when your app has the complete authorized dataset. The strip appears below the grid and any report summaries. It works with controlled and uncontrolled cell ranges.
+
+```tsx
+<PretableSurface
+  ariaLabel="Order amounts"
+  columns={columns}
+  rows={orders}
+  getRowId={(order) => order.id}
+  selectionStatistics={{
+    coverage: "complete",
+    columns: ["id", "amount"],
+    generation: 1,
+  }}
+  viewportHeight={460}
+/>
+```
+
+- **`coverage`** declares that you supplied the complete local input. Enforce row access before loading data. A local model must provide its committed schema and synchronous, pure accessors.
+- **`columns`** lists the column IDs approved for counts and arithmetic. Only include fields whose raw values are safe to summarize across every row and have consistent units. A mask, renderer, copy setting or export permission grants no access. If any selected column is missing from this list, the entire selection shows **Statistics unavailable** without counts.
+- **`generation`** is a nonnegative safe integer. Increment it when permissions or value semantics change, including values an accessor reads from a closure. Publish the new generation, immutable allowlist and data together. Revoking access clears previous results and announcements immediately.
+
+The strip stays hidden for manual windows (even at offset zero), partial results, unknown or estimated totals, managed remote data, external sorting or filtering, pivot output and drill-through.
+
+### What counts
+
+The strip reads committed cells in the visible row and column order, including cells scrolled out of view. It skips hidden columns, group rows, collapsed descendants, filtered-out rows and summaries. Row checkboxes, focus alone and uncommitted edits leave the figures unchanged.
+
+**Cells** includes blanks. **Numbers** counts finite JavaScript numbers in columns declared with `type: "number"`. Zero and negatives count. Numeric strings such as the order ID `"0001"` stay text. One selected cell shows only the cell count.
+
+With at least two cells in one column and at least one number, Pretable computes Sum, Average, Min and Max from the raw values. It rounds only the displayed results using the grid locale and the column’s native [number format](/docs/grid/number-formatting). Average divides by the number count. Mixed columns show both counts and **Multiple columns**. A text or all-blank selection shows **No numbers**. If arithmetic overflows, the counts remain with **Outside numeric range**.
+
 ## Checkbox column
 
-The grid above already has one — set `rowSelectionColumn={{ enabled: true }}` on `<PretableSurface>` for a left-pinned checkbox column with three-state header checkbox + per-row toggles.
+The first grid on this page already has one. Set `rowSelectionColumn={{ enabled: true }}` on `<PretableSurface>` for a left-pinned checkbox column with three-state header checkbox + per-row toggles.
 
 ```tsx
 <PretableSurface
@@ -177,7 +218,7 @@ export function ControlledGrid({ rows }: { rows: Row[] }) {
 }
 ```
 
-Each slice in `state` (`sort`, `filters`, `selection`, `focus`) is independently controlled — pass the slices you want to own, omit the rest. The engine still owns viewport, virtualization, and any uncontrolled slices. The example above uses exactly this pattern: its first caption is rendered straight from the controlled `selection` state, which is how it stays in lockstep with whatever you click or drag.
+Each slice in `state` (`sort`, `filters`, `selection`, `focus`) is independently controlled — pass the slices you want to own, omit the rest. The engine still owns viewport, virtualization, and any uncontrolled slices. The first grid on this page uses this pattern. Its first caption is rendered straight from the controlled `selection` state, which is how it stays in lockstep with whatever you click or drag.
 
 ### `state.selection` does not control the checkboxes
 
