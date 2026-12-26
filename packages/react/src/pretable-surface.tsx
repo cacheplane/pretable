@@ -68,6 +68,7 @@ import {
 } from "./components/context";
 import type { PretablePivotOptions } from "./pivot/messages";
 import { usePivotView } from "./pivot/use-pivot-view";
+import { SelectionStatisticsStrip } from "./selection-statistics/strip";
 import { SummaryRows } from "./summary-rows";
 import { useSummary } from "./use-summary";
 import type { PretableSummaries } from "./summary";
@@ -626,6 +627,34 @@ export interface PretableSurfaceMessages {
   ) => string;
   /** Button for explicitly discarding both stacks after a conflict. */
   historyClearLabel?: () => string;
+  /** Names of the statistics region, overflow area and visible labels. */
+  selectionStatisticsLabel?: (input: {
+    part:
+      "region" | "metrics" | "selection" | "sum" | "average" | "min" | "max";
+  }) => string;
+  /** Format and pluralize an entire count, including the localized number. */
+  selectionStatisticsCount?: (input: {
+    unit: "cells" | "numbers";
+    count: number;
+    formatted: string;
+  }) => string;
+  selectionStatisticsState?: (input: {
+    state:
+      | "idle"
+      | "pending"
+      | "unavailable"
+      | "multiple-columns"
+      | "no-numbers"
+      | "overflow";
+  }) => string;
+  /** One spoken sentence assembled from localized, formatted text. */
+  selectionStatisticsAnnouncement?: (input: {
+    selection: string;
+    cells?: string;
+    numbers?: string;
+    reason?: string;
+    metrics?: readonly { label: string; value: string }[];
+  }) => string;
   summaryCaption?: (input: {
     scope: "filtered" | "all";
     loaded: boolean;
@@ -1222,11 +1251,15 @@ export type PretableSurfaceRowChange<
   TColumns = readonly { readonly id: string }[],
 > = PretableTypedRowChange<TRow, TRowId, TColumns>;
 
-/**
- * Props for {@link PretableSurface}.
- *
- * @public
- */
+/** Authorize statistics on the complete local input. @public */
+export interface PretableSelectionStatistics<ColumnId extends string = string> {
+  readonly coverage: "complete";
+  /** Columns whose raw values can be summarized for every supplied row. */
+  readonly columns: readonly ColumnId[];
+  /** Increment with access or value semantics changes. Must be a nonnegative safe integer. */
+  readonly generation: number;
+}
+
 /** Props shared by both {@link PretableSurface} ownership modes. @public */
 export interface PretableSurfaceSharedProps<
   TRow extends PretableRow = PretableRow,
@@ -1262,6 +1295,10 @@ export interface PretableSurfaceSharedProps<
   onCollapsedColumnGroupIdsChange?: (next: readonly string[]) => void;
   /** Fixed read-only totals, independently configured for matching and all input rows. */
   summaries?: PretableSummaries;
+  /** Reserve a strip below report totals for selected local cells. */
+  selectionStatistics?: PretableSelectionStatistics<
+    PretableSurfaceColumnId<TColumns>
+  >;
   /** Consumer-owned presentation lifecycle for loaded data. */
   dataState?: PretableDataState;
   renderBodyState?: (input: {
@@ -1860,15 +1897,9 @@ const EMPTY_ROW_IDS: never[] = [];
  * million ids back that the engine's representation exists to avoid. Callers
  * that need to tell "everything" from "nothing" read `kind`, not `length`.
  */
-/**
- * A one-value store mirroring grid-core's `hideGroupedColumns`.
- *
- * Exists purely for hook order: the surface must READ the live value before
- * `usePretable` runs (see the call site), and the grid core does not exist
- * until it does. Holds `boolean | undefined` because the engine key is
- * genuinely absent until someone states a preference.
- */
-function createHideGroupedMirror(initial: boolean | undefined) {
+const noopSubscribe = () => () => {};
+/** One value published by the grid during a layout effect. */
+function createSurfaceMirror<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
@@ -1879,7 +1910,7 @@ function createHideGroupedMirror(initial: boolean | undefined) {
         listeners.delete(listener);
       };
     },
-    set(next: boolean | undefined) {
+    set(next: T) {
       if (next === value) return;
       value = next;
       for (const listener of [...listeners]) listener();
@@ -1991,6 +2022,7 @@ function LocalSurface<
   processing,
   resultMeta,
   summaries,
+  selectionStatistics,
   dataState,
   renderBodyState,
   allColumnsAutoWidth,
@@ -2208,6 +2240,18 @@ function LocalSurface<
   // nothing and be silently undefined at the first call site that wanted it.
   const effectiveMessages = useMemo<Required<PretableSurfaceMessages>>(
     () => ({
+      selectionStatisticsLabel:
+        messages?.selectionStatisticsLabel ??
+        defaultMessages.selectionStatisticsLabel,
+      selectionStatisticsCount:
+        messages?.selectionStatisticsCount ??
+        defaultMessages.selectionStatisticsCount,
+      selectionStatisticsState:
+        messages?.selectionStatisticsState ??
+        defaultMessages.selectionStatisticsState,
+      selectionStatisticsAnnouncement:
+        messages?.selectionStatisticsAnnouncement ??
+        defaultMessages.selectionStatisticsAnnouncement,
       summaryCaption:
         messages?.summaryCaption ?? defaultMessages.summaryCaption,
       summaryServerLabel:
@@ -2659,17 +2703,15 @@ function LocalSurface<
     },
     [summaryCount],
   );
+  const [statisticsHeight, setStatisticsHeight] = useState(0);
   const groupHeight = Math.max(24, leafHeaderHeight - 12);
   const groupOffset = columnGroupDepth * groupHeight;
   const headerHeight = leafHeaderHeight + groupOffset;
   const scrollViewportHeight = Math.max(
-    viewportHeight - groupPanelHeight - summaryHeight,
-    0,
+    viewportHeight - groupPanelHeight - summaryHeight - statisticsHeight,
+    statisticsHeight ? headerHeight + rowHeightFloor : 0,
   );
-  const bodyViewportHeight = Math.max(
-    viewportHeight - headerHeight - groupPanelHeight - summaryHeight,
-    0,
-  );
+  const bodyViewportHeight = Math.max(scrollViewportHeight - headerHeight, 0);
   // Depend on the primitive fields, not the rowSelectionColumn object: callers
   // typically pass it inline (`rowSelectionColumn={{ enabled: true }}`), so a new
   // object every render would churn effectiveColumns — and recreate the grid,
@@ -2761,7 +2803,7 @@ function LocalSurface<
    * is not available yet.
    */
   const [hideGroupedMirror] = useState(() =>
-    createHideGroupedMirror(hideGroupedColumns),
+    createSurfaceMirror(hideGroupedColumns),
   );
   const effectiveHideGroupedColumns = useSyncExternalStore(
     hideGroupedMirror.subscribe,
@@ -3045,6 +3087,22 @@ function LocalSurface<
     readonly requested: PretableRowSelectionState<TRowId>;
     readonly snapshot: object;
   } | null>(null);
+  const hostSelection = state?.selection;
+  const writeHostSelection = useCallback(() => {
+    if (hostSelection !== undefined) {
+      indexedGrid.setSelection({
+        rows: indexedGrid.getState().selection.rows,
+        ranges: hostSelection.ranges.map(inflateIndexedRange),
+        anchor:
+          hostSelection.anchor === null
+            ? null
+            : {
+                rowId: hostSelection.anchor.rowId,
+                columnId: hostSelection.anchor.columnId,
+              },
+      });
+    }
+  }, [hostSelection, indexedGrid]);
   useLayoutEffect(() => {
     if (state === null || state === undefined) return;
     if (state.focus !== undefined) {
@@ -3066,19 +3124,7 @@ function LocalSurface<
         });
       }
     }
-    if (state.selection !== undefined) {
-      indexedGrid.setSelection({
-        rows: indexedGrid.getState().selection.rows,
-        ranges: state.selection.ranges.map(inflateIndexedRange),
-        anchor:
-          state.selection.anchor === null
-            ? null
-            : {
-                rowId: state.selection.anchor.rowId,
-                columnId: state.selection.anchor.columnId,
-              },
-      });
-    }
+    writeHostSelection();
     if (state.rowSelection !== undefined) {
       const applied = appliedRowSelectionRef.current;
       if (
@@ -3127,7 +3173,7 @@ function LocalSurface<
         indexedGrid.setColumnPinned(columnId, pinned);
       }
     }
-  }, [indexedGrid, query, rowModelSnapshot, state]);
+  }, [indexedGrid, query, rowModelSnapshot, state, writeHostSelection]);
   const loadDistinctValues = useCallback(
     (columnId: string) =>
       // `PretableDistinctColumnIdOf<TColumns>` admits only columns whose value
@@ -4761,6 +4807,11 @@ function LocalSurface<
   // refs to find the latest inputs when starting the next gesture.
   const editColumnsRef = useRef(effectiveColumns);
   const visualOrderColumnsRef = useRef(columnsInVisualOrder);
+  const [acceptedCells] = useState(() =>
+    createSurfaceMirror<typeof indexedSnapshot.selection.ranges | undefined>(
+      undefined,
+    ),
+  );
   const editRowModelSnapshotRef = useRef(rowModelSnapshot);
   const onRowChangeRef = useRef(onRowChange);
   const beforeRowChangeRef = useRef(beforeRowChange);
@@ -5166,7 +5217,7 @@ function LocalSurface<
         if (!lease.reserve(128 + columns.length * 64)) return;
       }
       const anchored = resolvePasteAnchor(
-        currentGridSnapshot.selection.ranges,
+        acceptedCells.getState() ?? currentGridSnapshot.selection.ranges,
         currentGridSnapshot.focus,
         pasteSnapshot,
         columns,
@@ -5451,6 +5502,7 @@ function LocalSurface<
     [
       indexed.rowModel,
       indexedGrid,
+      acceptedCells,
       model,
       scheduleAnnouncement,
       history,
@@ -5795,6 +5847,54 @@ function LocalSurface<
     return { dataColumns, idxById, rangeColumnIds };
   }, [columnsInVisualOrder]);
 
+  const showStatistics =
+    selectionStatistics !== undefined &&
+    !pivotView.visible &&
+    resultMeta?.window === undefined &&
+    (resultMeta?.total === undefined ||
+      (resultMeta.total.kind === "exact" &&
+        resultMeta.total.count === loadedRowCount)) &&
+    processing?.filter !== "external" &&
+    processing?.sort !== "external" &&
+    !(
+      summaries?.all?.authority === "engine" &&
+      summaries.all.completeness === "partial"
+    ) &&
+    !(
+      summaries?.filtered?.authority === "engine" &&
+      summaries.filtered.completeness === "partial"
+    ) &&
+    indexed.rowModel.canPivot?.() === true;
+
+  // Read the engine after the host's layout write-back and column group
+  // reconciliation. A declined or deferred callback leaves this slice intact,
+  // without replacing the anchor the engine needs for the next drag event.
+  const controlledSelection = showStatistics ? hostSelection : undefined;
+  const fold = controlledSelection ? groupHeaders.collapsed : undefined;
+  const priorFold = useRef(fold);
+  const acceptedRanges = useSyncExternalStore(
+    controlledSelection ? acceptedCells.subscribe : noopSubscribe,
+    acceptedCells.getState,
+    acceptedCells.getState,
+  );
+  useLayoutEffect(() => {
+    // Re-entering Table, enabling the strip or folding headers can leave
+    // an old proposal in the engine even though the host value is stable.
+    if (fold && fold !== priorFold.current) writeHostSelection();
+    priorFold.current = fold;
+    acceptedCells.set(
+      controlledSelection ? indexedGrid.getState().selection.ranges : undefined,
+    );
+  }, [
+    acceptedCells,
+    controlledSelection,
+    indexedGrid,
+    rowModelSnapshot,
+    fold,
+    writeHostSelection,
+  ]);
+  const paintRanges =
+    (controlledSelection && acceptedRanges) ?? indexedSnapshot.selection.ranges;
   const { fullySelectedRowIds, indeterminateRowIds } = useMemo<{
     fullySelectedRowIds: Set<PretableRowId>;
     indeterminateRowIds: Set<PretableRowId>;
@@ -5815,7 +5915,7 @@ function LocalSurface<
         continue;
       }
       let intersects = false;
-      for (const range of indexedSnapshot.selection.ranges) {
+      for (const range of paintRanges) {
         // Row containment on DATASET position, so a row's own aria-selected
         // agrees with the cells inside it once the range's endpoints have
         // been evicted. Probing with the range's OWN start column makes the
@@ -5855,7 +5955,7 @@ function LocalSurface<
     };
   }, [
     dataColumnIndex,
-    indexedSnapshot.selection.ranges,
+    paintRanges,
     indexedSnapshot.selection.rows,
     indexedGrid,
     renderSnapshot.rows,
@@ -5936,7 +6036,7 @@ function LocalSurface<
   // and only the ~18 actually-rendered cells call this.
   const isCellSelected = useCallback(
     (rowId: PretableRowId, columnId: string): boolean => {
-      const ranges = snapshot.selection.ranges;
+      const ranges = paintRanges;
       // The SEPARATE sparse row-selection program the checkbox column drives.
       // It never depended on a range's endpoints resolving and is untouched by
       // eviction; it stays exactly where it was, ahead of everything below.
@@ -5953,7 +6053,7 @@ function LocalSurface<
         // for the loaded rows in the middle of its span.
         if (
           rangeContainsCell(
-            inflateIndexedRange(range),
+            range,
             ref,
             columnId,
             rowModelSnapshot,
@@ -5971,7 +6071,7 @@ function LocalSurface<
       indexedGrid,
       rowModelSnapshot,
       selectionWindow,
-      snapshot.selection.ranges,
+      paintRanges,
     ],
   );
 
@@ -6718,9 +6818,11 @@ function LocalSurface<
                   columnId: copyColumns.at(-1)!.id,
                 },
               }));
+          const currentRanges =
+            acceptedCells.getState() ?? currentSelection.ranges;
           const copyRanges =
-            currentSelection.ranges.length > 0
-              ? currentSelection.ranges
+            currentRanges.length > 0
+              ? currentRanges
               : currentSelection.rows.kind === "all" &&
                   copyColumns[0] !== undefined &&
                   copyColumns.at(-1) !== undefined
@@ -8592,51 +8694,83 @@ function LocalSurface<
   // `role="grid"`/`"treegrid"` (whose children must be rows and rowgroups, so a
   // listbox of chips there is invalid ARIA) and `minWidth: totalWidth` on its
   // content, which would scroll the panel sideways with the data.
-  const verticalStack =
-    !groupPanelEnabled && summaryCount === 0 ? (
-      viewportWithDataState
-    ) : (
-      <div
-        data-pretable-group-panel-wrapper={groupPanelEnabled ? "" : undefined}
-        data-pretable-summary-wrapper={summaryCount > 0 ? "" : undefined}
-        style={getGroupPanelWrapperStyle(viewportHeight)}
-      >
-        {groupPanelEnabled ? (
-          <GroupPanel
-            containerRef={groupPanelRef}
-            // Only a header drag reports in from out here; the panel's own chip
-            // drag tracks its insertion index internally.
-            dropIndicatorIndex={reorderDrag?.groupInsertIndex ?? null}
-            emptyMessage={groupPanel?.emptyMessage}
-            focusManagedExternally
-            height={groupPanelHeight}
-            labelForColumn={labelForColumn}
-            onChange={applyRowGroups}
-            rowGroups={snapshot.rowGroups}
-          />
-        ) : null}
-        {viewportWithDataState}
-        {summaryCount > 0 && summaries ? (
-          <SummaryRows
-            summaries={resolvedSummaries}
-            descriptors={summaries}
-            columnCount={drawnColumns.length}
-            columns={renderSnapshot.columns}
-            columnsById={columnsById}
-            aggregateIds={summaryAggregateIds}
-            viewportRef={viewportRef}
-            viewportWidth={viewportWidth}
-            totalWidth={renderSnapshot.totalWidth}
-            rowHeight={rowHeightFloor}
-            liveWidth={dragLiveWidth}
-            valueFormatters={valueFormatters}
-            messages={effectiveMessages}
-            loadedOnly={summaryLoadedOnly}
-            onHeightChange={onSummaryHeightChange}
-          />
-        ) : null}
-      </div>
-    );
+  const statisticsStrip = showStatistics ? (
+    <SelectionStatisticsStrip
+      request={{
+        model: indexed.rowModel,
+        grid: indexedGrid,
+        snapshot: rowModelSnapshot,
+        ranges: paintRanges,
+        controlled: !!controlledSelection,
+        schema: authoritativeColumns,
+        columns: columnsInVisualOrder,
+        grant: selectionStatistics,
+        phase:
+          rejectedWrites.rows ||
+          rejectedWrites.derivations ||
+          rejectedWrites.query ||
+          indexed.status.kind === "error" ||
+          indexed.status.kind === "disposed"
+            ? "unavailable"
+            : indexed.status.kind === "rebuilding" ||
+                summarySnapshot !== rowModelSnapshot
+              ? "rebuilding"
+              : "ready",
+      }}
+      viewportRef={viewportRef}
+      numberFormats={valueFormatters.numbers}
+      locale={locale}
+      messages={effectiveMessages}
+      onHeightChange={setStatisticsHeight}
+    />
+  ) : null;
+  const bare = !groupPanelEnabled && summaryCount === 0;
+  const verticalStack = bare ? (
+    viewportWithDataState
+  ) : (
+    <div
+      data-pretable-group-panel-wrapper={groupPanelEnabled ? "" : undefined}
+      data-pretable-summary-wrapper={summaryCount > 0 ? "" : undefined}
+      data-pretable-statistics-wrapper={showStatistics ? "" : undefined}
+      style={getGroupPanelWrapperStyle(viewportHeight)}
+    >
+      {groupPanelEnabled ? (
+        <GroupPanel
+          containerRef={groupPanelRef}
+          // Only a header drag reports in from out here; the panel's own chip
+          // drag tracks its insertion index internally.
+          dropIndicatorIndex={reorderDrag?.groupInsertIndex ?? null}
+          emptyMessage={groupPanel?.emptyMessage}
+          focusManagedExternally
+          height={groupPanelHeight}
+          labelForColumn={labelForColumn}
+          onChange={applyRowGroups}
+          rowGroups={snapshot.rowGroups}
+        />
+      ) : null}
+      {viewportWithDataState}
+      {summaryCount > 0 && summaries ? (
+        <SummaryRows
+          summaries={resolvedSummaries}
+          descriptors={summaries}
+          columnCount={drawnColumns.length}
+          columns={renderSnapshot.columns}
+          columnsById={columnsById}
+          aggregateIds={summaryAggregateIds}
+          viewportRef={viewportRef}
+          viewportWidth={viewportWidth}
+          totalWidth={renderSnapshot.totalWidth}
+          rowHeight={rowHeightFloor}
+          liveWidth={dragLiveWidth}
+          valueFormatters={valueFormatters}
+          messages={effectiveMessages}
+          loadedOnly={summaryLoadedOnly}
+          onHeightChange={onSummaryHeightChange}
+        />
+      ) : null}
+      {statisticsStrip}
+    </div>
+  );
 
   // `sections: []` means "no sections" — rail hidden, pane closed, the panel
   // effectively off (spec: equivalent to `toolPanel={false}`, reachable from a
@@ -8702,6 +8836,7 @@ function LocalSurface<
         {controls}
         {review}
         {pivotView.area(verticalStack, history ? liveRegion : null)}
+        {bare && statisticsStrip}
       </PretableComponentsProvider>
     );
   }
@@ -8725,9 +8860,18 @@ function LocalSurface<
       >
         <div
           data-pretable-tool-grid-area=""
-          style={getToolPanelGridAreaStyle()}
+          style={
+            showStatistics && bare && !pivot
+              ? {
+                  ...getToolPanelGridAreaStyle(),
+                  maxHeight: viewportHeight,
+                  overflowY: "auto",
+                }
+              : getToolPanelGridAreaStyle()
+          }
         >
           {pivotView.area(verticalStack, history ? liveRegion : null)}
+          {bare && statisticsStrip}
         </div>
         {toolPanelSections.length > 0 && (
           <ToolPanel

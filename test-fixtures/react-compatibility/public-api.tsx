@@ -63,6 +63,11 @@ export function CompatibilityGrid() {
         columns={columns}
         getRowId={(row) => row.id}
         locale={locale}
+        selectionStatistics={{
+          coverage: "complete",
+          columns: ["name"],
+          generation: 1,
+        }}
         rows={rows}
         excelExport={excelExport}
         onGridReady={(grid) => {

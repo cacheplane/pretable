@@ -51,9 +51,30 @@ const excelExport = createExcelExport({
 });
 const grid = createElement(PretableSurface, {
   ariaLabel: "People",
-  rows: [{ id: "1", name: "Ada" }],
+  rows: [
+    { id: "1", name: "Ada" },
+    { id: "2", name: "Grace" },
+  ],
   columns: [{ id: "name", header: "Name" }],
-  viewportHeight: 160,
+  viewportHeight: 260,
+  selectionStatistics: {
+    coverage: "complete",
+    columns: ["name"],
+    generation: 1,
+  },
+  state: {
+    selection: {
+      anchor: null,
+      ranges: [
+        {
+          startRowId: "1",
+          endRowId: "2",
+          startColumnId: "name",
+          endColumnId: "name",
+        },
+      ],
+    },
+  },
   excelExport,
   onGridReady: (handle) => {
     gridRef.current = handle;
@@ -146,6 +167,13 @@ await waitFor(
 );
 const afterInteraction = container.querySelector("[data-value]")?.textContent;
 await waitFor(() => gridRef.current !== null, "hydrated grid handle");
+await waitFor(
+  () =>
+    container
+      .querySelector('[aria-label="Selection statistics"]')
+      ?.textContent.includes("No numbers"),
+  "selection statistics after hydration",
+);
 if (reads !== 0) throw new Error("Export scope read before review");
 container.querySelector("[data-pretable-excel-button]").click();
 await waitFor(

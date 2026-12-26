@@ -20,6 +20,7 @@ export type {
 
 // Components
 export { Pretable } from "./pretable";
+export type { PretableSelectionStatistics } from "./pretable-surface";
 export { PretableSurface } from "./pretable-surface";
 export { PretableRemoteUpdates } from "./remote-updates";
 export type { PretableRemoteUpdatesProps } from "./remote-updates";

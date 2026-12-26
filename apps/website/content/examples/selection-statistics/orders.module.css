@@ -1,0 +1,45 @@
+.toolbar,
+.title,
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pt-text-secondary, inherit);
+  font: 13px/1.5 var(--pretable-font-sans);
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-block-end: 12px;
+}
+
+.title strong {
+  color: var(--pt-text-primary, inherit);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+[data-density="compact"] .toolbar label {
+  flex: 1 0 100%;
+}
+
+[data-density="compact"] .toolbar select {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.toolbar select {
+  padding-inline: 10px;
+  min-height: 34px;
+  color: var(--pretable-text-cell);
+  background: var(--pretable-bg-grid);
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: var(--pretable-radius-control);
+  font-weight: 500;
+}
+
+.toolbar select:focus-visible {
+  outline: 2px solid var(--pretable-focus-ring);
+  outline-offset: 2px;
+}

@@ -49,6 +49,11 @@ export function WorkbookGrid() {
         columns={columns}
         rows={rows}
         viewportHeight={200}
+        selectionStatistics={{
+          coverage: "complete",
+          columns: ["name"],
+          generation: 1,
+        }}
         excelExport={excelExport}
         onGridReady={(grid) => {
           gridRef.current = grid;
