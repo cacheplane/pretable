@@ -93,16 +93,16 @@ registry and `apps/website/e2e/selection-statistics.spec.ts`.
 
 ### 4. Performance evidence and delivery
 
-- [ ] In `scripts/bench-selection-statistics.mjs` exercise the real
+- [x] In `scripts/bench-selection-statistics.mjs` exercise the real
       calculation on 100k and 1M records, wide mixed columns, 1,000 overlaps,
       drag reversal and revision cancellation. Assert exact results, bounded
       reads, command p95 and maximum slice at most 8 ms. Report elapsed and
       memory separately. Record observations and limitations under
       `status/milestones/2026-12-26-selection-statistics/README.md`.
-- [ ] Run `node scripts/bench-selection-statistics.mjs` and check mounted
+- [x] Run `node scripts/bench-selection-statistics.mjs` and check mounted
       grid regressions against baseline. Review disabled behavior, scroll
       and anchor stability. Add a minor React changeset under `.changeset/`.
-- [ ] Use a local Playwright fixture with the built React package to exercise
+- [x] Use a local Playwright fixture with the built React package to exercise
       a bare grid, both summary scopes, group and tool panels, pinned columns
       and short heights in Chromium, WebKit and Firefox. Verify focus, bounds,
       scroll anchors, counts and no layout jump during selection. Record

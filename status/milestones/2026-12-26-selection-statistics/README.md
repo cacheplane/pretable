@@ -29,3 +29,25 @@ With long translated labels and an unusually wide amount, WebKit originally focu
 All five interactive cases passed on the production build in Chromium, WebKit and Firefox. Chrome smoke testing extended the selection with Shift+Down, checked focus on order 0004, cleared with Escape, and dragged in reverse. Three $20 amounts produced a $60 subtotal and a $160 Matching rows total. On a narrow screen, choosing zero instead of a blank changed the average from $40 to $32. Restricted access removed both counts and all four measures.
 
 Inspecting the dark grid on a light page revealed that a translucent tint let the page background through the strip. The corrected tint mixes the theme’s focus color with the grid surface. The toolbar uses the surrounding documentation colors. Narrow screens keep the picker aligned to the end of the grid.
+
+## Isolated Chromium measurements
+
+[GitHub Actions run 52025085542](https://github.com/cacheplane/pretable/actions/runs/52025085542) used Chromium 160.0.8195.19 on Ubuntu. The validation branch added only the runner workflow to feature commit `d6e45cd3`. Reproduce with `node scripts/bench-selection-statistics.mjs` after building the package dependencies and installing Playwright Chromium.
+
+Each row measures a burst of 20 requests with one final answer. The revision case adds a replacement. Command p95 measures synchronous calculator launch and cancellation. The longest slice includes scheduler checks, preparation, reads and requeueing. Both have an 8 ms limit. Active time sums these turns. Elapsed time includes waiting and, for the revision test, replacing a record. These measurements exclude React authorization and rendering, input dispatch, layout and paint. Heap figures are sampled post-GC deltas in bytes from a separate replay, including the first, middle, final and settled turns. They estimate retained memory and do not capture every transient allocation.
+
+| Workload                 | Command p95 (ms) | Longest slice (ms) | Active (ms) | Elapsed (ms) | Final reads | Cancelled reads | Peak heap delta | Settled delta |
+| ------------------------ | ---------------: | -----------------: | ----------: | -----------: | ----------: | --------------: | --------------: | ------------: |
+| 100,000 amounts          |            0.035 |              2.445 |      94.915 |       98.070 |     100,000 |               0 |          62,652 |        15,876 |
+| 1 million amounts        |            0.050 |              5.980 |   1,317.995 |    1,328.465 |   1,000,000 |               0 |          78,412 |        73,544 |
+| 10,000 rows × 64 columns |            0.030 |              2.160 |     106.055 |      107.145 |     320,000 |               0 |          75,264 |        75,264 |
+| 1,000 overlapping ranges |            0.015 |              2.400 |      95.565 |       96.720 |     100,000 |               0 |         108,624 |        74,776 |
+| Denied                   |            0.035 |              0.180 |       0.180 |        0.420 |           0 |               0 |          71,580 |        71,580 |
+| Drag reversal            |            0.080 |              2.245 |      74.460 |      137.140 |      50,000 |          40,417 |          16,940 |        16,924 |
+| Revision change          |            0.040 |              2.190 |      93.395 |       96.945 |     100,000 |             763 |          88,280 |        88,264 |
+
+Cancelled reads occurred before supersession. There were no stale publications or text accessor calls. The mixed case counted 640,000 cells and 256,000 numbers. Both grouped and flat pivot scrolling passed 120-frame checks at 16.8 ms p95 against a measured 16.7 ms refresh interval and 16.95 ms frame budget. Both recorded zero gaps, zero drift and 17 mounted rows.
+
+## Local verification
+
+The new tests passed alongside selection, windowing, summaries and clipboard regressions. The existing range selection, summary, pivot and Excel browser suites passed all 34 cases in Chromium and WebKit. The production build, API report, public types, packed consumers and React 18 and 19 compatibility checks passed. One of the 726 website tests reached its 30-second timeout during concurrent work. The unchanged ScaleGrid test passed separately in 19.38 seconds.
