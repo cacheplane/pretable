@@ -1,28 +1,82 @@
 import { JSDOM } from "jsdom";
-import { createElement, useState } from "react";
-import { hydrateRoot } from "react-dom/client";
+import { createElement, Fragment, useState } from "react";
 import { renderToString } from "react-dom/server";
 
-import {
+import { createExcelExport, ExcelExportButton } from "@pretable/react/excel";
+
+const dom = new JSDOM('<div id="root"></div>', {
+  pretendToBeVisual: true,
+  url: "https://pretable.invalid/",
+});
+// React 18 detects native input support once, when React DOM loads. Load
+// the browser renderer with a DOM, then import and render the grid without
+// browser globals, as on a server.
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+const { hydrateRoot } = await import("react-dom/client");
+delete globalThis.document;
+delete globalThis.window;
+
+const {
   PretableBadge,
   PretableOverlayProvider,
   PretableCheckbox,
   PretableSelect,
   PretableTextInput,
   PretableTextarea,
-} from "@pretable/react";
+  PretableSurface,
+} = await import("@pretable/react");
+
+const gridRef = { current: null };
+const grant = {
+  sourceId: "people",
+  generation: 1,
+  coverage: "complete",
+  views: ["table"],
+  fields: ["name"],
+};
+let reads = 0;
+const excelExport = createExcelExport({
+  sourceId: grant.sourceId,
+  scope: {
+    getSnapshot: () => {
+      reads++;
+      return grant;
+    },
+    subscribe: () => () => {},
+  },
+  createWorker() {
+    throw new Error("A review must not create a worker");
+  },
+});
+const grid = createElement(PretableSurface, {
+  ariaLabel: "People",
+  rows: [{ id: "1", name: "Ada" }],
+  columns: [{ id: "name", header: "Name" }],
+  viewportHeight: 160,
+  excelExport,
+  onGridReady: (handle) => {
+    gridRef.current = handle;
+  },
+});
 
 function CompatibilityApp() {
   const [count, setCount] = useState(0);
   return createElement(
-    "button",
-    {
-      "data-count": String(count),
-      onClick: () => setCount((value) => value + 1),
-      type: "button",
-    },
-    createElement(PretableBadge, { tone: "positive" }, "Ready"),
-    createElement("span", { "data-value": "" }, String(count)),
+    Fragment,
+    null,
+    createElement(
+      "button",
+      {
+        "data-count": String(count),
+        onClick: () => setCount((value) => value + 1),
+        type: "button",
+      },
+      createElement(PretableBadge, { tone: "positive" }, "Ready"),
+      createElement("span", { "data-value": "" }, String(count)),
+    ),
+    createElement(ExcelExportButton, { gridRef }),
+    grid,
   );
 }
 
@@ -34,15 +88,17 @@ if (
   throw new Error(`Unexpected server markup: ${serverMarkup}`);
 }
 
-const dom = new JSDOM(`<div id="root">${serverMarkup}</div>`, {
-  pretendToBeVisual: true,
-  url: "https://pretable.invalid/",
-});
+const container = dom.window.document.getElementById("root");
+container.innerHTML = serverMarkup;
 const previousGlobals = new Map();
 for (const [name, value] of Object.entries({
   Event: dom.window.Event,
   HTMLElement: dom.window.HTMLElement,
   MouseEvent: dom.window.MouseEvent,
+  MutationObserver: dom.window.MutationObserver,
+  getComputedStyle: dom.window.getComputedStyle,
+  requestAnimationFrame: dom.window.requestAnimationFrame,
+  cancelAnimationFrame: dom.window.cancelAnimationFrame,
   Node: dom.window.Node,
   document: dom.window.document,
   navigator: dom.window.navigator,
@@ -65,7 +121,6 @@ dom.window.addEventListener("error", onError);
 const onUnhandledRejection = (reason) => unexpectedErrors.push(String(reason));
 process.on("unhandledRejection", onUnhandledRejection);
 
-const container = dom.window.document.getElementById("root");
 const root = hydrateRoot(container, createElement(CompatibilityApp), {
   onRecoverableError(error) {
     recoverableErrors.push(String(error));
@@ -90,6 +145,20 @@ await waitFor(
   "hydrated interaction",
 );
 const afterInteraction = container.querySelector("[data-value]")?.textContent;
+await waitFor(() => gridRef.current !== null, "hydrated grid handle");
+if (reads !== 0) throw new Error("Export scope read before review");
+container.querySelector("[data-pretable-excel-button]").click();
+await waitFor(
+  () => container.querySelector("dialog table") !== null,
+  "Excel preview",
+);
+if (!container.querySelector("dialog table").textContent.includes("Ada"))
+  throw new Error("Missing Excel preview");
+container.querySelector("dialog button").click();
+await waitFor(
+  () => !container.querySelector("dialog"),
+  "Excel dialog dismissal",
+);
 // Exercise the composed refs in the packed package under every supported
 // runtime. A cleanup-returning consumer callback must work through the kit's
 // adapter even on React 18, where the DOM ref itself must return void.

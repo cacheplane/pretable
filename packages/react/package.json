@@ -30,9 +30,42 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./excel": {
+      "import": {
+        "types": "./dist/excel.d.mts",
+        "default": "./dist/excel.mjs"
+      },
+      "require": {
+        "types": "./dist/excel.d.cts",
+        "default": "./dist/excel.cjs"
+      }
+    },
+    "./excel-worker": {
+      "import": {
+        "types": "./dist/excel-worker.d.mts",
+        "default": "./dist/excel-worker.mjs"
+      },
+      "require": {
+        "types": "./dist/excel-worker.d.cts",
+        "default": "./dist/excel-worker.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
-  "sideEffects": false,
+  "typesVersions": {
+    "*": {
+      "excel": [
+        "./dist/excel.d.mts"
+      ],
+      "excel-worker": [
+        "./dist/excel-worker.d.mts"
+      ]
+    }
+  },
+  "sideEffects": [
+    "./dist/excel-worker.mjs",
+    "./dist/excel-worker.cjs"
+  ],
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
     "react-dom": "^18.0.0 || ^19.0.0"
@@ -46,6 +79,7 @@
     "@pretable-internal/grid-core": "workspace:*",
     "@pretable-internal/row-model": "workspace:*",
     "@pretable-internal/renderer-dom": "workspace:*",
+    "fflate": "0.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

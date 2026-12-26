@@ -3284,3 +3284,360 @@
     }
   }
 }
+
+@layer pretable {
+  :where(
+    [data-pretable-excel],
+    [data-pretable-excel] *,
+    [data-pretable-excel-button]
+  ) {
+    box-sizing: border-box;
+  }
+  :where([data-pretable-excel], [data-pretable-excel-button]) {
+    font: var(--pretable-font-size-header)/1.45 var(--pretable-font-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-grid);
+  }
+  :where([data-pretable-excel]) {
+    --pt-pad: 20px;
+    --pt-line: var(--pretable-rule-header);
+    --pt-edge: color-mix(
+      in srgb,
+      var(--pretable-rule-strong) 80%,
+      var(--pretable-bg-grid)
+    );
+    --pt-leaf: color-mix(
+      in srgb,
+      var(--pretable-positive) 10%,
+      var(--pretable-bg-grid)
+    );
+    width: 676px;
+    max-width: calc(min(100%, 100vw) - 32px);
+    max-height: calc(min(100%, 100dvh) - 32px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    padding: 0;
+    margin: auto;
+    border: 1px solid var(--pt-edge);
+    border-radius: calc(var(--pretable-radius) + 6px);
+    box-shadow: var(--pretable-shadow-overlay);
+  }
+  :where([data-pretable-excel])::backdrop {
+    background: rgb(0 0 0 / 30%);
+  }
+  :where([data-pretable-excel] button, [data-pretable-excel-button]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 14px;
+    gap: 8px;
+    font: 500 var(--pretable-font-size-cell)/1.35 var(--pretable-font-sans);
+    font-size: calc(var(--pretable-font-size-cell) - 1px);
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-grid);
+    border: 1px solid var(--pretable-rule-header);
+    border-radius: calc(var(--pretable-radius-control, 6px) + 2px);
+    cursor: pointer;
+  }
+  :where([data-pretable-excel-button]) {
+    min-height: 32px;
+    padding-inline: 10px;
+  }
+  :where(
+    [data-pretable-excel] button:hover,
+    [data-pretable-excel-button]:hover
+  ) {
+    background: var(--pretable-bg-hover);
+  }
+  :where([data-pretable-excel] [data-primary]) {
+    color: var(--pretable-bg-grid);
+    background: var(--pretable-focus-ring);
+    border-color: transparent;
+  }
+  :where([data-pretable-excel] [data-primary]:enabled:hover) {
+    background: color-mix(
+      in srgb,
+      var(--pretable-focus-ring) 91%,
+      var(--pretable-text-cell)
+    );
+  }
+  :where(
+    [data-pretable-excel] button:disabled,
+    [data-pretable-excel-button]:disabled
+  ) {
+    opacity: 0.55;
+    cursor: default;
+  }
+  :where(
+    [data-pretable-excel] button:focus-visible,
+    [data-pretable-excel-button]:focus-visible,
+    .pt-excel-field div:focus-within,
+    .pt-excel-scroll:focus-visible
+  ) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: 1px;
+  }
+  :where(.pt-excel-scroll:focus-visible) {
+    outline-offset: -2px;
+  }
+  :where(
+    .pt-excel-header,
+    .pt-excel-actions,
+    .pt-excel-line,
+    .pt-excel-field div,
+    .pt-excel-note,
+    .pt-excel-progress,
+    .pt-excel-strip
+  ) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--pretable-text-dim);
+  }
+  :where(.pt-excel-header) {
+    gap: 12px;
+    padding: var(--pt-pad);
+  }
+  :where(.pt-excel-header h2) {
+    margin: 0 0 3px;
+    font: 600 calc(var(--pretable-font-size-cell) + 5px)/1.25
+      var(--pretable-font-sans);
+    letter-spacing: -0.025em;
+    color: var(--pretable-text-cell);
+  }
+  :where(.pt-excel-mark) {
+    width: 42px;
+    height: 46px;
+    flex: none;
+    color: var(--pretable-positive);
+  }
+  :where(.pt-excel-close) {
+    flex: none;
+    width: 34px;
+    padding: 0;
+    margin-inline-start: auto;
+    border-color: transparent;
+    color: var(--pretable-text-dim);
+  }
+  :where(.pt-excel-body, .pt-excel-field, .pt-excel-status) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  :where(.pt-excel-body) {
+    gap: 16px;
+    padding: 0 var(--pt-pad) var(--pt-pad);
+  }
+  :where(.pt-excel-status:empty) {
+    position: absolute;
+  }
+  :where(.pt-excel-status [data-ready]) {
+    color: var(--pretable-positive);
+  }
+  :where(.pt-excel-field) {
+    gap: 6px;
+  }
+  :where(.pt-excel-field label, .pt-excel-line strong) {
+    color: var(--pretable-text-cell);
+    font-weight: 600;
+  }
+  :where(.pt-excel-field div) {
+    min-height: 38px;
+    padding-inline: 12px;
+    border: 1px solid var(--pt-edge);
+    border-radius: 8px;
+  }
+  :where(.pt-excel-field input) {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    padding-block: 8px;
+    color: var(--pretable-text-cell);
+    background: transparent;
+    font: 400 var(--pretable-font-size-cell)/20px var(--pretable-font-sans);
+  }
+  :where(.pt-excel-field div span) {
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--pt-line);
+  }
+  :where(.pt-excel-field [role="alert"]) {
+    color: var(--pretable-text-error);
+  }
+  :where(.pt-excel-line) {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  :where(.pt-excel-omitted) {
+    color: var(--pretable-text-dim);
+  }
+  :where(.pt-excel-book) {
+    margin-block-start: 8px;
+    border: 1px solid var(--pt-line);
+    border-radius: var(--pretable-radius);
+    overflow: hidden;
+  }
+  :where(.pt-excel-scroll) {
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  :where(.pt-excel-scroll table) {
+    width: 100%;
+    border-spacing: 0;
+    border-collapse: separate;
+    table-layout: fixed;
+    font: inherit;
+    color: inherit;
+  }
+  :where(.pt-excel-scroll th, .pt-excel-scroll td) {
+    height: 36px;
+    padding: 5px 8px;
+    text-align: start;
+    vertical-align: middle;
+    font-weight: 400;
+    line-height: 1.28;
+    white-space: pre-wrap;
+    background: var(--pretable-bg-grid);
+    border-inline-end: 1px solid var(--pt-line);
+    border-block-end: 1px solid var(--pt-line);
+  }
+  /* Keep the full text in the accessibility tree, including paragraphs.
+     Only the painted sample is bounded. The worksheet keeps every line. */
+  :where(.pt-excel-scroll :is(td, th) > span) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    max-block-size: 3.84em;
+    overflow: hidden;
+  }
+  :where(.pt-excel-scroll [data-end]) {
+    text-align: end;
+  }
+  :where(.pt-excel-scroll [data-labels] tr > :first-child) {
+    position: sticky;
+    inset-inline-start: 0;
+    text-align: start;
+  }
+  :where(
+    .pt-excel-scroll th,
+    .pt-excel-scroll [data-total] > *,
+    .pt-excel-scroll [data-margin]
+  ) {
+    background: var(--pretable-bg-header);
+    font-weight: 600;
+  }
+  :where(.pt-excel-scroll [data-band] th) {
+    height: 32px;
+    color: var(--pretable-text-dim);
+    border-block-end-color: var(--pt-edge);
+  }
+  :where(.pt-excel-scroll [data-band] th:not(:first-child)) {
+    border-inline-end-color: transparent;
+  }
+  :where(.pt-excel-scroll [data-divider]) {
+    border-inline-end-color: var(--pt-edge);
+  }
+  :where(.pt-excel-scroll tr > :last-child) {
+    border-inline-end: none;
+  }
+  :where(.pt-excel-scroll [data-total] > *) {
+    border-block-start: 1px solid var(--pt-edge);
+  }
+  :where(.pt-excel-scroll [data-corner]) {
+    background: color-mix(
+      in srgb,
+      var(--pretable-bg-selected) 68%,
+      var(--pretable-bg-grid)
+    );
+    color: var(--pretable-text-selected);
+  }
+  :where(.pt-excel-strip) {
+    min-height: 32px;
+    padding-inline: 12px;
+    justify-content: space-between;
+    background: var(--pretable-bg-header);
+  }
+  :where(.pt-excel-strip span) {
+    align-self: stretch;
+    padding: 6px 12px;
+    font-weight: 600;
+    color: var(--pretable-positive);
+    background: var(--pretable-bg-grid);
+    border-inline: 1px solid var(--pt-line);
+    border-block-end: 2px solid currentColor;
+  }
+  :where(.pt-excel-note) {
+    align-items: flex-start;
+  }
+  :where(.pt-excel-note svg) {
+    flex: none;
+    margin-block-start: 1px;
+  }
+  :where(.pt-excel-note[data-warning]) {
+    padding: 12px;
+    color: color-mix(
+      in srgb,
+      var(--pretable-warning) 85%,
+      var(--pretable-text-cell)
+    );
+    background: color-mix(
+      in srgb,
+      var(--pretable-warning) 9%,
+      var(--pretable-bg-grid)
+    );
+    border-radius: 8px;
+  }
+  :where(.pt-excel-progress progress) {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--pretable-focus-ring);
+  }
+  :where(.pt-excel-actions) {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding: 14px var(--pt-pad);
+    background: var(--pretable-bg-header);
+    border-block-start: 1px solid var(--pt-line);
+  }
+  @media (max-width: 540px) {
+    :where([data-pretable-excel]) {
+      --pt-pad: 16px;
+    }
+    :where(.pt-excel-header) {
+      gap: 8px;
+    }
+    :where(.pt-excel-header h2) {
+      font-size: calc(var(--pretable-font-size-cell) + 3px);
+    }
+    :where(.pt-excel-mark) {
+      width: 32px;
+      height: 38px;
+    }
+  }
+  @media (max-width: 355px) {
+    :where([data-pretable-excel]) {
+      --pt-pad: 12px;
+    }
+    :where(.pt-excel-actions button) {
+      padding-inline: 10px;
+    }
+  }
+  @media (pointer: coarse) {
+    :where(
+      [data-pretable-excel] button,
+      .pt-excel-field div,
+      [data-pretable-excel-button]
+    ) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    :where(.pt-excel-field input) {
+      font-size: 16px;
+    }
+  }
+}

@@ -9,6 +9,11 @@
 
 export type { PretableColumnGroup } from "./column-groups";
 export type {
+  ExcelCommand,
+  ExcelOpenResult,
+  PretableExcelExport,
+} from "./excel/bridge";
+export type {
   PretablePivotMessages,
   PretablePivotOptions,
 } from "./pivot/messages";

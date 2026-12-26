@@ -12,7 +12,8 @@ const DOCS_ROOT = path.join(__dirname, "../../../content/docs");
 describe("SEO route registry", () => {
   it("contains the canonical route set in navigation order", () => {
     const paths = routes.map((route) => route.path);
-    expect(paths).toHaveLength(54);
+    expect(paths).toHaveLength(55);
+    expect(paths).toContain("/docs/grid/excel-export");
     expect(paths).toContain("/docs/server-data/remote");
     expect(paths).toContain("/docs/server-data/remote-grouped");
     expect(paths).toContain("/docs/grid/undo-redo");

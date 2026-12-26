@@ -74,6 +74,7 @@ export type PretableRemoteSurfaceProps<
   readonly onQueryChange?: never;
   readonly history?: never;
   readonly pivot?: never;
+  readonly excelExport?: never;
   readonly onPaste?: never;
   readonly onRowChange?: never;
   readonly beforeRowChange?: never;

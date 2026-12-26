@@ -59,6 +59,7 @@ export const docsNav: DocsNavSection[] = [
       },
       { title: "Density helpers", href: "/docs/grid/density-helpers" },
       { title: "CSV export", href: "/docs/grid/export" },
+      { title: "Excel export", href: "/docs/grid/excel-export" },
       { title: "API reference", href: "/docs/grid/api-reference" },
     ],
   },

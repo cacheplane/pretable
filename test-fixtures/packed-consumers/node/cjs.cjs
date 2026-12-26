@@ -1,6 +1,7 @@
 const modules = {
   core: require("@pretable/core"),
   react: require("@pretable/react"),
+  excel: require("@pretable/react/excel"),
   streamAdapter: require("@pretable/stream-adapter"),
   ui: require("@pretable/ui"),
 };
@@ -12,6 +13,15 @@ const inventory = Object.fromEntries(
   ]),
 );
 
+if (
+  typeof modules.excel.createExcelExport !== "function" ||
+  typeof modules.excel.ExcelExportButton !== "function" ||
+  "createExcelExport" in modules.react ||
+  "ExcelExportButton" in modules.react ||
+  !require.resolve("@pretable/react/excel-worker").endsWith("excel-worker.cjs")
+) {
+  throw new Error("Excel subpath isolation or worker resolution failed");
+}
 if (typeof modules.core.createGrid !== "function") {
   throw new Error("@pretable/core representative export is missing");
 }

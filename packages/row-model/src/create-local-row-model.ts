@@ -1,4 +1,4 @@
-import { sameAccessor } from "./direct-accessor";
+import { isDirectAccessor, sameAccessor } from "./direct-accessor";
 import type { PretableHistoryBatch } from "./history/types";
 import {
   bindModelHistory,
@@ -772,6 +772,7 @@ export function createLocalRowModel<
     }
   };
   const listeners = new Set<() => void>();
+  let sourceListeners: Set<() => void> | undefined;
   const changeJournal = createChangeJournal<TRowId>(
     options.changeJournalCapacity,
   );
@@ -842,8 +843,8 @@ export function createLocalRowModel<
     state = Object.freeze({ snapshot, status });
     if (changed) pivot?.invalidate();
   };
-  const notify = (): void => {
-    for (const listener of Array.from(listeners)) {
+  const wake = (subscribers: Set<() => void>): void => {
+    for (const listener of Array.from(subscribers)) {
       try {
         listener();
       } catch {
@@ -851,6 +852,7 @@ export function createLocalRowModel<
       }
     }
   };
+  const notify = () => wake(listeners);
   const changesHistorySchema = (next: PretableDerivationsFor<TColumns>) => {
     if (!history || next === derivations) return false;
     // Derivations are captured data at this point. Only column identity and
@@ -1776,9 +1778,12 @@ export function createLocalRowModel<
             const previous = derivations;
             derivations = capturedPlan.derivations;
             // The query plan ignores accessors unused by table operations.
-            // A pivot may read any of them, including detail-only fields.
-            const pivotChanged =
-              pivot?.attached && pivotAccessorsChanged(previous, derivations);
+            // A pivot or a prepared file can depend on those same readers.
+            const readersChanged =
+              (pivot?.attached || sourceListeners?.size) &&
+              pivotAccessorsChanged(previous, derivations);
+            const pivotChanged = readersChanged && pivot?.attached;
+            if (readersChanged && sourceListeners) wake(sourceListeners);
             if (pivotChanged) pivot?.invalidate();
             distinctValues.publishTransitionRoot(root);
             if (barrier) history?.controller.barrier();
@@ -1919,6 +1924,41 @@ export function createLocalRowModel<
       assertCommandAllowed("changes-since");
       return changeJournal.changesSince(revision, root.revision);
     },
+    ɵsubscribeColumnSources(listener: () => void) {
+      if (!disposed) (sourceListeners ??= new Set()).add(listener);
+      return () => {
+        sourceListeners?.delete(listener);
+      };
+    },
+    ɵcolumnSources(revision: number, readers: ReadonlyMap<string, unknown>) {
+      if (
+        disposed ||
+        state.status.kind !== "ready" ||
+        revision !== root.revision
+      )
+        return;
+      // getColumns() describes the initial presentation. Even a plan-equivalent
+      // update can replace an accessor used only by the applied pivot.
+      const sources = new Map<
+        string,
+        { direct: boolean; aggregate?: string }
+      >();
+      for (const { id, accessor, aggregate } of derivations as readonly {
+        id: string;
+        accessor: unknown;
+        aggregate?: unknown;
+      }[]) {
+        if (!sameAccessor(accessor, readers.get(id))) continue;
+        sources.set(id, {
+          direct: isDirectAccessor(id, accessor),
+          aggregate:
+            aggregate === undefined || typeof aggregate === "string"
+              ? aggregate
+              : "custom",
+        });
+      }
+      return sources;
+    },
     canPivot,
     createPivot(scope: PretablePivotScope) {
       const previous = pivot;
@@ -1967,6 +2007,7 @@ export function createLocalRowModel<
           instrumentation.currentRevisionRoot = root;
         const captured = Array.from(listeners);
         listeners.clear();
+        sourceListeners?.clear();
         return captured;
       });
       for (const listener of current) {

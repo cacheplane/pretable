@@ -9,6 +9,10 @@ export function directAccessor<TRow extends object>(id: string) {
   return read;
 }
 
+export function isDirectAccessor(id: string, accessor: unknown): boolean {
+  return typeof accessor === "function" && propertyKeys.get(accessor) === id;
+}
+
 export function sameAccessor(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (typeof left !== "function" || typeof right !== "function") return false;

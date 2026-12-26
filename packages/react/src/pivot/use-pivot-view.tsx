@@ -19,7 +19,7 @@ import {
 import { defaults, filterLabel, type PretablePivotOptions } from "./messages";
 import { Modal } from "./modal";
 import { Report } from "./report";
-import { usePivot } from "./runtime";
+import { usePivot, type Pivot } from "./runtime";
 import { PivotIcon, Settings } from "./settings";
 
 interface Args {
@@ -302,5 +302,17 @@ export function usePivotView({
       </>
     );
   }
-  return { area, sections, visible, overlay, selectSection };
+  const applied: Pick<
+    Pivot,
+    "pending" | "report" | "authority" | "getSnapshot" | "dirty"
+  > = pivot;
+  return {
+    area,
+    sections,
+    visible,
+    overlay,
+    selectSection,
+    drawer,
+    pivot: applied,
+  };
 }
