@@ -21,7 +21,13 @@ import {
   useSyncExternalStore,
   useInsertionEffect,
 } from "react";
-import { GROUP_COLUMN_ID } from "@pretable/core";
+import { createColumnHelper, GROUP_COLUMN_ID } from "@pretable/core";
+import type {
+  ExcelCommand,
+  ExcelSlot,
+  ExcelSurface,
+  PretableExcelExport,
+} from "./excel/bridge";
 import type {
   ColumnIdOf,
   ColumnValueOf,
@@ -66,6 +72,7 @@ import { SummaryRows } from "./summary-rows";
 import { useSummary } from "./use-summary";
 import type { PretableSummaries } from "./summary";
 import type { PretableLocale } from "./locale";
+import { readLocalRejectedWrites } from "./local-rejected-writes";
 import type {
   PretableCellRenderInput,
   PretableColumn,
@@ -1403,6 +1410,8 @@ export interface PretableSurfaceSharedProps<
   toolPanel?: boolean | PretableToolPanelConfig;
   /** Complete local sources only. One pivot session per model. */
   pivot?: PretablePivotOptions;
+  /** Opt into local workbook review via the adapter from @pretable/react/excel. */
+  excelExport?: PretableExcelExport;
   onGridReady?: (grid: PretableSurfaceGrid<TRow, TRowId, TColumns>) => void;
   renderBodyCell?: (
     input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>,
@@ -1633,6 +1642,8 @@ export type PretableSurfaceGrid<
   TRowId extends PretableRowId,
   TColumns,
 > = PretableReactGrid<TRow, TRowId, TColumns> & {
+  /** Open the active view's Excel review when the adapter is mounted. */
+  readonly openExcelExport: ExcelCommand["openExcelExport"];
   readonly scrollToRow: (rowId: TRowId) => void;
   /**
    * Serialize the grid to CSV and hand it to
@@ -2026,6 +2037,7 @@ function LocalSurface<
   tabBehavior = "exit",
   toolPanel = true,
   pivot,
+  excelExport,
   viewportStyle,
   viewportHeight,
   copyWithHeaders,
@@ -2668,6 +2680,7 @@ function LocalSurface<
   // A new accessor invalidates a live report. Retain synthesized property
   // readers across presentation changes, bounded by the current column set.
   const [beginReaders] = useState(() => {
+    const helper = createColumnHelper<Record<string, string>>();
     let readers = new Map<string, (row: TRow) => unknown>();
     return () => {
       const previous = readers;
@@ -2675,7 +2688,9 @@ function LocalSurface<
       return (id: string) => {
         const read =
           previous.get(id) ??
-          ((row: TRow) => (row as Record<string, unknown>)[id]);
+          (helper.accessor(id, { type: "text" }).accessor as (
+            row: TRow,
+          ) => unknown);
         readers.set(id, read);
         return read;
       };
@@ -3854,6 +3869,21 @@ function LocalSurface<
     indexedGrid,
     queryWith,
   ]);
+  const excelSlot = useRef<ExcelSlot & { nextWrite: number }>({ nextWrite: 0 });
+  // Escape, switching views and newer pastes can end a grid operation
+  // without cancelling writes already handed to the application.
+  const trackApplicationWrite = useCallback(() => {
+    const slot = excelSlot.current;
+    const writes = (slot.writes ??= new Set());
+    const id = slot.nextWrite++;
+    writes.add(id);
+    return () => writes.delete(id);
+  }, []);
+  useLayoutEffect(() => {
+    excelSlot.current.writes = undefined;
+  }, [indexed.rowModel]);
+  // usePretable applies this policy once when creating its owned model.
+  const [modelAggregateFilteredRows] = useState(aggregateFilteredRows);
   const surfaceGrid = useMemo(() => {
     // Prototype delegation with DIRECT property stores — not
     // `Object.assign(proto, { ...overrides })`. The overrides capture refs
@@ -3909,6 +3939,8 @@ function LocalSurface<
     facade.cancelEdit = cancelControllerEdit;
     facade.scrollToRow = grid.scrollToRow;
     facade.exportCsv = exportCsv;
+    facade.openExcelExport = (trigger) =>
+      excelSlot.current.session?.open(trigger) ?? "unavailable";
     return facade as PretableSurfaceGrid<TRow, TRowId, TColumns>;
   }, [
     beginEditWithSession,
@@ -4894,6 +4926,7 @@ function LocalSurface<
             sessionToken: editSessionRef.current.activeToken,
           };
           pendingRowsEditRef.current = pending;
+          const settled = trackApplicationWrite();
           try {
             await callback(
               change as unknown as PretableSurfaceRowChange<
@@ -4907,6 +4940,8 @@ function LocalSurface<
               pendingRowsEditRef.current = null;
             }
             throw error;
+          } finally {
+            settled();
           }
           return "keep-open";
         }
@@ -4939,7 +4974,7 @@ function LocalSurface<
           update: [{ id: change.rowId, changes: change.changes }],
         });
       },
-      [indexed.rowModel, model, historyActions],
+      [indexed.rowModel, model, historyActions, trackApplicationWrite],
     ),
   });
 
@@ -5055,6 +5090,7 @@ function LocalSurface<
   const pasteModelIdentityRef = useRef(indexed.rowModel);
   useLayoutEffect(() => {
     pasteModelIdentityRef.current = indexed.rowModel;
+    excelSlot.current.paste = undefined;
     pasteTokenRef.current += 1;
     return () => {
       pasteTokenRef.current += 1;
@@ -5191,6 +5227,8 @@ function LocalSurface<
       }
 
       const myToken = (pasteTokenRef.current += 1);
+      excelSlot.current.paste = myToken;
+      excelSlot.current.session?.refresh();
       const operationModel = indexed.rowModel;
       const pasteIsStale = () =>
         myToken !== pasteTokenRef.current ||
@@ -5361,11 +5399,16 @@ function LocalSurface<
             })),
           });
         } else if (onPasteFn !== undefined) {
-          await (
-            onPasteFn as unknown as (
-              payload: PastePayload<TRow, PretableRowId>,
-            ) => void | Promise<void>
-          )(pastePayload);
+          const settled = trackApplicationWrite();
+          try {
+            await (
+              onPasteFn as unknown as (
+                payload: PastePayload<TRow, PretableRowId>,
+              ) => void | Promise<void>
+            )(pastePayload);
+          } finally {
+            settled();
+          }
         }
 
         // Announced only once `onPaste` has RESOLVED. The consumer owns the
@@ -5388,17 +5431,22 @@ function LocalSurface<
         );
       };
 
-      void gate().catch((err) => {
-        console.warn("[pretable] paste failed", err);
-        // The hole `copyFailedAnnouncement` fills for copy: without this a
-        // failed paste is indistinguishable from an ignored keystroke to
-        // anyone not watching the grid. Suppressed when superseded, so a stale
-        // failure cannot talk over a newer paste (or fire after unmount).
-        if (pasteIsStale()) return;
-        scheduleAnnouncement(
-          effectiveMessagesRef.current.pasteFailedAnnouncement(),
-        );
-      });
+      void gate()
+        .finally(() => {
+          if (excelSlot.current.paste === myToken)
+            excelSlot.current.paste = undefined;
+        })
+        .catch((err) => {
+          console.warn("[pretable] paste failed", err);
+          // The hole `copyFailedAnnouncement` fills for copy: without this a
+          // failed paste is indistinguishable from an ignored keystroke to
+          // anyone not watching the grid. Suppressed when superseded, so a stale
+          // failure cannot talk over a newer paste (or fire after unmount).
+          if (pasteIsStale()) return;
+          scheduleAnnouncement(
+            effectiveMessagesRef.current.pasteFailedAnnouncement(),
+          );
+        });
     },
     [
       indexed.rowModel,
@@ -5407,6 +5455,7 @@ function LocalSurface<
       scheduleAnnouncement,
       history,
       historyActions,
+      trackApplicationWrite,
     ],
   );
 
@@ -5664,6 +5713,7 @@ function LocalSurface<
       closePopover();
       historyActions?.cancelPaste();
       pasteTokenRef.current += 1;
+      excelSlot.current.paste = undefined;
     },
   });
   useLayoutEffect(() => {
@@ -8597,6 +8647,43 @@ function LocalSurface<
   // a portal — so the filter dialog and the column menus, which
   // `OverlayPortal` mounts into document.body, read the same resolved map as
   // the inline chrome.
+  const ExcelReview = excelExport?.ɵReview;
+  const review = ExcelReview && (
+    <ExcelReview
+      surface={
+        {
+          slot: excelSlot,
+          viewport: viewportRef,
+          model: indexed.rowModel,
+          grid: indexedGrid,
+          faults: readLocalRejectedWrites(indexed.rowModel),
+          history,
+          columns: authoritativeColumns,
+          paths: groupHeaders.tree.paths,
+          summaries,
+          locale,
+          mode: model === undefined ? "rows" : "model",
+          aggregateFilteredRows: modelAggregateFilteredRows,
+          complete:
+            !remote &&
+            !indexed.rejectedWrites.rows &&
+            !indexed.rejectedWrites.derivations &&
+            !indexed.rejectedWrites.query,
+          busy:
+            !!(dataState && dataState.phase !== "idle") ||
+            !!pivotView.pivot.pending,
+          view: pivotView.visible ? "pivot" : "table",
+          report: pivotView.pivot.report,
+          authority: pivotView.pivot.authority,
+          readPivot: pivotView.pivot.getSnapshot,
+          pivotScope: pivot?.scope,
+          pivotMessages: pivot?.messages,
+          dirty: pivotView.visible && pivotView.pivot.dirty,
+          modal: pivotView.drawer,
+        } satisfies ExcelSurface<TRow>
+      }
+    />
+  );
   const controls =
     !pivotView.visible && historyActions && historySnapshot ? (
       <HistoryControls
@@ -8613,6 +8700,7 @@ function LocalSurface<
     return (
       <PretableComponentsProvider value={resolvedComponents}>
         {controls}
+        {review}
         {pivotView.area(verticalStack, history ? liveRegion : null)}
       </PretableComponentsProvider>
     );
@@ -8629,6 +8717,7 @@ function LocalSurface<
   return (
     <PretableComponentsProvider value={resolvedComponents}>
       {controls}
+      {review}
       <div
         data-pretable-tool-layout=""
         ref={observeToolLayout}

@@ -1,0 +1,28 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+
+.toolbar button {
+  min-height: 32px;
+  padding-inline: 10px;
+  font: 500 calc(var(--pretable-font-size-cell) - 1px) / 1.35
+    var(--pretable-font-sans);
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: calc(var(--pretable-radius-control) + 2px);
+  color: var(--pretable-text-cell);
+  background: var(--pretable-bg-grid);
+}
+
+.toolbar button:hover {
+  background: var(--pretable-bg-hover);
+}
+
+@media (pointer: coarse) {
+  .toolbar button {
+    min-height: 44px;
+  }
+}

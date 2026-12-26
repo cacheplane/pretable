@@ -5,7 +5,11 @@
     "lib": ["ES2022", "DOM"],
     "paths": {
       "@pretable/core": ["../packages/core/dist/index.d.mts"],
-      "@pretable/react": ["../packages/react/dist/index.d.mts"]
+      "@pretable/react": ["../packages/react/dist/index.d.mts"],
+      "@pretable/react/excel": ["../packages/react/dist/excel.d.mts"],
+      "@pretable/react/excel-worker": [
+        "../packages/react/dist/excel-worker.d.mts"
+      ]
     },
     "types": ["react"]
   },

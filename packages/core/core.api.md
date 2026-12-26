@@ -2202,6 +2202,13 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
     setRows(rows: readonly TRow[]): PretableMutationResult<TRowId>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    // @internal
+    ɵcolumnSources?(revision: number, readers: ReadonlyMap<string, unknown>): ReadonlyMap<string, {
+        readonly direct: boolean;
+        readonly aggregate?: string;
+    }> | undefined;
+    // @internal
+    ɵsubscribeColumnSources?(listener: () => void): () => void;
 }
 
 // @public (undocumented)

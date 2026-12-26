@@ -1,0 +1,189 @@
+---
+title: Excel export
+description: "Review and download a complete local table or applied pivot as one typed Excel worksheet."
+nav: Grid
+---
+
+Choose **Table** or **Pivot**, then **Export Excel**. Check the worksheet
+preview, choose **Prepare workbook**, then **Download**. The browser builds a
+single `.xlsx` worksheet locally.
+
+<Example id="export-excel" />
+
+In **Pivot**, one $100 order in Q1 and three $20 orders in Q2 give an average
+of **$40** across four orders. Choose **Add missing amount**. Q2 now has four
+orders and the total count rises to five. The empty amount contributes to
+neither average. Cells G3 and G4 still store the number 40 with a dollar format.
+
+## What goes into the worksheet
+
+**Table** includes every matching row in committed sort order, even offscreen.
+Selections have no effect. The file follows visible columns, pinning and folded
+headers. It repeats parent headings above their leaves. A table with no matches
+keeps its headings and any eligible summaries.
+
+**Pivot** exports the [applied report](/docs/grid/pretable-surface#local-pivots-and-drill-through).
+It keeps the axes, measure order and totals. Pending settings stay out. The
+result is a static worksheet. Editing a cell in Excel won't recalculate totals.
+There are no formulas, interactive PivotTables, source records behind the pivot,
+detail caches or links back to the app.
+
+The preview shows up to five body rows and eight columns, along with the header
+tiers and relevant totals. A sample label tells you when the file has more data.
+Use [CSV export](/docs/grid/export) for selected rows or remote export jobs.
+
+## Connect the worker and toolbar
+
+Import the optional adapter and button from `@pretable/react/excel`. In the
+example's **Code** tab, `access.ts` supplies the permission store and
+`ExcelOrders.tsx` connects it to the grid.
+
+```tsx
+import { createExcelExport, type ExcelScope } from "@pretable/react/excel";
+
+export function ordersExport(scope: ExcelScope) {
+  return createExcelExport({
+    sourceId: "orders",
+    reportName: "orders",
+    scope,
+    createWorker: () =>
+      new Worker(new URL("@pretable/react/excel-worker", import.meta.url), {
+        type: "module",
+      }),
+  });
+}
+```
+
+Keep the adapter stable across renders and pass it as `excelExport` to
+[`PretableSurface`](/docs/grid/pretable-surface). Save the `onGridReady`
+handle in a ref and pass it to `<ExcelExportButton gridRef={grid} />`.
+A custom toolbar can call `grid.current?.openExcelExport(event.currentTarget)`.
+It returns `"opened"`, `"already-open"` or `"unavailable"`. Each surface owns
+its own dialog and preparation, even if two surfaces share an adapter.
+
+The bundler needs to emit the worker entry as a separate JavaScript asset.
+Keep the URL literal inside `new Worker` so the bundler can see it. If your
+toolchain cannot resolve a package URL there, serve the standalone module
+worker from your own origin and pass that URL instead. Allow the worker in
+your Content Security Policy, for example with `worker-src 'self'` for a
+same-origin asset. Create a fresh dedicated worker for each preparation.
+The factory runs in the browser when the user prepares the file.
+
+## Authorize the report
+
+The host must already have a complete, authorized local population. A grant
+is a decision by your app, never a substitute for enforcing access when
+loading data. Use a stable `ExcelScope` with two methods.
+
+- `getSnapshot()` returns the same immutable `ExcelScopeSnapshot` until a change.
+- `subscribe(listener)` registers a callback and returns an unsubscribe function.
+  On a change, replace the snapshot, increase its integer `generation` and
+  notify listeners **synchronously**, including on revocation.
+
+Keep rows, column definitions and accessor inputs immutable for each model
+revision. Publish a new generation when closed-over values, access rules or
+formatting change. Accessors must be pure, fast and stable. The exporter reads
+the committed primitive value. A cell renderer, mask, clipboard transform or
+CSV formatter cannot redact it.
+
+| Grant                           | What to approve                                                                                                                                                                        |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sourceId`, `coverage`, `views` | Match the adapter's source, assert `"complete"` and allow `"table"`, `"pivot"` or both.                                                                                                |
+| `fields`                        | Include every visible data field being exported and every filter, sort, grouping, pivot axis, measure input and computed dependency the report uses. A denied field blocks the report. |
+| `computed`                      | Declare all inputs to each computed accessor, for example `{ net: ["sales", "returns"] }`. Grant the result and both inputs in `fields`. Use `[]` for an independent constant.         |
+| `measures`                      | Approve exact aggregations such as `{ kind: "avg", field: "amount" }`. Structural counts require a separate `{ kind: "count" }` grant.                                                 |
+| `summaries`                     | Approve each configured engine summary separately with `"filtered"` or `"all"`. An all-input total can include records outside the filter.                                             |
+
+Pivot export also requires current pivot authority for the same source,
+complete coverage, `canInspect: true` and approved `pivotFields`. Inspection
+rights alone cannot authorize export. A hidden field may participate in an
+approved filter or measure without appearing as a raw column in the file.
+Only explicitly granted, visible ID columns appear in a table.
+
+## Groups, summaries and unavailable views
+
+Expand every [row group](/docs/grid/grouping) before exporting. A leading
+**Scope** column distinguishes group paths, records and summary rows. Only
+group aggregates computed over matching rows are eligible.
+`aggregateFilteredRows: true` with aggregates blocks export, even with an
+all-input summary grant. Visible custom reducers in groups or summaries also
+block export because they can read the whole row.
+
+For an [explicit local model](/docs/grid/pretable-surface#explicit-model-mode),
+use the same `excelExport` prop. A grouped model needs a trustworthy statement
+of its actual policy in the grant, bound to the committed snapshot.
+
+```ts
+const grant = {
+  ...permissions,
+  groups: {
+    revision: model.getState().snapshot.revision,
+    aggregateFilteredRows: false,
+  },
+};
+```
+
+Only supply `false` if that is how the model aggregates. Update this grant on
+each revision. Unknown or outdated policy blocks the export. Partial, pending
+and server-supplied summaries are also ineligible.
+
+Finish pending edits, paste, undo, redo or query changes first. Wait for a
+pivot rebuild to finish and close any detail dialog or settings drawer.
+A pivot with no generated axes and a table with no visible data columns
+cannot export. Remote datasets, application windows, external processing
+and unknown coverage are unsupported, even if loaded and total counts agree.
+
+## Values and conversion notices
+
+- Text keeps leading zeros, whitespace and literal prefixes such as `=` and
+  `@`. Booleans stay boolean. Null and undefined produce empty cells.
+- A missing pivot intersection is blank. A numeric measure with matches but
+  no contributors says **No numeric values**. A real zero remains numeric.
+- Currency and percentage formats preserve the number. For example, `0.125`
+  can display as 12.5%. Use `formats` in the grant for explicit text, integer,
+  date, decimal, percent or currency formatting. Decimal, percent and currency
+  accept zero to six fractional digits. Use a three-letter currency code.
+- [Calendar dates](/docs/grid/date-formatting) use Excel's 1900 system.
+  February 28 and March 1, 1900 are serials 59 and 61. LibreOffice Calc
+  can show January and February 1900 dates one day early. If exchanging those
+  dates with Calc, use `{ kind: "text" }` to preserve the ISO spelling.
+  Earlier dates through year 0000 use ISO text automatically.
+- Bigints and integers longer than 15 digits become decimal text. An unsafe
+  JavaScript integer blocks export. Supply the original digits as a string
+  or bigint before precision is lost. Fractional values round to 15 significant
+  digits when needed, with ties away from zero. Totals convert independently.
+  Non-finite values and magnitudes too small for Excel use text.
+
+Review the conversion counts before downloading, including any neutral
+format substitutions. The finished file can have more conversions than the
+sample. Invalid dates, malformed text, unsupported objects and failed
+accessors stop preparation.
+
+## Limits and delivery
+
+The entire rectangle, including headings and totals, must fit **100,000 rows,
+512 columns and 1,200,000 positions**. A cell allows 32,767 UTF-16 units and
+253 line feeds. The workbook allows 128 styles, 64 custom formats, 96 MiB of
+uncompressed content and 16 MiB of ZIP data. Existing pivot limits still apply.
+Reduce the report if it exceeds a limit. The exporter never silently truncates it.
+
+Use a neutral `reportName`. The editable stem allows 1–80 characters without
+path separators or reserved device names. Pretable supplies the `.xlsx`
+suffix. Use `messages` for dialog translations and `labels` for worksheet
+labels, including sheet names of up to 31 characters.
+
+A ready file expires after **two minutes**. Closing the dialog discards it.
+Escape cancels work. A changed report or permission generation invalidates the
+preview and any prepared file. Review the latest report to start again.
+Scrolling and selection leave the file valid.
+
+For progress, `onJob` receives a job with `getProgress()`, `subscribe()` and
+`cancel()`. Its `finished` promise reports the outcome and ready metadata
+without exposing bytes. A custom action must call `job.download(event.nativeEvent)`
+synchronously from a fresh trusted click or Enter/Space keydown after readiness.
+
+**Download** rechecks permission immediately before handing the file to the
+browser or your optional `deliver(blob, filename, metadata)` callback.
+The callback consumes the attempt even if it throws or rejects. Prepare a new
+workbook to retry. Once the browser or callback receives the bytes, revoking
+access cannot recall them. **Download requested** confirms the handoff only.

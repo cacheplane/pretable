@@ -23,7 +23,7 @@ type Schema = ReadonlyMap<string, string | undefined>;
 type Config = PretablePivotConfig | PretableMultiPivotConfig;
 export type PivotReport = PretablePivotReport | PretableMultiPivotReport;
 
-interface State {
+export interface State {
   authority?: PretablePivotScopeSnapshot;
   active?: boolean;
   applied?: Config;

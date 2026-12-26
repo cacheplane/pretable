@@ -182,25 +182,27 @@ html[data-drawer] .drawer-content {
 }
 
 /* Docs MDX prose styles. Tables especially need explicit borders/padding because
-   MDX emits raw <table>/<thead>/<th>/<td> with no classes. Pivot dialogs
+   MDX emits raw <table>/<thead>/<th>/<td> with no classes. Pivot and export dialogs
    in live examples supply their own heading, filter and table styles. */
 .docs-prose {
   max-width: 72ch;
 }
-.docs-prose h2 {
+.docs-prose h2:not(:where(dialog[data-pretable-excel] *)) {
   margin-top: 3rem;
   font-family: var(--font-display, ui-sans-serif);
   font-size: 24px;
   letter-spacing: -0.02em;
   color: var(--pt-text-primary);
 }
-.docs-prose h3:not(:where(dialog[data-pretable-pivot] *)) {
+.docs-prose
+  h3:not(:where(dialog:is([data-pretable-pivot], [data-pretable-excel]) *)) {
   margin-top: 2rem;
   font-family: var(--font-display, ui-sans-serif);
   font-size: 18px;
   color: var(--pt-text-primary);
 }
-.docs-prose p:not(:where(dialog[data-pretable-pivot] *)) {
+.docs-prose
+  p:not(:where(dialog:is([data-pretable-pivot], [data-pretable-excel]) *)) {
   margin-top: 1rem;
   font-size: 15px;
   line-height: 1.65;
@@ -259,7 +261,10 @@ html[data-drawer] .drawer-content {
 /* Summary tables in running examples inherit the grid's own gutters and type. */
 .docs-prose
   table:not(
-    :where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)
+    :where(
+      dialog:is([data-pretable-pivot], [data-pretable-excel]) *,
+      [data-pretable-summaries] *
+    )
   ) {
   margin-top: 1.5rem;
   display: block;
@@ -271,13 +276,21 @@ html[data-drawer] .drawer-content {
 }
 .docs-prose
   thead:not(
-    :where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)
+    :where(
+      dialog:is([data-pretable-pivot], [data-pretable-excel]) *,
+      [data-pretable-summaries] *
+    )
   ) {
   background-color: var(--pt-bg-card);
   border-bottom: 1px solid var(--pt-rule);
 }
 .docs-prose
-  th:not(:where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)) {
+  th:not(
+    :where(
+      dialog:is([data-pretable-pivot], [data-pretable-excel]) *,
+      [data-pretable-summaries] *
+    )
+  ) {
   padding: 0.5rem 0.75rem;
   text-align: left;
   font-weight: 500;
@@ -285,7 +298,12 @@ html[data-drawer] .drawer-content {
   white-space: nowrap;
 }
 .docs-prose
-  td:not(:where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)) {
+  td:not(
+    :where(
+      dialog:is([data-pretable-pivot], [data-pretable-excel]) *,
+      [data-pretable-summaries] *
+    )
+  ) {
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--pt-rule-soft);
   vertical-align: top;
@@ -293,7 +311,12 @@ html[data-drawer] .drawer-content {
 }
 .docs-prose
   tr:last-child
-  td:not(:where(dialog[data-pretable-pivot] *, [data-pretable-summaries] *)) {
+  td:not(
+    :where(
+      dialog:is([data-pretable-pivot], [data-pretable-excel]) *,
+      [data-pretable-summaries] *
+    )
+  ) {
   border-bottom: 0;
 }
 

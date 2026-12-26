@@ -352,6 +352,9 @@ importers:
       '@pretable-internal/row-model':
         specifier: workspace:*
         version: link:../row-model
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       react:
         specifier: ^19.3.1
         version: 19.3.1

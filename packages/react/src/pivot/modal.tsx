@@ -6,11 +6,15 @@ export function Modal({
   name,
   dismiss,
   drawer,
+  restoreFocus,
+  excel,
   children,
 }: {
   name: string;
   dismiss: () => void;
   drawer?: boolean;
+  restoreFocus?: () => void;
+  excel?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -18,15 +22,21 @@ export function Modal({
     const dialog = ref.current!;
     if (dialog.showModal) dialog.showModal();
     else dialog.setAttribute("open", "");
-    dialog.querySelector("button")?.focus();
-    return () => dialog.close?.();
-  }, []);
+    if (!restoreFocus || !dialog.contains(dialog.ownerDocument.activeElement))
+      dialog.querySelector("button")?.focus();
+    return () => {
+      const ownsFocus = dialog.contains(dialog.ownerDocument.activeElement);
+      dialog.close?.();
+      if (ownsFocus) restoreFocus?.();
+    };
+  }, [restoreFocus]);
   return (
     <dialog
       ref={ref}
+      data-pretable-excel={excel ? "" : undefined}
       aria-label={name}
       aria-modal="true"
-      data-pretable-pivot={drawer ? "drawer" : "details"}
+      data-pretable-pivot={excel ? undefined : drawer ? "drawer" : "details"}
       onCancel={(event) => {
         event.preventDefault();
         dismiss();
@@ -42,7 +52,7 @@ export function Modal({
         }
         if (event.key === "Tab") {
           const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:enabled,select:enabled,[tabindex="0"]',
+            'button:enabled,input:enabled,select:enabled,[tabindex="0"]',
           );
           const last = controls.length - 1;
           if (event.target === controls[event.shiftKey ? 0 : last]) {

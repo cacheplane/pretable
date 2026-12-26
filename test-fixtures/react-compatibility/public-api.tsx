@@ -5,9 +5,16 @@ import {
   PretableOverlayProvider,
   PretableSelect,
   PretableTextarea,
+  type ExcelCommand,
   type PretableLocale,
   type PretableSelectOption,
 } from "@pretable/react";
+import {
+  createExcelExport,
+  ExcelExportButton,
+  type ExcelScope,
+} from "@pretable/react/excel";
+import type {} from "@pretable/react/excel-worker";
 import { createBatcher } from "@pretable/stream-adapter";
 import { getDensityHeights } from "@pretable/ui";
 import * as React from "react";
@@ -31,7 +38,15 @@ const choices: readonly PretableSelectOption[] = [
 
 export const publicValues = [createBatcher, getDensityHeights, locale] as const;
 
+declare const scope: ExcelScope;
+const excelExport = createExcelExport({
+  sourceId: "people",
+  scope,
+  createWorker: () => new Worker("/excel-worker.mjs", { type: "module" }),
+});
+
 export function CompatibilityGrid() {
+  const gridRef = React.useRef<ExcelCommand | null>(null);
   return (
     <PretableOverlayProvider container={null}>
       <PretableBadge tone="positive">Ready</PretableBadge>
@@ -42,12 +57,17 @@ export function CompatibilityGrid() {
         onChange={() => {}}
       />
       <PretableTextarea aria-label="Notes" defaultValue="Ready" />
+      <ExcelExportButton gridRef={gridRef} />
       <Pretable
         ariaLabel="People"
         columns={columns}
         getRowId={(row) => row.id}
         locale={locale}
         rows={rows}
+        excelExport={excelExport}
+        onGridReady={(grid) => {
+          gridRef.current = grid;
+        }}
       />
     </PretableOverlayProvider>
   );

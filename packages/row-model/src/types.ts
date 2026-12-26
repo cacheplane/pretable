@@ -421,6 +421,22 @@ export interface PretableRowModel<
    * it never changes this presentation fallback or its identity.
    */
   getColumns(): TColumns;
+  /** Watch reader replacements that do not advance the snapshot revision. @internal */
+  ɵsubscribeColumnSources?(listener: () => void): () => void;
+  /**
+   * Check presentation readers against the effective derivations. Omit a
+   * mismatched reader and describe only the aggregate kind, never callbacks.
+   * @internal
+   */
+  ɵcolumnSources?(
+    revision: number,
+    readers: ReadonlyMap<string, unknown>,
+  ):
+    | ReadonlyMap<
+        string,
+        { readonly direct: boolean; readonly aggregate?: string }
+      >
+    | undefined;
   /** Retains the union of independent consumer requests. Release is idempotent. */
   acquireSummaryScopes?(scopes: readonly PretableSummaryScope[]): () => void;
   subscribe(listener: () => void): () => void;

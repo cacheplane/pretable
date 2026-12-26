@@ -1,0 +1,42 @@
+# Native Excel export implementation plan
+
+> Use superpowers:subagent-driven-development. Review each task against the [approved design](../specs/2026-12-25-native-excel-export-design.md) and then review code quality. Leave every task uncommitted until visual and Chrome acceptance.
+
+**Goal** · A reader can review, prepare and download one static, typed worksheet for the committed local table or applied pivot.
+
+**Architecture** · The optional React adapter receives the committed surface inputs. An authorized projection supplies both the sample and a cooperative producer. A dedicated worker writes a streaming package. The controller holds the resulting file privately until a second user gesture.
+
+**Tech stack** · TypeScript, React 18/19, fflate, SpreadsheetML, Vitest, Next.js and Playwright.
+
+All React paths below are relative to `packages/react/src`. For each task start with its named red test in `excel/__tests__`, run `pnpm --filter @pretable/react exec vitest run --environment jsdom excel --maxWorkers=1`, implement and repeat for green. Run `pnpm --filter @pretable/react typecheck` after integration. The design's value table, limits and recovery states are acceptance criteria.
+
+## 1. Authorized projection
+
+- [x] Write `projection.test.ts` with real row-model and pivot fixtures. Expect G3 and G4 to store 40 for one $100 and three $20 orders. Assert zero data reads on a missing field grant.
+- [x] In `excel/types.ts` and `excel/projection.ts` define immutable generation grants, complete local source, typed cells and a bounded random-access sheet. Require view, contributing fields, grouping, sort, filters, computed inputs, structural count, measures, summary scopes and current pivot authority. Reject windows, pending state, collapsed groups, unknown or unfiltered group aggregates and server summaries. Use model order and the live applied report. Include visible pinned and folded hierarchy, labelled scope, all tiers and totals. Preview at most five body rows and eight columns with margins and omissions. Check dimensions before walking data. Make expensive validation incremental. For explicit models require a trusted group policy on the scope bound to model revision, default unknown. Test with filters and all-input permission.
+- [x] In `excel/values.ts` implement canonical calendar serials, decimal rounding with ties away from zero, precision notices, typed formats, unsafe number rejection, blank vs zero vs no contributors, text, filename and sheet checks. Exercise boundaries in `values.test.ts`, including 0000, 59/61, 15/16 digits and non-finite inputs. Test empty, grouped, denied, reordered and one to four measure projections.
+
+## 2. Worker and package
+
+- [x] Start `writer.test.ts` by independently unzipping and parsing the projected report. Assert exactly six package parts, internal relationships, inline text, numeric styles, widths, panes, correct addresses and no formula or metadata leaks.
+- [x] In `excel/writer.ts`, `excel/transport.ts` and `excel/worker.ts` stream XML into fflate ZIP. Add fflate in `packages/react/package.json` and update `pnpm-lock.yaml`. Deduplicate styles. Segment escaping including literal Office escapes. Accept only typed approved cells, layout and a token. Transfer bounded buffers with acknowledgements, split wide rows and bound pending output. Expose a private producer to the controller with a freshness guard, progress callback and abort signal.
+- [x] Exercise every design cap, worker crash, slow acknowledgements, cancellation and stale replies in `transport.test.ts`. Budget cumulative XML and ZIP separately from live memory. Target 4 ms main thread turns and enforce the 8 ms measurement gate. Avoid a second matrix or XML copy.
+
+## 3. Lifetime and surface integration
+
+- [x] Write `controller.test.ts` and `surface.test.tsx`. Prove subscription precedes capture, cancellation settles once and revocation through final handoff yields zero deliveries. A throwing or rejecting delivery consumes the attempt.
+- [x] Add `excel/controller.ts` and a narrow bridge in `pretable-surface.tsx` and `pivot/use-pivot-view.tsx`. Supply the existing model, local policy, active report handle and committed layout, schema, locale, settings and busy state. No extra pivot session. Provide `excelExport` and `openExcelExport()`. Each surface owns its own session. Keep the default entry free of the writer and optional controller. Exercise SSR, sharing, teardown, query, permission, detail and draft transitions. Scroll and selection preserve validity.
+- [x] Guard each batch, preview, completion and one-shot download. Use monotonic two-minute expiry, synchronous retirement, safe reason codes, progress and a metadata-only finished promise. Terminate workers and revoke URLs. Guard supersession, paused tabs, host callbacks and duplicate actions.
+
+## 4. Review and delivery UI
+
+- [x] Test `dialog.test.tsx` for filename focus, warnings, progress, keyboard cancellation, return focus, retry, revocation and duplicate clicks. Implement `excel/dialog.tsx`, `excel/index.ts` and styles in `packages/ui/grid.css`. Match the approved companion. Use localized messages, accessible header associations, one primary action, narrow touch layout, dark and RTL. Respect existing modal ownership.
+- [x] Expose `createExcelExport` and `ExcelExportButton` through `@pretable/react/excel` and a distinct worker entry via `packages/react/tsdown.config.ts` and package exports. Verify portable worker loading and type declarations, update `packages/react/react.api.md` via `pnpm --filter @pretable/react build && pnpm --filter @pretable/react api`. Override the shared single entry in the React config and bundle fflate into the standalone worker. Check root import isolation and packed ESM/CJS. Add explicit Excel imports to type-tests and packed React consumer tests as the root API check excludes subpaths.
+
+## 5. Hosted example and independent validation
+
+- [x] Add `apps/website/e2e/excel-export.spec.ts` covering the real browser worker, typed downloaded table, applied pivot, focus, missing values, cancellation and restricted states. Follow `apps/website/AGENTS.md`. Add the orders example alongside existing grid examples, register it, regenerate with `pnpm --filter @pretable/app-website examples:gen` and document the API in `apps/website/content/docs/grid`. Include CSP, immutable input, grants, expiry, safe limits, conversion notices, unsupported modes and irreversible handoff.
+- [ ] Create `scripts/bench-excel.mjs` to exercise the real producer and worker for the 50k × 12 table, 10k × 104 sparse pivot (25 keys × 4 measures plus four totals and one populated pair per row) and a separate 500 × 100 dense count pivot plus margins, high-cardinality input, cancellation, repeated use and slow acknowledgements. Run `node scripts/bench-excel.mjs` on an isolated runner and check the design limits, including maximum slice and p95 command time. Compare scroll, CSV, remote, window, focus and history tests.
+- [x] Start `pnpm --filter @pretable/app-website exec next dev --webpack --hostname 127.0.0.1 --port 3498`. Exercise Chromium and WebKit via website config and Firefox via standalone Playwright with self-only worker CSP. Run `BASE_URL=http://127.0.0.1:3498 pnpm --filter @pretable/app-website exec playwright test e2e/excel-export.spec.ts --workers=1`. Verify in Chrome by hand, review screenshots at desktop, touch, zoom, RTL and dark sizes. Independently decode the files, inspect schema, compare packaging and run the design's performance fixtures. Record environment, results and gaps under `status/milestones/2026-12-26-native-excel-export`.
+- [ ] Apply the [acceptance checklist](../specs/2026-12-25-native-excel-export-design.md#acceptance-evidence-required-before-release) before release. Validate via Open XML SDK, openpyxl, Excel Mac, Windows, web and LibreOffice. Check keyboard, screen reader navigation, NVDA/Firefox and VoiceOver/Safari. Record versions and distinguish inaccessible environments from passes. Resolve failures before merge and disclose unavailable manual checks to the owner.
+- [ ] Review the complete diff. Run `pnpm typecheck:public`, `pnpm lint:packaging`, `pnpm react:compat`, relevant tests, format, lint and `git diff --check`. Add `.changeset/native-excel-export.md` for the fixed minor release. After Chrome and visual acceptance, commit scoped files, open a PR, wait for green checks on the exact head, merge and verify main, release, registry and the hosted example. Preserve the original checkout throughout.

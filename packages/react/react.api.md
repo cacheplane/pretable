@@ -166,6 +166,15 @@ export interface DensityHeights {
 // @public
 export function describeRowSelection<TRowId extends PretableRowId>(rows: PretableIndexedRowSelection<TRowId>): PretableRowSelectionState<TRowId>;
 
+// @public
+export interface ExcelCommand {
+    // (undocumented)
+    readonly openExcelExport: (trigger?: HTMLElement) => ExcelOpenResult;
+}
+
+// @public
+export type ExcelOpenResult = "opened" | "already-open" | "unavailable";
+
 // @public (undocumented)
 export type FilterOperator = "contains" | "notContains" | "equals" | "notEquals" | "startsWith" | "endsWith" | "gt" | "gte" | "lt" | "lte" | "between" | "isAnyOf" | "isNoneOf" | "on" | "before" | "after" | "dateBetween" | "isEmpty" | "isNotEmpty";
 
@@ -409,6 +418,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     dataState?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["dataState"];
     // (undocumented)
     defaultCollapsedColumnGroupIds?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["defaultCollapsedColumnGroupIds"];
+    // (undocumented)
+    excelExport?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["excelExport"];
     getRowId?: (row: TRow) => TRowId;
     // (undocumented)
     locale?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["locale"];
@@ -424,6 +435,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     onColumnWidthsChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onColumnWidthsChange"];
     // (undocumented)
     onCopy?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onCopy"];
+    // (undocumented)
+    onGridReady?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onGridReady"];
     onQueryChange?: (query: PretableQueryFor<PretableSurfaceQueryColumns<TRow>>) => void;
     // (undocumented)
     onRowActivate?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onRowActivate"];
@@ -1162,6 +1175,14 @@ export interface PretableEntityProps extends Omit<HTMLAttributes<HTMLSpanElement
 export type PretableExactModelPresentationColumns<TModel, TPresentation> = TPresentation & (TPresentation extends PretablePresentationColumns<ColumnsOf<TModel>, RowIdOf<TModel>> ? unknown : never) & (Exclude<ColumnIdOf<ColumnsOf<TModel>>, TPresentation extends readonly {
     readonly id: infer TId extends string;
 }[] ? TId : never> extends never ? unknown : never);
+
+// @public
+export interface PretableExcelExport {
+    // @internal (undocumented)
+    readonly ɵReview: ComponentType<{
+        surface: unknown;
+    }>;
+}
 
 // @public (undocumented)
 export type PretableExpansionDefault = {
@@ -2976,6 +2997,7 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly onQueryChange?: never;
     readonly history?: never;
     readonly pivot?: never;
+    readonly excelExport?: never;
     readonly onPaste?: never;
     readonly onRowChange?: never;
     readonly beforeRowChange?: never;
@@ -3203,6 +3225,13 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
     setRows(rows: readonly TRow[]): PretableMutationResult<TRowId>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    // @internal
+    ɵcolumnSources?(revision: number, readers: ReadonlyMap<string, unknown>): ReadonlyMap<string, {
+        readonly direct: boolean;
+        readonly aggregate?: string;
+    }> | undefined;
+    // @internal
+    ɵsubscribeColumnSources?(listener: () => void): () => void;
 }
 
 // @public (undocumented)
@@ -3576,6 +3605,7 @@ export interface PretableSurfaceFocusState<TRowId extends PretableRowId = string
 
 // @public
 export type PretableSurfaceGrid<TRow extends object, TRowId extends PretableRowId, TColumns> = PretableReactGrid<TRow, TRowId, TColumns> & {
+    readonly openExcelExport: ExcelCommand["openExcelExport"];
     readonly scrollToRow: (rowId: TRowId) => void;
     readonly exportCsv: (options?: PretableCsvOptions<TRowId> & {
         onlySelected?: boolean;
@@ -3889,6 +3919,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     csvOptions?: PretableCsvOptions<TRowId>;
     dataState?: PretableDataState;
     defaultCollapsedColumnGroupIds?: readonly string[];
+    excelExport?: PretableExcelExport;
     // (undocumented)
     getBodyCellClassName?: (input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>) => string | undefined;
     // (undocumented)

@@ -5,7 +5,13 @@ import {
   type PretableRowModel,
   type PretableRowsHistoryOptions,
 } from "@pretable/core";
-import { Pretable, PretableSurface } from "@pretable/react";
+import { Pretable, PretableSurface, type ExcelCommand } from "@pretable/react";
+import {
+  createExcelExport,
+  ExcelExportButton,
+  type ExcelScope,
+} from "@pretable/react/excel";
+import type {} from "@pretable/react/excel-worker";
 import { createBatcher } from "@pretable/stream-adapter";
 import { getDensityHeights } from "@pretable/ui";
 
@@ -25,6 +31,32 @@ const batcher = createBatcher(model);
 batcher.dispose();
 
 export const compactDensity = getDensityHeights();
+
+declare const scope: ExcelScope;
+const gridRef: { current: ExcelCommand | null } = { current: null };
+const excelExport = createExcelExport({
+  sourceId: "people",
+  scope,
+  createWorker: () => new Worker("/excel-worker.mjs", { type: "module" }),
+});
+
+export function WorkbookGrid() {
+  return (
+    <>
+      <ExcelExportButton gridRef={gridRef} />
+      <PretableSurface
+        ariaLabel="People"
+        columns={columns}
+        rows={rows}
+        viewportHeight={200}
+        excelExport={excelExport}
+        onGridReady={(grid) => {
+          gridRef.current = grid;
+        }}
+      />
+    </>
+  );
+}
 
 export function ConsumerGrid() {
   return (

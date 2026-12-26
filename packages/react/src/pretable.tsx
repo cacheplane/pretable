@@ -177,6 +177,16 @@ export interface PretableBaseProps<
   resultMeta?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["resultMeta"];
   /** Opt into a complete local pivot report and read-only inspection. */
   pivot?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["pivot"];
+  excelExport?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["excelExport"];
+  onGridReady?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["onGridReady"];
   summaries?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["summaries"];
   /** The data lifecycle phase driving the body-state blocks. */
   dataState?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["dataState"];
