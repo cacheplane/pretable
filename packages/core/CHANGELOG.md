@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.31.0
+
+### Minor Changes
+
+- Add Quick Filter for complete local tables. Search authorized display text across columns, combine terms with existing column filters, and keep matching totals separate from all-input totals. The React toolbar shares space with Find. Excel export checks permissions for every active filter input, including custom text providers. ([#689](https://github.com/cacheplane/pretable/pull/689))
+
 ## 0.30.0
 
 No changes in this release.
