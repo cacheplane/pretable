@@ -22,8 +22,8 @@ One local Chromium run used the production React bundle with ten eligible text c
 
 | Eligible cells | Input to request | Request to DOM | Input to DOM | DOM to first frame | Next frame interval |
 | -------------- | ---------------: | -------------: | -----------: | -----------------: | ------------------: |
-| 100,000        |         204.6 ms |        46.8 ms |     251.4 ms |             2.9 ms |             16.8 ms |
-| 1,000,000      |         205.4 ms |       283.9 ms |     489.3 ms |            12.1 ms |             16.7 ms |
+| 100,000        |         206.3 ms |        54.2 ms |     260.5 ms |             2.9 ms |             16.7 ms |
+| 1,000,000      |         204.6 ms |       297.2 ms |     501.8 ms |             0.1 ms |             13.4 ms |
 
 ## Reproducing the benchmark
 
@@ -40,4 +40,24 @@ For the isolated runner, use the same setup and omit `--correctness-only`. Both 
 
 ## Local diagnosis
 
-The four fixtures passed the correctness assertions. Each exercised 15 scenarios, 43 commands and 26 superseded transitions. There were zero denied or duplicate display reads. Timing varied with local load. In a Chromium trace before the optimizations, 232 of 249 measured intervals above 8 ms overlapped garbage collection. The model now accumulates scalar summaries without a second map of records, builds slot chunks incrementally and reuses compatible records on grouped filter changes. In the grouped million-cell fixture the largest sampled heap dropped from 419,258,184 bytes after the slot change to 246,033,436 bytes with grouped reuse. A local 77.96 ms interruption still exceeded the budget. Only the isolated run decides the performance gate.
+Before the grant handoff check was added, the four fixtures passed the correctness assertions. Each exercised 15 scenarios, 43 commands and 26 superseded transitions. There were zero denied or duplicate display reads. Timing varied with local load. In a Chromium trace before the optimizations, 232 of 249 measured intervals above 8 ms overlapped garbage collection. The model now accumulates scalar summaries without a second map of records, builds slot chunks incrementally and reuses compatible records on grouped filter changes. In the grouped million-cell fixture the largest sampled heap dropped from 419,258,184 bytes after the slot change to 246,033,436 bytes with grouped reuse. A local 77.96 ms interruption still exceeded the budget. Only the isolated run decides the performance gate.
+
+## Isolated runner results
+
+[Chromium 160.0.8195.19 on GitHub Actions](https://github.com/cacheplane/pretable/actions/runs/52176758037/attempts/2) passed the 8 ms command and full-slice limits on all four fixtures. The validation branch differed from feature commit `7e1ab22b` only by the read-only workflow. Each fixture exercised 15 scenarios, including 44 commands and 26 supersessions. No unauthorized or duplicate display reads, stale commits or retained superseded snapshots were detected.
+
+| Eligible cells and layout | Command p95 (ms) | Longest slice (ms) | Dense elapsed (ms) | Longest scenario (ms) | Sampled peak (bytes) | Retained growth (bytes) |
+| ------------------------- | ---------------: | -----------------: | -----------------: | --------------------: | -------------------: | ----------------------: |
+| 100k flat                 |            2.045 |              3.725 |                 34 |                    97 |           53,050,444 |                  34,248 |
+| 100k grouped              |            2.765 |              4.245 |                 55 |                   106 |           57,061,204 |                  25,948 |
+| 1m flat                   |            2.045 |              5.865 |                356 |                   919 |          174,779,444 |                  21,320 |
+| 1m grouped                |            3.475 |              4.565 |                596 |                  1122 |          206,404,068 |                  37,728 |
+
+Elapsed time includes scheduler waits through publication. The longest scenario can include multiple cancellations. The browser benchmark drives the model directly and excludes React rendering, debounce and paint. The separate React measurements above include the input delay.
+
+## Timing variability and fixes
+
+- The [first correctness run](https://github.com/cacheplane/pretable/actions/runs/52173672827) tried to rebind readers while the preceding Clear was still pending. The benchmark now checks that text, results and readers stay withheld, waits for publication and measures the extra bind.
+- The [next run](https://github.com/cacheplane/pretable/actions/runs/52174130347) passed correctness but the grouped million-cell fixture took 23.41 ms on its first command. The model now builds opted-in groups with built-in aggregates in a draft and shares unfiltered scalar summaries. The [next measurement](https://github.com/cacheplane/pretable/actions/runs/52175521262) passed grouped timing. The million-cell flat case still had 16 over-budget slices, all coinciding with heap drops.
+- Quick Filter now packs visible ID lookups into shared buckets during rebuilds. The million-cell flat peak fell from 190,913,676 bytes to 174,779,444 bytes on the passing run. At most eight levels precede a terminal bucket. Distinct IDs with identical 32-bit hashes share a linear lookup within that bucket.
+- The [first attempt on the final code](https://github.com/cacheplane/pretable/actions/runs/52176758037/attempts/1) passed all correctness assertions and three timing fixtures. The flat million-cell case recorded 8.42 ms during dense matching and 15.80 ms during grant replacement, both with heap drops. Its formatted query took 18.07 ms without a heap drop. The cause of that single pause is unconfirmed. The complete rerun on a fresh runner used the same commit, workload, browser and thresholds. Timing can vary with runtime pauses and scheduling.

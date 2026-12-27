@@ -136,16 +136,18 @@ review the measured fixes separately before the isolated run.
       stale commits, denied reads, cache growth and cancellation. Measure
       command p95 and longest full processing slice independently of paint
       and elapsed latency. Use strict 8 ms limits on an isolated runner.
-- [ ] Rebuild `pnpm --filter '@pretable/react...' build` before every
+- [x] Rebuild `pnpm --filter '@pretable/react...' build` before every
       local and hosted run to refresh the bundled row model. Run
       `node scripts/bench-quick-filter.mjs --correctness-only` locally.
       Record processing, elapsed, paint and memory evidence and limitations in
       `status/milestones/2026-12-27-quick-filter/README.md`. Keep the strict
       run separate from correctness. Recheck disabled and Find-only scrolling.
-- [ ] Review combined diff. Audit desktop, 320 px, intermediate layouts,
+- [x] Review combined diff. Audit desktop, 320 px, intermediate layouts,
       zoom, RTL, forced colors and dark mode. Smoke test real Chrome before
       committing, including totals, selection, keyboard and Find. Run package
       and website checks. Commit after review, run strict performance checks,
-      publish the feature PR and merge its exact head on green. Verify main,
-      hosted example and released packages. Distinguish physical assistive
-      checks from automated evidence.
+      and publish the feature PR. Distinguish physical assistive checks from
+      automated evidence.
+
+After final CI, merge the exact reviewed head on green. Verify main, the
+hosted example and the released packages.
