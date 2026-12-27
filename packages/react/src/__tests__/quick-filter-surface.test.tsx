@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { Pretable } from "../pretable";
@@ -345,6 +346,94 @@ it("reports sanitized errors, supports retry and suppresses invalid input", asyn
   fireEvent.click(clear(v));
   await count(v, 5);
 });
+
+it("discards a proposal when the observer synchronously replaces the grant and rows", async () => {
+  const getText = vi.fn(() => "Ada");
+  const replacement = rows.map((row) => ({ ...row, id: "new-" + row.id }));
+  const observe = vi.fn(() => {
+    flushSync(() => {
+      v.rerender(
+        <PretableSurface
+          {...surface}
+          rows={replacement}
+          quickFilter={{
+            ...grant,
+            generation: 2,
+            columns: [{ id: "id", getText }],
+          }}
+        />,
+      );
+    });
+  });
+  const v = render(<PretableSurface {...surface} onQueryChange={observe} />);
+  submit(v, "Ada");
+  expect(observe).toHaveBeenCalledExactlyOnceWith({
+    ...empty,
+    quickFilterText: "Ada",
+  });
+  expect(getText).not.toHaveBeenCalled();
+  expect(field(v)).toHaveValue("");
+  await count(v, 5);
+  expect(v.getByRole("grid")).toHaveTextContent("new-0001");
+  submit(v, "Ada");
+  await count(v, 5);
+  expect(getText).toHaveBeenCalledTimes(5);
+});
+
+it("does not let an old Clear erase a query issued under a replacement grant", async () => {
+  let issueReplacement!: () => void;
+  const observe = vi.fn(() => {
+    flushSync(() => {
+      v.rerender(
+        <PretableSurface
+          {...surface}
+          quickFilter={{ ...grant, generation: 2 }}
+        />,
+      );
+    });
+    issueReplacement();
+  });
+  const v = render(
+    <PretableSurface
+      {...surface}
+      onGridReady={(grid) => {
+        issueReplacement = () =>
+          grid.setQuery({ ...empty, quickFilterText: "Q2" });
+      }}
+    />,
+  );
+  submit(v, "Q1");
+  await count(v, 1);
+  v.rerender(<PretableSurface {...surface} onQueryChange={observe} />);
+  fireEvent.click(clear(v));
+  expect(observe).toHaveBeenCalledExactlyOnceWith(empty);
+  expect(field(v)).toHaveValue("Q2");
+  await count(v, 4);
+});
+
+it.each([true, false])(
+  "drops a proposal when the observer changes query ownership (initially controlled %s)",
+  async (controlled) => {
+    function show(isControlled: boolean): React.ReactElement {
+      return isControlled ? (
+        <PretableSurface {...surface} query={empty} onQueryChange={observe} />
+      ) : (
+        <PretableSurface {...surface} onQueryChange={observe} />
+      );
+    }
+    const observe = vi.fn(() => {
+      flushSync(() => v.rerender(show(!controlled)));
+    });
+    const v = render(show(controlled));
+    submit(v, "Q1");
+    expect(observe).toHaveBeenCalledExactlyOnceWith({
+      ...empty,
+      quickFilterText: "Q1",
+    });
+    expect(field(v)).toHaveValue("");
+    await count(v, 5);
+  },
+);
 
 it("invalidates pending drafts and committed text on generation changes", async () => {
   const observe = vi.fn();

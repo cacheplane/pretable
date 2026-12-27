@@ -770,16 +770,20 @@ export function usePretableModelInternal<
       // layout roster, and this is a no-op replay of it, not a reorder.
       const currentLayout = stores.gridCore.getState().columnLayout;
       stores.gridCore.setColumnOrder(currentLayout.map((column) => column.id));
-      const callback = queryChangeChannel.get();
-      if (query.quickFilterText && !rowModel.ɵquickFilter)
+      const capability = rowModel.ɵquickFilter;
+      const controlled = queryControlledChannel.get();
+      if (query.quickFilterText && !capability)
         throw new TypeError("Quick Filter requires a bound local model.");
-      callback?.(query);
-      // Controlled: the consumer owns `query` and will supply the next state,
-      // so the engine must NOT also apply it — that would race the
-      // consumer's own re-render. Uncontrolled-but-observed (notify-only):
-      // the engine owns `query` regardless of whether anyone is listening,
-      // so it reports AND applies.
-      if (queryControlledChannel.get()) return;
+      queryChangeChannel.get()?.(query);
+      // A host can synchronously change ownership or replace the grant
+      // during notification. Only apply a locally owned proposal while
+      // the same session still owns it, even for Clear (no text).
+      if (
+        controlled ||
+        queryControlledChannel.get() ||
+        rowModel.ɵquickFilter !== capability
+      )
+        return;
       const transition = rowModel.setQuery(query);
       void transition.finished.catch(() => undefined);
       return transition;
