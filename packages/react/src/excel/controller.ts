@@ -1,6 +1,6 @@
 import type { ExcelOpenResult, ExcelSurface } from "./bridge";
 import { sameMeasure } from "../pivot/runtime";
-import { projectSheet, previewSheet } from "./projection";
+import { hasExcelSource, projectSheet, previewSheet } from "./projection";
 import { prepareWorkbook } from "./transport";
 import {
   ExcelError,
@@ -404,7 +404,7 @@ export function createController<TRow extends object>(
       }
       if (busy() || model.getState().status.kind === "rebuilding")
         throw new ExcelError("busy");
-      if (model.getState().status.kind !== "ready" || !model.canPivot?.())
+      if (model.getState().status.kind !== "ready" || !hasExcelSource(surface))
         throw new ExcelError("unavailable");
       token.check = () => {
         if (readGrant() !== grant) {
@@ -439,7 +439,8 @@ export function createController<TRow extends object>(
           data.snapshot !== snapshot ||
           data.status.kind !== "ready" ||
           (report && !report.valid) ||
-          !model.canPivot?.() ||
+          latest.quickFilter?.scope !== surface.quickFilter?.scope ||
+          !hasExcelSource(latest) ||
           layoutState.columnLayout !== layout ||
           (layoutState.hideGroupedColumns ?? true) !== hideGroupedColumns
         )

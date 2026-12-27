@@ -72,7 +72,8 @@ export function createExcelAdapter(
             locale: surface.locale,
             filtered:
               "layout" in state &&
-              surface.model.getState().snapshot.query.filters.length > 0,
+              (surface.model.getState().snapshot.query.filters.length > 0 ||
+                !!surface.model.getState().snapshot.query.quickFilterText),
             viewport: surface.viewport,
           });
     return createElement(

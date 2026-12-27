@@ -39,7 +39,7 @@ export interface PretableRemoteAggregate<TColumns> {
 /** Every data-changing dependency must be represented here. Keys are sensitive; do not log them. @public */
 export interface PretableRemoteQuery<TColumns> extends Omit<
   PretableQueryFor<TColumns>,
-  "sort" | "rowGroups"
+  "sort" | "rowGroups" | "quickFilterText"
 > {
   readonly source: string;
   /** Opaque scope identity, never a credential. */

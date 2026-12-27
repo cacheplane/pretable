@@ -1,0 +1,133 @@
+---
+title: Quick Filter
+description: "Filter a local grid by displayed text across approved columns. Combine it with column filters and compare matching totals with all rows."
+nav: Grid
+---
+
+Type `Q2 $20` to see the three second-quarter orders worth **$20** each. Quick Filter looks for both terms in the same row. The matching total drops to **$60** while the five West orders still total **$160**.
+
+<Example id="quick-filter" />
+
+## Try both filters
+
+Start with both filters clear. Each step builds on the last.
+
+| Action                                                          | Matching orders                                           | Sum  |
+| --------------------------------------------------------------- | --------------------------------------------------------- | ---- |
+| Open [Find](/docs/grid/find), type `$20`, then press **Escape** | All five, with three cells highlighted while Find is open | $160 |
+| Type `Q2` in **Quick filter**                                   | 0002–0005, including the blank amount                     | $60  |
+| Add ` $20` to make `Q2 $20`                                     | 0002–0004                                                 | $60  |
+| Open the **Quarter** funnel, enter `Q1`, then close the menu    | None                                                      | —    |
+| Choose **Clear quick filter**                                   | 0001, because Quarter still contains Q1                   | $100 |
+| Choose **Clear** in the Quarter menu                            | All five                                                  | $160 |
+
+Try `0005` alone. The order counts, but its blank amount contributes nothing to the sum. The example shows an em dash for an empty aggregate. A numeric zero would contribute **$0** and match `$0`.
+
+## What matches
+
+A row must pass the [column filters](/docs/grid/filtering) and contain **every term**. Each term must occur within a single cell. Terms can appear in any order, in one cell or across several cells. In this example only Order, Quarter and Amount participate, even when Date and Region are visible.
+
+- Match the full formatted value before clipping, including leading zeros, currency signs and separators. With a date column enabled, `20` could match the year 2026. Use `$20` for the price.
+- Whitespace separates terms. Repeated terms count once. Matching uses Unicode NFC and the grid locale’s lowercase rules. Accents and punctuation matter. Quotes and regular expression characters are literal.
+- Only displayed, approved, filterable data columns participate, including pinned and offscreen columns. Hidden columns, folded children, checkbox controls, headers, groups, totals and unfinished edits contribute no text.
+- The count covers matching data records before grouping and collapse. Collapsing a group leaves the count and [matching summary](/docs/grid/grouping#grand-totals-and-summary-rows) intact. Find visits cells in the expanded results.
+
+## Enable Quick Filter
+
+Pass an explicit grant to `<Pretable>` or `<PretableSurface>` with local rows. Supply all authorized records and let the grid filter them. Prefiltering the array would also change **All rows**.
+
+```tsx
+const quickFilter = {
+  coverage: "complete",
+  generation: 0,
+  columns: [
+    { id: "id", source: "display" },
+    { id: "quarter", source: "display" },
+    { id: "amount", source: "display" },
+  ],
+} as const;
+
+<PretableSurface
+  ariaLabel="Orders"
+  rows={orders}
+  columns={columns}
+  viewportHeight={480}
+  quickFilter={quickFilter}
+  summaries={{
+    filtered: { authority: "engine" },
+    all: { authority: "engine", label: "All rows" },
+  }}
+/>;
+```
+
+Enforce row access before supplying data. Approve only fields whose values may safely influence which rows appear. Find, selection, clipboard and export permissions are separate. Each rule needs a unique schema ID and exactly one text source.
+
+Use `source: "display"` for standard formatting. For a custom renderer, custom body or masked cell, supply a pure synchronous `getText` that returns approved text or `null`. For example, if the reader sees just an account suffix, use the same suffix for filtering.
+
+```ts
+import type { PretableQuickFilterColumn } from "@pretable/react";
+
+type Account = { id: string; visibleSuffix: string | null };
+
+const accountRule: PretableQuickFilterColumn<Account, string, "account"> = {
+  id: "account",
+  getText: ({ row }) => row.visibleSuffix,
+};
+```
+
+Use `columns: [accountRule]` in the grant. Keep callbacks stable and fast. A scan can pause between batches, but each callback runs to completion. Advance `generation`, a nonnegative safe integer, when permissions, masks, callback semantics or the authorized dataset change. Publish the new grant and rows together. Reset or explicitly reissue any controlled query for the new scope.
+
+## Own the query
+
+With `rows`, the grid owns the query by default. Use `onQueryChange` alone to observe submissions. To control the query on `<PretableSurface>`, pass both `query` and `onQueryChange`. Publish the complete next query on the next render. Keeping the previous query rejects the proposal and restores the field with **Filter not applied**. Treat submitted text as sensitive.
+
+```tsx
+const [query, setQuery] = useState<PretableQueryFor<typeof columns>>({
+  sort: [],
+  filters: [],
+  rowGroups: [],
+  quickFilterText: "Q2 $20",
+});
+
+<PretableSurface
+  ariaLabel="Orders"
+  rows={orders}
+  columns={columns}
+  viewportHeight={480}
+  quickFilter={quickFilter}
+  query={query}
+  onQueryChange={setQuery}
+/>;
+```
+
+Omit `quickFilterText` or set it to an empty string to clear just this constraint. Setting `filters: []` clears the column filters.
+
+### Explicit local model
+
+Pass the grant to `createLocalRowModel` from `@pretable/core` with your column helper definitions. Attach one presentation at a time. The model needs the grid’s display rules before it can apply text.
+
+```tsx
+const model = createLocalRowModel({ rows: orders, columns, quickFilter });
+
+<PretableSurface ariaLabel="Orders" model={model} viewportHeight={480} />;
+```
+
+For the preset, use `<Pretable ariaLabel="Orders" model={model} quickFilter={true} />`. Keep the model stable and call `model.setQuery(...)` for programmatic changes. Leave query props off the component.
+
+## Availability and recovery
+
+Typing applies after 200 ms of quiet. **Enter** or leaving the field submits immediately. **Escape** discards an unsubmitted draft and returns focus to the grid. An accepted filter stays in effect. **Clear quick filter** keeps focus in the field.
+
+| Message                                            | What to do                                                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Updating · showing previous results**            | Wait for the new count before using Find, editing, copying grid cells or exporting.                         |
+| **No matching rows**                               | Check the column filters and displayed formats. **No rows** means the input itself is empty.                |
+| **No filterable columns**                          | Show an approved column or clear the filter.                                                                |
+| **Quick filter couldn’t update**                   | Check the grant and text providers. Correct the problem and choose **Retry**, or clear the text.            |
+| **Use up to 512 characters and 32 distinct terms** | Shorten the text. The length limit counts UTF-16 code units. The grid rejects an oversized request in full. |
+
+Quick Filter needs complete local input. It stays hidden for manual windows, partial data, unknown or estimated totals, mismatched counts, external sorting or filtering, managed remote data, pivot output and drill-through. Clear Quick Filter before opening Pivot. No rows are fetched.
+
+A committed filter updates matching engine summaries. Server-supplied matching totals are unavailable while text is active. Checked IDs survive filtering. [Selected CSV export](/docs/grid/export) includes only qualifying selections. [Excel export](/docs/grid/excel-export#authorize-the-report) requires approval for every effective filter dependency, including a `computed` entry for each custom `getText` or row-aware `format` callback.
+
+Localize the field and feedback with `messages.quickFilterLabel`, `quickFilterCount` and `quickFilterState`.

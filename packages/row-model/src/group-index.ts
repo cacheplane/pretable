@@ -30,7 +30,7 @@ import {
 } from "./persistent/aggregate-tree";
 import type { PretableAggregator } from "./column-types";
 import {
-  createOrderStatisticTree,
+  createCandidateOrderStatisticTree,
   instrumentOrderStatisticTree,
   type OrderStatisticTree,
   type TransientOrderStatisticTree,
@@ -865,30 +865,33 @@ function createLeafTree<
   TRow extends object,
   TRowId extends PretableRowId,
   TColumns,
->(queryPlan: CompiledQuery<TColumns>) {
-  return createOrderStatisticTree<
+>(queryPlan: CompiledQuery<TColumns>, packedIds = false) {
+  return createCandidateOrderStatisticTree<
     TRowId,
     OrderedRowEntry<TRow, TRowId, TColumns>,
     number
-  >({
-    getId: (entry) => entry.record.rowId,
-    // Entries carry their resolved keys, so a comparison is property reads
-    // only — no store gets on this slice-hot path (the measured grouped-gate
-    // regression was per-comparison WeakMap resolution).
-    compare: (left, right) =>
-      compareWithSortKeys<TColumns, TRowId>(
-        queryPlan,
-        left.record as never,
-        left.keys,
-        right.record as never,
-        right.keys,
-      ),
-    measure: {
-      empty: 0,
-      fromEntry: () => 1,
-      combine: (left, right) => left + right,
+  >(
+    {
+      getId: (entry) => entry.record.rowId,
+      // Entries carry their resolved keys, so a comparison is property reads
+      // only — no store gets on this slice-hot path (the measured grouped-gate
+      // regression was per-comparison WeakMap resolution).
+      compare: (left, right) =>
+        compareWithSortKeys<TColumns, TRowId>(
+          queryPlan,
+          left.record as never,
+          left.keys,
+          right.record as never,
+          right.keys,
+        ),
+      measure: {
+        empty: 0,
+        fromEntry: () => 1,
+        combine: (left, right) => left + right,
+      },
     },
-  });
+    packedIds,
+  );
 }
 
 function createChildTree<
@@ -1541,8 +1544,17 @@ export interface GroupIndexBuildDraft<
   release(): void;
 }
 
+// Custom aggregators keep the incremental builder's callback order.
+export function hasOnlyBuiltinAggregates<TColumns>(
+  plan: CompiledQuery<TColumns>,
+): boolean {
+  return (plan.derivations as readonly { aggregate?: unknown }[]).every(
+    ({ aggregate }) => aggregate === undefined || typeof aggregate === "string",
+  );
+}
+
 /**
- * Candidate-only grouped index builder. It owns transient leaves, aggregate
+ * Unpublished grouped index builder. It owns transient leaves, aggregate
  * trees, and membership maps for the unpublished initial rebuild, then seals
  * group nodes bottom-up one cooperative unit at a time. Published revisions
  * continue to use the persistent changed-path updater below.
@@ -1556,6 +1568,9 @@ export function createGroupIndexBuildDraft<
   readonly aggregateFilteredRows: boolean;
   readonly operation: PretableRowModelOperation;
   readonly reusable?: GroupIndexRoot<TRow, TRowId, TColumns>;
+  /** Only when rebuilding identical records with unchanged group paths. */
+  readonly carriedRowParents?: PersistentMap<TRowId, PretableGroupId>;
+  readonly packedIds?: boolean;
   readonly overrides: PersistentMap<PretableGroupId, boolean>;
   readonly instrumentation?: LocalRowModelInstrumentation;
 }): GroupIndexBuildDraft<TRow, TRowId, TColumns> {
@@ -1567,10 +1582,12 @@ export function createGroupIndexBuildDraft<
     MutableBuildNode<TRow, TRowId, TColumns>
   >();
   const nodes: MutableBuildNode<TRow, TRowId, TColumns>[] = [];
-  const rowParents = instrumentPersistentMap(
-    createPersistentMap<TRowId, PretableGroupId>(),
-    instrumentation,
-  ).asTransient();
+  const rowParents = options.carriedRowParents
+    ? undefined
+    : instrumentPersistentMap(
+        createPersistentMap<TRowId, PretableGroupId>(),
+        instrumentation,
+      ).asTransient();
   const groups = instrumentPersistentMap(
     createPersistentMap<PretableGroupId, GroupNode<TRow, TRowId, TColumns>>(),
     instrumentation,
@@ -1630,7 +1647,7 @@ export function createGroupIndexBuildDraft<
       override: options.overrides.get(makeGroupId(path)),
       childrenByKey: new Map(),
       leaves: instrumentOrderStatisticTree(
-        createLeafTree<TRow, TRowId, TColumns>(queryPlan),
+        createLeafTree<TRow, TRowId, TColumns>(queryPlan, options.packedIds),
         instrumentation,
       ).asTransient(),
       aggregateRoots: { all: new Map(), filtered: new Map() },
@@ -1716,7 +1733,7 @@ export function createGroupIndexBuildDraft<
         rootsByKey: persistentRootsByKey!.freeze(),
         roots: measuredRoots!,
         groups: groups.freeze(),
-        rowParents: rowParents.freeze(),
+        rowParents: options.carriedRowParents ?? rowParents!.freeze(),
       },
       context,
     );
@@ -1852,7 +1869,7 @@ export function createGroupIndexBuildDraft<
       if (filterPasses) {
         current!.leaves.insertOrReplace(orderedRowEntry(queryPlan, record));
       }
-      rowParents.set(record.rowId, current!.groupId);
+      rowParents?.set(record.rowId, current!.groupId);
     },
     sealStep() {
       assertActive();

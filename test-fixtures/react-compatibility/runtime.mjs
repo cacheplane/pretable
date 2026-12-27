@@ -57,6 +57,11 @@ const grid = createElement(PretableSurface, {
   ],
   columns: [{ id: "name", header: "Name" }],
   viewportHeight: 260,
+  quickFilter: {
+    coverage: "complete",
+    columns: [{ id: "name", source: "display" }],
+    generation: 1,
+  },
   find: {
     coverage: "complete",
     columns: [{ id: "name", source: "display" }],
@@ -203,6 +208,27 @@ field().dispatchEvent(
   new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 );
 await waitFor(() => !field() && findButton(), "Find dismissal");
+const quick = container.querySelector('[aria-label="Quick filter in People"]');
+Object.getOwnPropertyDescriptor(
+  dom.window.HTMLInputElement.prototype,
+  "value",
+).set.call(quick, "Ada");
+quick.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+await waitFor(
+  () =>
+    container.querySelector("[data-pretable-quick-filter-count]")
+      ?.textContent === "1 of 2 rows" &&
+    !container.querySelector('[role="grid"]').textContent.includes("Grace"),
+  "Quick Filter after hydration",
+);
+container.querySelector('[aria-label="Clear quick filter"]').click();
+await waitFor(
+  () =>
+    container.querySelector("[data-pretable-quick-filter-count]")
+      ?.textContent === "2 of 2 rows" &&
+    container.querySelector('[role="grid"]').textContent.includes("Grace"),
+  "Clear Quick Filter",
+);
 if (reads !== 0) throw new Error("Export scope read before review");
 container.querySelector("[data-pretable-excel-button]").click();
 await waitFor(

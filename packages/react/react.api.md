@@ -110,6 +110,8 @@ export interface CreateLocalRowModelOptions<TColumns, TRowId extends PretableRow
     // (undocumented)
     readonly query?: PretableQueryFor<TColumns>;
     // (undocumented)
+    readonly quickFilter?: PretableQuickFilter<CreateLocalRowModelOptions<TColumns, TRowId>["rows"][number], NoInfer<TRowId>, ColumnIdOf<TColumns>>;
+    // (undocumented)
     readonly rows: readonly (TColumns extends readonly [infer TFirstColumn, ...(readonly unknown[])] ? TFirstColumn extends {
         readonly accessor: (row: infer TRow extends object) => infer TValue;
     } ? [TValue] extends [unknown] ? TRow : never : never : never)[];
@@ -131,6 +133,9 @@ export type CreateLocalRowModelWithDefaultIdOptions<TColumns> = (TColumns extend
         } ? [TFirstValue] extends [unknown] ? [TColumnRow] extends [TFirstRow] ? [TFirstRow] extends [TColumnRow] ? TColumns[K] : never : never : never : never : never : never : never; };
     readonly derivations?: PretableDerivationsFor<TColumns>;
     readonly query?: PretableQueryFor<TColumns>;
+    readonly quickFilter?: PretableQuickFilter<CreateLocalRowModelOptions<TColumns, PretableRowId>["rows"][number], CreateLocalRowModelOptions<TColumns, PretableRowId>["rows"][number] extends {
+        readonly id: infer TRowId extends PretableRowId;
+    } ? TRowId : never, ColumnIdOf<TColumns>>;
     readonly initialExpansion?: PretableExpansionDefault;
     readonly aggregateFilteredRows?: boolean;
     readonly getRowId?: undefined;
@@ -340,6 +345,8 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
 }[] = readonly PretableColumn<TRow>[]>(props: PretableModelProps<TRow, TRowId, TColumns> | (Omit<PretableSurfaceModelProps<TRow, TRowId, TColumns>, "viewportHeight" | "viewportStyle"> & {
     readonly history?: never;
 } & ({
+    readonly quickFilter: true;
+} | {
     readonly selectionStatistics: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"]>;
 } | {
     readonly find: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["find"];
@@ -454,6 +461,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     onRowSelectionChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onRowSelectionChange"];
     pivot?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["pivot"];
     processing?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["processing"];
+    // (undocumented)
+    quickFilter?: PretableQuickFilter<TRow, TRowId, PretableSurfaceColumnId<TColumns>>;
     // (undocumented)
     readonly remoteModel?: never;
     // (undocumented)
@@ -2206,6 +2215,7 @@ export type PretableProps<TRow extends PretableRow = PretableRow, TRowId extends
 export interface PretableQueryFor<TColumns> {
     // (undocumented)
     readonly filters: readonly PretableFilterNodeFor<TColumns>[];
+    readonly quickFilterText?: string;
     // (undocumented)
     readonly rowGroups: readonly PretableRowGroupFor<TColumns>[];
     // (undocumented)
@@ -2236,6 +2246,30 @@ export interface PretableQueryTransition<TColumns> {
     // (undocumented)
     readonly requestedQuery: Readonly<PretableQueryFor<TColumns>>;
 }
+
+// @public
+export interface PretableQuickFilter<Row extends object, RowId extends PretableRowId = PretableRowId, ColumnId extends string = string> {
+    // (undocumented)
+    readonly columns: readonly PretableQuickFilterColumn<Row, RowId, ColumnId>[];
+    // (undocumented)
+    readonly coverage: "complete";
+    readonly generation: number;
+}
+
+// @public
+export type PretableQuickFilterColumn<Row extends object, RowId extends PretableRowId = PretableRowId, ColumnId extends string = string> = {
+    readonly id: ColumnId;
+} & ({
+    readonly source: "display";
+    readonly getText?: never;
+} | {
+    readonly source?: never;
+    getText(input: {
+        readonly row: Row;
+        readonly rowId: RowId;
+        readonly columnId: ColumnId;
+    }): string | null;
+});
 
 // @public
 export interface PretableReactColumnContext<TRow extends object, TId extends string, TValue, TType extends PretableColumnType, TAggregate> {
@@ -2826,7 +2860,7 @@ export interface PretableRemoteProvider<TRow extends object, TColumns> {
 }
 
 // @public
-export interface PretableRemoteQuery<TColumns> extends Omit<PretableQueryFor<TColumns>, "sort" | "rowGroups"> {
+export interface PretableRemoteQuery<TColumns> extends Omit<PretableQueryFor<TColumns>, "sort" | "rowGroups" | "quickFilterText"> {
     // (undocumented)
     readonly aggregates: readonly PretableRemoteAggregate<TColumns>[];
     readonly authScope: string;
@@ -3031,6 +3065,7 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly onQueryChange?: never;
     readonly history?: never;
     readonly find?: never;
+    readonly quickFilter?: never;
     readonly selectionStatistics?: never;
     readonly pivot?: never;
     readonly excelExport?: never;
@@ -3267,6 +3302,21 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
         readonly aggregate?: string;
     }> | undefined;
     // @internal
+    readonly ɵquickFilter?: {
+        readonly grant: PretableQuickFilter<TRow, TRowId, [ColumnIdOf<TColumns>] extends [never] ? string : ColumnIdOf<TColumns>>;
+        readonly requestedQuery: Readonly<PretableQueryFor<TColumns>>;
+        bind(owner: object, presentation: {
+            readonly scope: object;
+            readonly locale: string;
+            readonly columns: readonly {
+                readonly id: string;
+                readonly accessor: unknown;
+                readonly read?: (row: TRow, rowId: TRowId) => string | null;
+            }[];
+        }): void;
+        detach(owner: object): void;
+    };
+    // @internal
     ɵsubscribeColumnSources?(listener: () => void): () => void;
 }
 
@@ -3316,6 +3366,7 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
     // (undocumented)
     isGroupExpanded(groupId: PretableGroupId): boolean;
     lastDataRow(): PretableDataRow<TRow, TRowId> | undefined;
+    readonly matchingRowCount?: number;
     nearestVisibleRef(ref: PretableVisibleRowRef<TRowId>): PretableVisibleRowRef<TRowId> | undefined;
     nextDataRow(ref: PretableVisibleRowRef<TRowId>): PretableDataRow<TRow, TRowId> | undefined;
     parentGroupOf(ref: PretableVisibleRowRef<TRowId>): PretableGroupRow<TColumns> | undefined;
@@ -3333,6 +3384,10 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
     readonly visibleDataRowCount: number;
     // (undocumented)
     readonly visibleRowCount: number;
+    // @internal
+    ɵhasSourceRow?(rowId: TRowId): boolean;
+    // @internal
+    readonly ɵquickFilterScope?: object;
     // @internal
     ɵslotCapacity?(): number | undefined;
     // @internal
@@ -3756,6 +3811,21 @@ export interface PretableSurfaceMessages {
     }) => string;
     pasteFailedAnnouncement?: () => string;
     // (undocumented)
+    quickFilterCount?: (input: {
+        count: number;
+        total: number;
+        formattedCount: string;
+        formattedTotal: string;
+    }) => string;
+    quickFilterLabel?: (input: {
+        part: "label" | "field" | "placeholder" | "clear" | "retry" | "columns" | "pivot-disabled" | "find-disabled";
+        table: string;
+    }) => string;
+    // (undocumented)
+    quickFilterState?: (input: {
+        state: "pending" | "previous" | "error" | "rejected" | "no-columns" | "limit" | "empty" | "no-rows" | "applied" | "unfiltered";
+    }) => string;
+    // (undocumented)
     selectAllAnnouncement?: (args: {
         rowCount: number;
         columnCount: number;
@@ -3906,6 +3976,7 @@ export type PretableSurfaceModelProps<TRow extends PretableRow, TRowId extends P
     readonly id: string;
 }[]> = PretableSurfaceSharedProps<TRow, TRowId, TColumns> & {
     readonly model: PretableRowModel<TRow, TRowId, TColumns>;
+    readonly quickFilter?: true;
     readonly rows?: never;
     readonly getRowId?: never;
     readonly columns?: TColumns;
@@ -3964,6 +4035,7 @@ export type PretableSurfaceRowsProps<TRow extends PretableRow, TRowId extends Pr
     readonly id: string;
 }[]> = PretableSurfaceSharedProps<TRow, TRowId, TColumns> & PretableRowIdRequirement<TRow, TRowId> & PretableRowsWriter<TRow, TRowId> & {
     readonly rows: readonly TRow[];
+    readonly quickFilter?: PretableQuickFilter<TRow, TRowId, PretableSurfaceColumnId<TColumns>>;
     readonly columns: TColumns;
     readonly getRowId?: (row: TRow) => TRowId;
     readonly model?: never;

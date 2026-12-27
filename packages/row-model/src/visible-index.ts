@@ -5,11 +5,12 @@ import {
   filterVerdict,
   type CompiledQuery,
 } from "./compiled-query";
-import type { PretableRowModelOperation } from "./errors";
 import { orderedRowEntry } from "./ordered-row-entry";
 import {
   attachGroupIndex,
   createGroupIndex,
+  createGroupIndexBuildDraft,
+  hasOnlyBuiltinAggregates,
   dataAt,
   dataRankAtRef,
   getGroupIndex,
@@ -20,7 +21,6 @@ import {
   visibleDataCount,
   visibleIndexOf,
   visibleRange,
-  type GroupIndexRoot,
 } from "./group-index";
 import type {
   OrderedRowEntry,
@@ -33,7 +33,7 @@ import {
   setMembershipBit,
   type MembershipBitset,
 } from "./membership-bitset";
-import { createOrderStatisticTree } from "./persistent/order-statistic-tree";
+import { createCandidateOrderStatisticTree } from "./persistent/order-statistic-tree";
 import type { PersistentMap } from "./persistent/persistent-map";
 import type {
   PretableGroupId,
@@ -72,22 +72,30 @@ export function createVisibleIndex<
   queryPlan: CompiledQuery<TColumns>,
   aggregateFilteredRows: boolean,
   overrides: PersistentMap<PretableGroupId, boolean>,
-  operation: PretableRowModelOperation = "set-rows",
-  reusable?: GroupIndexRoot<TRow, TRowId, TColumns>,
+  options?: { readonly quickFilterEnabled: boolean },
 ): VisibleIndexRoot<TRow, TRowId, TColumns> {
   if (queryPlan.query.rowGroups.length === 0) {
     return createFlatVisibleIndex(records, queryPlan);
   }
-  return attachGroupIndex(
-    createFlatVisibleTree<TRow, TRowId, TColumns>(queryPlan),
-    createGroupIndex(
-      records,
+  const rows = createFlatVisibleTree<TRow, TRowId, TColumns>(queryPlan);
+  if (options?.quickFilterEnabled && hasOnlyBuiltinAggregates(queryPlan)) {
+    // Ingest has no intermediate readers. Seal once instead of allocating
+    // persistent trees and aggregate cells for every intermediate revision.
+    const draft = createGroupIndexBuildDraft<TRow, TRowId, TColumns>({
       queryPlan,
       aggregateFilteredRows,
       overrides,
-      operation,
-      reusable,
-    ),
+      operation: "set-rows",
+    });
+    for (const record of records) draft.insert(record);
+    while (!draft.sealStep()) {
+      // Construction is synchronous.
+    }
+    return attachGroupIndex(rows, draft.finish());
+  }
+  return attachGroupIndex(
+    rows,
+    createGroupIndex(records, queryPlan, aggregateFilteredRows, overrides),
   );
 }
 
@@ -118,30 +126,33 @@ export function createFlatVisibleTree<
   TRow extends object,
   TRowId extends PretableRowId,
   TColumns,
->(queryPlan: CompiledQuery<TColumns>) {
-  return createOrderStatisticTree<
+>(queryPlan: CompiledQuery<TColumns>, packedIds = false) {
+  return createCandidateOrderStatisticTree<
     TRowId,
     OrderedRowEntry<TRow, TRowId, TColumns>,
     number
-  >({
-    getId: (entry) => entry.record.rowId,
-    // Entries carry their resolved keys, so a comparison is property reads
-    // only — no store gets on this slice-hot path (the measured grouped-gate
-    // regression was per-comparison WeakMap resolution).
-    compare: (left, right) =>
-      compareWithSortKeys<TColumns, TRowId>(
-        queryPlan,
-        left.record as never,
-        left.keys,
-        right.record as never,
-        right.keys,
-      ),
-    measure: {
-      empty: 0,
-      fromEntry: () => 1,
-      combine: (left, right) => left + right,
+  >(
+    {
+      getId: (entry) => entry.record.rowId,
+      // Entries carry their resolved keys, so a comparison is property reads
+      // only — no store gets on this slice-hot path (the measured grouped-gate
+      // regression was per-comparison WeakMap resolution).
+      compare: (left, right) =>
+        compareWithSortKeys<TColumns, TRowId>(
+          queryPlan,
+          left.record as never,
+          left.keys,
+          right.record as never,
+          right.keys,
+        ),
+      measure: {
+        empty: 0,
+        fromEntry: () => 1,
+        combine: (left, right) => left + right,
+      },
     },
-  });
+    packedIds,
+  );
 }
 
 function dataRef<TRowId extends PretableRowId>(

@@ -4,6 +4,7 @@ import {
   type PretableRow,
   type PretableRowId,
   type PretableQueryFor,
+  type PretableQuickFilter,
 } from "@pretable/core";
 
 import {
@@ -15,6 +16,7 @@ import {
   type PretableSurfaceQueryColumns,
   PretableSurface,
 } from "./pretable-surface";
+import type { PretableSurfaceColumnId } from "./surface-types";
 import type { PretableColumn, PretableRowIdRequirement } from "./types";
 
 /**
@@ -187,6 +189,11 @@ export interface PretableBaseProps<
     TRowId,
     TColumns
   >["onGridReady"];
+  quickFilter?: PretableQuickFilter<
+    TRow,
+    TRowId,
+    PretableSurfaceColumnId<TColumns>
+  >;
   find?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["find"];
   selectionStatistics?: PretableSurfaceSharedProps<
     TRow,
@@ -249,6 +256,7 @@ export function Pretable<
       > & {
         readonly history?: never;
       } & (
+          | { readonly quickFilter: true }
           | {
               readonly selectionStatistics: NonNullable<
                 PretableSurfaceSharedProps<

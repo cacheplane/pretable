@@ -1,4 +1,9 @@
 import {
+  captureQuickFilterText,
+  compileQuickFilter,
+  type QuickFilterBinding,
+} from "./quick-filter";
+import {
   compareDateValues,
   isValidDateValue,
 } from "@pretable-internal/calendar-date";
@@ -156,6 +161,7 @@ export interface CompiledRowMetadata<
 }
 
 export interface CompiledQuery<TColumns> {
+  readonly quickFilterBinding?: QuickFilterBinding;
   readonly derivations: PretableDerivationsFor<TColumns>;
   readonly query: PretableQueryFor<TColumns>;
   readonly activeColumnIds: readonly ColumnIdOf<TColumns>[];
@@ -199,6 +205,7 @@ export type CompiledFilterAuthority = "engine" | "external";
 export type CompiledSortAuthority = "engine" | "external";
 
 export interface CompileQueryInput<TColumns> {
+  readonly quickFilterBinding?: QuickFilterBinding;
   readonly derivations: PretableDerivationsFor<TColumns>;
   readonly query: PretableQueryFor<TColumns>;
   readonly operation?: "set-query" | "set-derivations";
@@ -405,6 +412,7 @@ interface RuntimeOrdering {
 }
 
 interface RuntimeQuery {
+  readonly quickFilterText?: string;
   readonly filters: readonly RuntimeFilterNode[];
   readonly sort: readonly RuntimeOrdering[];
   readonly rowGroups: readonly RuntimeOrdering[];
@@ -431,8 +439,8 @@ interface RuntimeQuery {
  * `./filter-membership`), and this field only spares a second accessor pass
  * when a producer evaluates a row and then asks the plan what it decided.
  *
- * `verdictPlan` is the plan that wrote `filterPasses`. It is the ONE field
- * that exists because a cache can be SHARED between plans
+ * `verdictToken` identifies the writer of `filterPasses` without retaining
+ * its query text or presentation. A cache can be SHARED between plans
  * (`adoptEvaluationCache`): every other field is a function of the row and
  * of facets an adopting plan holds identical, but a verdict is a function of
  * the FILTERS, which are exactly what changed. Tagging the writer keeps the
@@ -445,7 +453,7 @@ interface CachedEvaluation {
   sourceOrder: number;
   metadata: object | undefined;
   filterPasses: boolean | undefined;
-  verdictPlan: object | undefined;
+  verdictToken: object | undefined;
   sortKeys: readonly { readonly columnId: string; readonly value: unknown }[];
 }
 
@@ -647,10 +655,14 @@ function captureAggregator(
 }
 
 function captureQuery(source: object): RuntimeQuery {
+  const quickFilterText = captureQuickFilterText(
+    captureProperty(source, "quickFilterText", "query.quickFilterText"),
+  );
   const rawFilters = captureProperty(source, "filters", "query.filters");
   const rawSort = captureProperty(source, "sort", "query.sort");
   const rawRowGroups = captureProperty(source, "rowGroups", "query.rowGroups");
   return Object.freeze({
+    ...(quickFilterText === undefined ? {} : { quickFilterText }),
     filters: captureDenseArray(
       rawFilters,
       "query.filters",
@@ -1328,6 +1340,9 @@ function snapshotQuery(
   );
   if (canonicalFilters) filters.sort(compareFilterDescriptors);
   return Object.freeze({
+    ...(query.quickFilterText === undefined
+      ? {}
+      : { quickFilterText: query.quickFilterText }),
     filters: Object.freeze(filters),
     sort: Object.freeze(query.sort.map((entry) => Object.freeze({ ...entry }))),
     rowGroups: Object.freeze(
@@ -1357,6 +1372,9 @@ function canonicalRuntimeQuery(
   sortAuthority: CompiledSortAuthority,
 ): RuntimeQuery {
   return Object.freeze({
+    ...(query.quickFilterText === undefined
+      ? {}
+      : { quickFilterText: query.quickFilterText }),
     filters:
       filterAuthority === "external"
         ? EMPTY_FILTERS
@@ -1638,6 +1656,7 @@ class CompiledQueryPlan<TColumns>
    * measurably the FASTER of the two on an isolated verdict loop.
    */
   readonly #compiledFilterTree: CompiledFilterMatcher;
+  readonly #quickFilter?: ReturnType<typeof compileQuickFilter>;
   readonly #active: readonly RuntimeColumn[];
   readonly #aggregateColumns: readonly RuntimeColumn[];
   readonly #operation: "set-query" | "set-derivations";
@@ -1646,6 +1665,7 @@ class CompiledQueryPlan<TColumns>
   // Not `readonly`: `adoptEvaluationCache` repoints it at a previous plan's
   // map (by reference — no copy, no per-row work) on a filter-only change.
   #evaluationCache = new WeakMap<object, CachedEvaluation>();
+  readonly #verdictToken = {};
 
   /*
    * The recompile cache compares against the PUBLIC query, not the runtime
@@ -1696,7 +1716,13 @@ class CompiledQueryPlan<TColumns>
     operation: "set-query" | "set-derivations",
     filterAuthority: CompiledFilterAuthority,
     sortAuthority: CompiledSortAuthority,
+    readonly quickFilterBinding?: QuickFilterBinding,
   ) {
+    if (quickFilterBinding)
+      this.#quickFilter = compileQuickFilter(
+        capturedQuery.quickFilterText!,
+        quickFilterBinding,
+      );
     this.#publicColumns = capturedColumns;
     this.#publicQuery = capturedQuery;
     this.#runtimeColumns = capturedColumns;
@@ -1763,7 +1789,7 @@ class CompiledQueryPlan<TColumns>
       );
     }
 
-    const filterPasses = this.#filterVerdict((columnId) =>
+    const filterPasses = this.#filterVerdict(input, (columnId) =>
       values.get(columnId),
     );
     const groupPath = Object.freeze(
@@ -1846,7 +1872,7 @@ class CompiledQueryPlan<TColumns>
         sourceOrder: input.sourceOrder,
         metadata,
         filterPasses: input.filterPasses,
-        verdictPlan: this,
+        verdictToken: this.#verdictToken,
         sortKeys,
       });
     } else {
@@ -1856,7 +1882,7 @@ class CompiledQueryPlan<TColumns>
       existing.sourceOrder = input.sourceOrder;
       existing.metadata = metadata;
       existing.filterPasses = input.filterPasses;
-      existing.verdictPlan = this;
+      existing.verdictToken = this.#verdictToken;
       existing.sortKeys = sortKeys;
     }
     return metadata;
@@ -1899,8 +1925,14 @@ class CompiledQueryPlan<TColumns>
    * The ROOT list joins conjunctively, as it always has — a query's top-level
    * filters all have to hold. Below the roots, groups join by their own `op`.
    */
-  #filterVerdict(valueOf: (columnId: string) => unknown): boolean {
-    return this.#compiledFilterTree(valueOf);
+  #filterVerdict(
+    input: CompiledRowInput<object, PretableRowId>,
+    valueOf: (columnId: string) => unknown,
+  ): boolean {
+    return (
+      this.#compiledFilterTree(valueOf) &&
+      (!this.#quickFilter || this.#quickFilter(input.row, input.rowId))
+    );
   }
 
   /**
@@ -1928,7 +1960,7 @@ class CompiledQueryPlan<TColumns>
    * accessor pass, not two (the pinned per-row work budgets are exact). The
    * memo is exactly as fresh as the metadata `evaluate` would hand back for
    * the same input, and never answers for a DIFFERENT plan — old verdicts
-   * come from root membership, not from here. The `verdictPlan` arm is what
+   * come from root membership, not from here. The `verdictToken` arm is what
    * makes that last clause true once a cache is SHARED: an adopted entry's
    * memo belongs to the plan that wrote it, so this plan re-reads accessors
    * rather than repeating a verdict its own filters never produced.
@@ -1949,13 +1981,13 @@ class CompiledQueryPlan<TColumns>
       cached !== undefined &&
       cached.metadata !== undefined &&
       cached.filterPasses !== undefined &&
-      cached.verdictPlan === compiled &&
+      cached.verdictToken === compiled.#verdictToken &&
       Object.is(cached.rowId, input.rowId) &&
       cached.sourceOrder === input.sourceOrder
     ) {
       return cached.filterPasses;
     }
-    return compiled.#filterVerdict((columnId) =>
+    return compiled.#filterVerdict(input, (columnId) =>
       compiled.#readColumnValue(
         compiled.#byId.get(columnId)!,
         input.row,
@@ -1980,7 +2012,7 @@ class CompiledQueryPlan<TColumns>
    * `input.row` — a filter-only change — so the cached `sortKeys` are the
    * ones this plan's accessors would produce (same orderings, same
    * accessors; see the adoption proof). The verdict is still recomputed
-   * under this plan whenever the memo's `verdictPlan` is not this plan —
+   * under this plan whenever the memo's `verdictToken` differs —
    * adopted entries always miss that guard, exactly as before the fusion.
    */
   static sortKeysIfPasses<TColumns, TRowId extends PretableRowId>(
@@ -1999,11 +2031,11 @@ class CompiledQueryPlan<TColumns>
       cached !== undefined &&
       cached.metadata !== undefined &&
       cached.filterPasses !== undefined &&
-      cached.verdictPlan === compiled &&
+      cached.verdictToken === compiled.#verdictToken &&
       Object.is(cached.rowId, input.rowId) &&
       cached.sourceOrder === input.sourceOrder
         ? cached.filterPasses
-        : compiled.#filterVerdict((columnId) =>
+        : compiled.#filterVerdict(input, (columnId) =>
             compiled.#readColumnValue(
               compiled.#byId.get(columnId)!,
               input.row,
@@ -2037,7 +2069,7 @@ class CompiledQueryPlan<TColumns>
       sourceOrder: input.sourceOrder,
       metadata: undefined,
       filterPasses: undefined,
-      verdictPlan: undefined,
+      verdictToken: undefined,
       sortKeys,
     });
     return sortKeys;
@@ -2229,7 +2261,7 @@ class CompiledQueryPlan<TColumns>
       sourceOrder: input.sourceOrder,
       metadata: undefined,
       filterPasses: undefined,
-      verdictPlan: undefined,
+      verdictToken: undefined,
       sortKeys,
     });
     return sortKeys;
@@ -2261,8 +2293,8 @@ class CompiledQueryPlan<TColumns>
    *   `!groupsChanged` (identical orderings) and `!derivationsChanged`,
    *   which compares the accessor IDENTITY of every grouped column in BOTH
    *   plans' queries. Same orderings + same accessors + same row object ⇒
-   *   the same path. (In practice the fast path also refuses grouped
-   *   queries outright.)
+   *   the same path. Grouped Quick Filter transitions use this invariant
+   *   to carry the source records while rebuilding group membership.
    * - `metadata.aggregateLeaves`: one entry per column with an `aggregate`,
    *   carrying the aggregate spec, the row, the accessor value, and a
    *   `dependency`. `derivationsEqualForPlan` compares column id, type and
@@ -2279,14 +2311,14 @@ class CompiledQueryPlan<TColumns>
    *   value-identical keys, which is precisely why the per-row fill this
    *   replaces reported 100% carries and zero evaluations.
    * - `filterPasses`: the ONE filter-dependent field, and the reason
-   *   `verdictPlan` exists. The memo is only read when `verdictPlan` is the
-   *   reading plan, so an adopted entry's verdict is invisible to the
+   *   `verdictToken` exists. The memo is only read when the token matches
+   *   the reading plan's, so an adopted entry's verdict is invisible to the
    *   adopter and it runs its own filters instead. Nothing stale leaks; the
    *   adopter pays exactly the accessor pass it paid before this change.
    *
    * Sharing is symmetric-safe: the previous plan keeps reading the same map,
    * and anything the next plan writes into it is either value-identical
-   * under the argument above or tagged with the writer (`verdictPlan`).
+   * under the argument above or tagged with the writer (`verdictToken`).
    */
   static adoptEvaluationCache(nextPlan: unknown, previousPlan: unknown): void {
     if (
@@ -2298,6 +2330,12 @@ class CompiledQueryPlan<TColumns>
       );
     }
     nextPlan.#evaluationCache = previousPlan.#evaluationCache;
+  }
+
+  static discardCandidateEvaluation(plan: unknown, row: object): void {
+    if (!(plan instanceof CompiledQueryPlan))
+      throw new TypeError("Replay requires a compiled query plan.");
+    plan.#evaluationCache.delete(row);
   }
 
   compareGroupKeys(
@@ -2367,10 +2405,14 @@ class CompiledQueryPlan<TColumns>
         next.#filterLeaves,
       )
     );
-    const filtersChanged = !filterNodeListEqual(
-      previous.#runtimeQuery.filters,
-      next.#runtimeQuery.filters,
-    );
+    const filtersChanged =
+      previous.quickFilterBinding !== next.quickFilterBinding ||
+      previous.#runtimeQuery.quickFilterText !==
+        next.#runtimeQuery.quickFilterText ||
+      !filterNodeListEqual(
+        previous.#runtimeQuery.filters,
+        next.#runtimeQuery.filters,
+      );
     const groupsChanged = !orderingEqual(
       previous.#runtimeQuery.rowGroups,
       next.#runtimeQuery.rowGroups,
@@ -2553,6 +2595,18 @@ export function adoptEvaluationCache<TColumns>(
 }
 
 /**
+ * Drop a stale entry before replaying a same-reference mutation. Only for
+ * an unpublished candidate with its own cache. A candidate sharing the live
+ * cache must adopt the replacement plan's cache instead.
+ */
+export function discardCandidateEvaluation<TColumns>(
+  plan: CompiledQuery<TColumns>,
+  row: object,
+): void {
+  CompiledQueryPlan.discardCandidateEvaluation(plan, row);
+}
+
+/**
  * Computes `plan`'s filter verdict for one row: each runtime filter's column
  * accessor runs and its predicate is evaluated, with the same semantics and
  * accessor-failed error shape as `evaluate` — the predicate loop is shared,
@@ -2597,9 +2651,26 @@ export function compileQuery<const TColumns>(
   validateDerivations(captured.columns);
   validateQuery(captured.query, captured.columns);
 
+  const binding =
+    captured.query.quickFilterText === undefined
+      ? undefined
+      : input.quickFilterBinding;
+  if (captured.query.quickFilterText !== undefined) {
+    if (
+      !binding ||
+      captured.filterAuthority !== "engine" ||
+      captured.sortAuthority !== "engine"
+    )
+      fail(
+        "Quick Filter requires a bound local presentation",
+        "query.quickFilterText",
+      );
+    binding.validate(captured.columns);
+  }
   const previous = captured.previous as
     (CompiledQuery<TColumns> & Partial<InternalCompiledQuery>) | undefined;
   if (
+    previous?.quickFilterBinding === binding &&
     previous?.[internals]?.semanticallyMatches(
       captured.columns,
       captured.query,
@@ -2615,5 +2686,6 @@ export function compileQuery<const TColumns>(
     input.operation ?? "set-query",
     captured.filterAuthority,
     captured.sortAuthority,
+    binding,
   );
 }

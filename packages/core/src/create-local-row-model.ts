@@ -4,6 +4,8 @@ import {
   type PretableDerivationsFor,
   type PretableExpansionDefault,
   type PretableQueryFor,
+  type PretableQuickFilter,
+  type ColumnIdOf,
   type Prettify,
   type PretableRowId,
   type PretableRowModel,
@@ -56,6 +58,11 @@ export interface CreateLocalRowModelOptions<
   };
   readonly derivations?: PretableDerivationsFor<TColumns>;
   readonly query?: PretableQueryFor<TColumns>;
+  readonly quickFilter?: PretableQuickFilter<
+    CreateLocalRowModelOptions<TColumns, TRowId>["rows"][number],
+    NoInfer<TRowId>,
+    ColumnIdOf<TColumns>
+  >;
   readonly initialExpansion?: PretableExpansionDefault;
   readonly aggregateFilteredRows?: boolean;
   readonly getRowId: (
@@ -126,6 +133,18 @@ export type CreateLocalRowModelWithDefaultIdOptions<TColumns> = (
       };
       readonly derivations?: PretableDerivationsFor<TColumns>;
       readonly query?: PretableQueryFor<TColumns>;
+      readonly quickFilter?: PretableQuickFilter<
+        CreateLocalRowModelOptions<TColumns, PretableRowId>["rows"][number],
+        CreateLocalRowModelOptions<
+          TColumns,
+          PretableRowId
+        >["rows"][number] extends {
+          readonly id: infer TRowId extends PretableRowId;
+        }
+          ? TRowId
+          : never,
+        ColumnIdOf<TColumns>
+      >;
       readonly initialExpansion?: PretableExpansionDefault;
       readonly aggregateFilteredRows?: boolean;
       readonly getRowId?: undefined;

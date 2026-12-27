@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SLOT_VECTOR_CHUNK,
+  SlotVectorBuilder,
   emptySlotVector,
   forEachSlotEntry,
   slotVectorFromEntries,
@@ -152,4 +153,21 @@ describe("slot vector", () => {
     };
     expect(() => forEachSlotEntry(emptySlotVector(), callback)).not.toThrow();
   });
+});
+
+it("transfers sparse chunks without allowing writes after publication", () => {
+  const far = 2 ** 24;
+  const builder = new SlotVectorBuilder<string>(1);
+  builder.write(0, "first");
+  expect(() => builder.write(far, "later")).toThrow(RangeError);
+  builder.grow(far + 1);
+  builder.write(far, "later");
+  builder.write(0, undefined);
+  const published = builder.finish();
+  expect(published.chunks).toHaveLength(far / SLOT_VECTOR_CHUNK + 1);
+  expect(published.chunks[1]).toBeUndefined();
+  expect(slotVectorGet(published, 0)).toBeUndefined();
+  expect(slotVectorGet(published, far)).toBe("later");
+  expect(() => builder.write(far, "changed")).toThrow();
+  expect(slotVectorGet(published, far)).toBe("later");
 });

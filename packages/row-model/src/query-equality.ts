@@ -20,6 +20,7 @@ interface RuntimeFilterGroup {
 type RuntimeFilterNode = RuntimeFilter | RuntimeFilterGroup;
 
 interface RuntimeQuery {
+  readonly quickFilterText?: string;
   readonly filters: readonly RuntimeFilterNode[];
   readonly sort: readonly RuntimeOrdering[];
   readonly rowGroups: readonly RuntimeOrdering[];
@@ -125,6 +126,8 @@ export function filterNodeListEqual(
 
 export function queryEqual(left: RuntimeQuery, right: RuntimeQuery): boolean {
   return (
+    (left.quickFilterText?.trim() ? left.quickFilterText : undefined) ===
+      (right.quickFilterText?.trim() ? right.quickFilterText : undefined) &&
     filterNodeListEqual(left.filters, right.filters) &&
     orderingEqual(left.sort, right.sort) &&
     orderingEqual(left.rowGroups, right.rowGroups)

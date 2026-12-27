@@ -1,0 +1,207 @@
+import { expect, test } from "vitest";
+import { getLocalRowModelSlotInternalsForTesting } from "../create-local-row-model";
+import { getGroupIndex } from "../group-index";
+import { createColumnHelper, createLocalRowModel } from "../index";
+import type { LocalRowModelInstrumentation } from "../diagnostics";
+import { createPackedMap } from "../persistent/packed-map";
+import { instrumentPersistentMap } from "../persistent/persistent-map";
+import {
+  createCandidateOrderStatisticTree,
+  instrumentOrderStatisticTree,
+  createOrderStatisticTreeFromSortedEntries,
+} from "../persistent/order-statistic-tree";
+
+test("packed buckets match Map across splits, deletes, updates and freezes", () => {
+  type Key = string | number;
+  const keys = [
+    NaN,
+    -0,
+    0,
+    Infinity,
+    -Infinity,
+    0.5,
+    ...Array.from({ length: 2000 }, (_, i) => (i % 3 === 0 ? String(i) : i)),
+  ];
+  let map = createPackedMap<Key, number | undefined>();
+  const oracle = new Map<Key, number | undefined>();
+  let seed = 1234;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  for (let round = 0; round < 8; round++) {
+    const before = new Map(oracle);
+    const draft = map.asTransient();
+    for (const key of keys) {
+      if (round && random() % 3 === 0) {
+        draft.delete(key);
+        oracle.delete(key);
+      } else {
+        const value = random() % 4 ? random() : undefined;
+        draft.set(key, value);
+        oracle.set(key, value);
+      }
+    }
+    expect(new Map(map.entries())).toEqual(before);
+    map = draft.freeze();
+    expect(draft.freeze()).toBe(map);
+    expect(() => draft.set(0, 2)).toThrow(/frozen/);
+    expect(() => draft.delete(0)).toThrow(/frozen/);
+    expect(map.size).toBe(oracle.size);
+    expect(new Map(map.entries())).toEqual(oracle);
+    for (const key of keys) {
+      expect(map.has(key)).toBe(oracle.has(key));
+      expect(map.get(key)).toBe(oracle.get(key));
+    }
+  }
+});
+
+test("keeps full hash collisions distinct beyond the bucket limit", () => {
+  const keys = [
+    NaN,
+    0,
+    "0",
+    "",
+    "\0",
+    ...Array.from({ length: 100 }, (_, i) => "prefix" + i),
+  ];
+  const draft = createPackedMap<string | number, number | undefined>(
+    () => 0xffffffff,
+  ).asTransient();
+  for (const key of keys) draft.set(key, undefined);
+  const source = draft.freeze();
+  expect(source.set(NaN, undefined)).toBe(source);
+  expect(source.delete("absent")).toBe(source);
+  const next = source.set(-0, 1).set("0", 2).delete(NaN);
+  expect(next.get(0)).toBe(1);
+  expect(next.get("0")).toBe(2);
+  expect(next.has(NaN)).toBe(false);
+  expect(source.has(NaN)).toBe(true);
+  expect(source.get(0)).toBeUndefined();
+  let remaining = source;
+  for (const key of keys) {
+    expect(remaining.has(key)).toBe(true);
+    remaining = remaining.delete(key);
+  }
+  expect(remaining.size).toBe(0);
+  expect([...remaining.entries()]).toEqual([]);
+});
+
+test("charges once per shared node when an instrumented draft edits a bucket", () => {
+  const stats = {
+    work: { hamtNodesCopied: 0 },
+  } as LocalRowModelInstrumentation;
+  const draft = instrumentPersistentMap(
+    createPackedMap<number, number>(),
+    stats,
+  ).asTransient();
+  for (let i = 0; i < 32; i++) draft.set(i, i);
+  const source = draft.freeze();
+  expect(stats.work.hamtNodesCopied).toBe(0);
+  const next = source.asTransient();
+  next.set(1, 20).delete(2).set(3, 100);
+  expect(stats.work.hamtNodesCopied).toBe(1);
+  expect(source.get(1)).toBe(1);
+  expect(source.get(2)).toBe(2);
+});
+
+test("bulk derivation preserves the packed base and supports further edits", () => {
+  const tree = createCandidateOrderStatisticTree<number, number, number>(
+    {
+      getId: (id) => id,
+      compare: (a, b) => a - b,
+      measure: { empty: 0, fromEntry: () => 1, combine: (a, b) => a + b },
+    },
+    true,
+  );
+  const draft = tree.asTransient();
+  for (let i = 0; i < 100; i++) draft.insertOrReplace(i);
+  const base = draft.freeze();
+  const sorted = Array.from({ length: 100 }, (_, i) => i + 1);
+  const derived = createOrderStatisticTreeFromSortedEntries(tree, sorted, {
+    derivedById: { base, removedIds: new Set([0]), addedEntries: [100] },
+  });
+  expect(derived.rankOf(100)).toBe(99);
+  expect(derived.remove(1).rankOf(2)).toBe(0);
+  expect(base.rankOf(0)).toBe(0);
+  expect(base.get(100)).toBeUndefined();
+});
+
+test("exhausted hashes keep mixed prefixes in one bounded-depth collision path", () => {
+  const keys = [
+    "ab1",
+    "ab2",
+    "bb1",
+    "",
+    "\0",
+    "\uffff",
+    "ab",
+    ...Array.from({ length: 80 }, (_, i) => "prefix" + i),
+  ];
+  const stats = {
+    work: { hamtNodesCopied: 0 },
+  } as LocalRowModelInstrumentation;
+  const draft = instrumentPersistentMap(
+    createPackedMap<string, number>(() => 0),
+    stats,
+  ).asTransient();
+  keys.forEach((key, index) => draft.set(key, index));
+  const source = draft.freeze();
+  const next = source.asTransient();
+  keys.forEach((key, index) => next.set(key, index + 1));
+  // Eight 4-bit branches and one terminal, regardless of key lengths.
+  expect(stats.work.hamtNodesCopied).toBe(9);
+  keys.forEach((key, index) => {
+    expect(next.get(key)).toBe(index + 1);
+    expect(source.get(key)).toBe(index);
+  });
+});
+
+test.each([false, true])(
+  "only filtering and clearing pack new visible IDs (grouped=%s)",
+  async (grouped) => {
+    type Row = { id: number; team: string };
+    const team = createColumnHelper<Row>().accessor("team", { type: "text" });
+    const query = {
+      filters: [],
+      rowGroups: grouped ? [{ columnId: "team" as const }] : [],
+      sort: [],
+    };
+    const model = createLocalRowModel({
+      rows: Array.from({ length: 32 }, (_, id) => ({ id, team: "blue" })),
+      columns: [team] as const,
+      query,
+      quickFilter: {
+        coverage: "complete",
+        generation: 0,
+        columns: [{ id: "team", source: "display" }],
+      },
+    });
+    const copies = () => {
+      const { visible } = getLocalRowModelSlotInternalsForTesting(model).root;
+      const tree = grouped
+        ? [...getGroupIndex(visible)!.groups.entries()][0][1].leaves
+        : visible.rows;
+      expect(tree.size).toBe(32);
+      const stats = {
+        work: { hamtNodesCopied: 0, orderNodesCopied: 0 },
+      } as LocalRowModelInstrumentation;
+      const draft = instrumentOrderStatisticTree(tree, stats).asTransient();
+      for (const entry of tree.entries()) draft.insertOrReplace({ ...entry });
+      return stats.work.hamtNodesCopied;
+    };
+    expect(copies()).toBeGreaterThan(1);
+    model.ɵquickFilter!.bind(
+      {},
+      {
+        scope: {},
+        locale: "en-US",
+        columns: [
+          { id: "team", accessor: team.accessor, read: (row: Row) => row.team },
+        ],
+      },
+    );
+    await model.setQuery({ ...query, quickFilterText: "blue" }).finished;
+    expect(copies()).toBe(1);
+    await model.setQuery(query).finished;
+    expect(copies()).toBe(1);
+    model.dispose();
+  },
+);

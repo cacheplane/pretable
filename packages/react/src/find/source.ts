@@ -122,7 +122,7 @@ function sameFormatInputs(a: object, b: object) {
   return true;
 }
 
-function sameColumn<Row extends object>(a: Column<Row>, b: Column<Row>) {
+export function sameColumn<Row extends object>(a: Column<Row>, b: Column<Row>) {
   return (
     a === b ||
     (a.id === b.id &&

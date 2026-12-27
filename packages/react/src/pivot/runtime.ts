@@ -15,7 +15,15 @@ import type {
 interface Source {
   canPivot?(): boolean;
   createPivot?(scope: PretablePivotScope): PretablePivotSession;
-  getState(): { readonly status: { readonly kind: string } };
+  readonly ɵquickFilter?: {
+    readonly requestedQuery: { readonly quickFilterText?: string };
+  };
+  getState(): {
+    readonly status: { readonly kind: string };
+    readonly snapshot?: {
+      readonly query: { readonly quickFilterText?: string };
+    };
+  };
   subscribe(listener: () => void): () => void;
 }
 
@@ -108,7 +116,15 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
       if (
         !next ||
         next !== highest ||
-        !source.canPivot?.() ||
+        // Keep the disabled switch visible with its explanation. An
+        // existing report loses authority immediately on a text request.
+        (!source.canPivot?.() &&
+          (state.active ||
+            !source.ɵquickFilter ||
+            !(
+              source.ɵquickFilter.requestedQuery.quickFilterText ||
+              source.getState().snapshot?.query.quickFilterText
+            ))) ||
         typeof next.sourceId !== "string" ||
         !next.sourceId ||
         next.coverage !== "complete" ||
@@ -198,7 +214,13 @@ function createStore(source: Source, scope: PretablePivotScope | undefined) {
   }
   function enter() {
     refresh();
-    if (!scope || !state.authority || !source.createPivot || state.active)
+    if (
+      !scope ||
+      !state.authority ||
+      !source.createPivot ||
+      state.active ||
+      !source.canPivot?.()
+    )
       return;
     const expected = state.authority;
     const candidate = source.createPivot(scope);

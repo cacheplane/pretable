@@ -1503,21 +1503,17 @@ export function isIndexedRowSelected<
 /**
  * Build the engine's row-checkbox slice from the shape a consumer can write.
  *
- * Deliberately assembled out of the same primitives a USER's gestures go
- * through — `selectAllVisibleRows`, `toggleIndexedRowSelection`,
- * `selectIndexedRowRange` — rather than by hand-rolling a second constructor
- * for the semantic program. A hand-rolled one would be a second definition of
- * what a selection means, free to drift from the gesture path it is supposed to
- * be interchangeable with, and it would have to reproduce the incremental
- * projection maintenance that keeps each of these sublinear.
+ * Gestures and controlled writes share selection rules. Visible checks use
+ * the gesture operations. With Quick Filter, `rowSelectionProgram` restores
+ * explicit points from their IDs, and only visible ranks enter the count.
  *
  * Cost is therefore O(k log n) in the SIZE OF THE REQUEST, never in the row
  * count: `{ kind: "all" }` alone runs one `selectAllVisibleRows`, which records
  * "everything" as a single run and visits no rows at all.
  *
- * Ids the current snapshot does not show are dropped, because that is what
- * ticking them by hand would do — the same rule `state.focus` and the cell
- * ranges already follow.
+ * A Quick Filter can temporarily hide checked IDs. Its source lookup lets
+ * controlled requests keep those point selections and drop deleted IDs.
+ * Other snapshots accept visible IDs only.
  */
 export function createIndexedRowSelection<
   TRow extends object,
@@ -1531,10 +1527,38 @@ export function createIndexedRowSelection<
   if (requested.kind === "all") {
     selection = selectAllVisibleRows(selection, snapshot);
   } else {
-    // A Set because `toggleIndexedRowSelection` toggles: a repeated id would
-    // tick the row and then untick it again.
-    for (const rowId of new Set(requested.rowIds)) {
-      selection = toggleIndexedRowSelection(selection, rowId, snapshot);
+    if (snapshot.ɵquickFilterScope && snapshot.ɵhasSourceRow) {
+      // A gesture needs a visible rank. Seed the usual sparse point rules
+      // from the source instead, so toggles preserve hidden checks and an
+      // explicit clear can drop them along with the visible checks.
+      const ids = new Set(requested.rowIds);
+      for (const id of requested.excludedRowIds ?? []) ids.delete(id);
+      let runs = singletonRun(false, snapshot.visibleDataRowCount);
+      for (const id of ids) {
+        if (!snapshot.ɵhasSourceRow(id)) {
+          ids.delete(id);
+          continue;
+        }
+        const rank = snapshot.dataIndexOf(dataRef(id));
+        if (rank >= 0) runs = assignRunRange(runs, rank, rank + 1, true);
+      }
+      const rows = Object.freeze({
+        kind: "explicit" as const,
+        rowIds: toImmutableIndexedSet(ids),
+      });
+      selection = Object.freeze({ ...selection, rows });
+      attachRowSelectionProgram(
+        rows,
+        Object.freeze({
+          ...rowSelectionProgram(selection, snapshot),
+          projection: Object.freeze({ snapshot, runs }),
+        }),
+      );
+    } else {
+      // A repeated id would tick the row and then untick it again.
+      for (const rowId of new Set(requested.rowIds)) {
+        selection = toggleIndexedRowSelection(selection, rowId, snapshot);
+      }
     }
     for (const range of requested.ranges ?? []) {
       selection = selectIndexedRowRange(

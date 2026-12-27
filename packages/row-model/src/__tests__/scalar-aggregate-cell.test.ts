@@ -206,6 +206,26 @@ describe("scalar aggregate cell vs tree oracle (#500 cycle 2)", () => {
     expect(cell.size).toBe(0);
   });
 
+  test("count updates only size without reading or accumulating numeric values", () => {
+    const item = {
+      ...leaf("a", 1),
+      get value(): number {
+        throw new Error("count read a numeric value");
+      },
+    };
+    const cell = createScalarAggregateCell<string, Row, unknown>({
+      columnId: "m",
+      aggregator: "count",
+    }).insertOrReplace(item);
+    const draft = cell.asTransient();
+    draft.remove("a", item);
+    expect(draft.finalize()).toBeNull();
+    draft.insertOrReplace(item);
+    expect(draft.freeze().finalize()).toBe(1);
+    expect(cell.remove("a", item).finalize()).toBeNull();
+    expect(cell.finalize()).toBe(1);
+  });
+
   test("a scalar cell removal requires the originally-inserted leaf", () => {
     // The cell holds no per-row values, so remove(id) alone cannot invert;
     // the update paths hand it the removal record's leaf. Calling without

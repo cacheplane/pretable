@@ -2977,9 +2977,11 @@
     margin-block: -1px;
     color: var(--pretable-text-header);
   }
-  :where([data-pretable-find-position]) {
+  :where([data-pretable-find-position], [data-pretable-quick-filter-count]) {
     /* Let the translated position establish its own reading direction. */
     unicode-bidi: plaintext;
+  }
+  :where([data-pretable-find-position]) {
     min-inline-size: 78px;
     max-inline-size: 35%;
     text-align: center;
@@ -3018,6 +3020,102 @@
       min-inline-size: 0;
       max-inline-size: none;
       text-align: start;
+    }
+  }
+  /* One measured dock. Find expands below the persistent filter. */
+  :where([data-pretable-shared-dock]) {
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+  }
+  :where([data-pretable-quick-filter], [data-pretable-quick-filter-actions]) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    color: var(--pretable-text-header);
+  }
+  :where([data-pretable-quick-filter]) {
+    inline-size: 100%;
+  }
+  :where([data-pretable-quick-filter-field]) {
+    flex: 1 1 160px;
+    max-inline-size: 240px;
+    min-inline-size: min(160px, 100%);
+    padding-inline: 9px 0;
+  }
+  :where(
+    [data-pretable-quick-filter-field][data-pretable-quick-filter-active]
+  ) {
+    background: color-mix(in srgb, var(--pretable-focus-ring) 5%, transparent);
+    border-color: color-mix(
+      in srgb,
+      var(--pretable-focus-ring) 47%,
+      transparent
+    );
+  }
+  :where(
+    [data-pretable-quick-filter-field][data-pretable-quick-filter-active]:focus-within
+  ) {
+    border-color: var(--pretable-focus-ring);
+  }
+  :where(
+    [data-pretable-quick-filter-field][data-pretable-quick-filter-active] svg
+  ) {
+    color: var(--pretable-focus-ring);
+  }
+  :where([data-pretable-quick-filter-actions]) {
+    gap: 12px;
+    color: var(--pretable-text-cell);
+  }
+  :where([data-pretable-quick-filter-actions] [data-pretable-find-open]) {
+    border: 0;
+    box-shadow: none;
+    padding-inline: 0;
+  }
+  :where(
+    [data-pretable-quick-filter-actions] > span:first-child,
+    [data-pretable-quick-filter-previous]
+  ) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--pretable-text-header);
+    padding-inline-start: 4px;
+  }
+  :where([data-pretable-quick-filter-previous]:not(.pt-sr-only)) {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  :where([data-pretable-quick-filter-divider]) {
+    background: var(--pretable-rule-strong);
+    inline-size: 1px;
+    block-size: 18px;
+  }
+  @container pretable-find (max-width: 415px) {
+    :where(
+      [data-pretable-quick-filter] > label,
+      [data-pretable-quick-filter-divider]
+    ) {
+      display: none;
+    }
+    :where(
+      [data-pretable-quick-filter-field],
+      [data-pretable-quick-filter-actions]
+    ) {
+      flex: 1 1 100%;
+      max-inline-size: 100%;
+      justify-content: flex-start;
+    }
+    :where([data-pretable-quick-filter-actions] [data-pretable-find-open]) {
+      margin-inline-start: auto;
     }
   }
   :where([data-pretable-find-match]) {

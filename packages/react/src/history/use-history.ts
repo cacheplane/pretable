@@ -24,6 +24,7 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
   messages: Required<PretableSurfaceMessages>,
   announce: (message: string) => void,
   cancelEdit: () => void,
+  commandsAllowed: () => boolean,
 ) {
   const snapshot = useSyncExternalStore<PretableHistorySnapshot | undefined>(
     history?.subscribe ?? inert,
@@ -42,13 +43,14 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
       editError: () => editError,
       begin(gesture: "edit" | "paste") {
         if (gesture === "edit") editError = "";
-        if (history.getSnapshot().pending) return;
+        if (!commandsAllowed() || history.getSnapshot().pending) return;
         origins.set(history, owner);
         const lease = history.begin(gesture);
         if (!lease) origins.delete(history);
         return lease;
       },
       replay(direction: "undo" | "redo") {
+        if (!commandsAllowed()) return false;
         const state = history.getSnapshot();
         if (direction === "undo" ? !state.canUndo : !state.canRedo)
           return false;
@@ -88,7 +90,7 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
       },
       clear: history.clear,
     };
-  }, [history]);
+  }, [history, commandsAllowed]);
   useLayoutEffect(
     () =>
       history?.subscribe(() => {

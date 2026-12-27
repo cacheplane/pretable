@@ -64,6 +64,7 @@ import presentationDeltaDemo from "../../../content/examples/presentation-delta/
 import presentationEntityDemo from "../../../content/examples/presentation-entity/demo";
 import presentationStatusDemo from "../../../content/examples/presentation-status/demo";
 import pretableDropInDemo from "../../../content/examples/pretable-drop-in/demo";
+import quickFilterDemo from "../../../content/examples/quick-filter/demo";
 import rangeSelectionDemo from "../../../content/examples/range-selection/demo";
 import remoteGroupedDemo from "../../../content/examples/remote-grouped/demo";
 import remoteLiveDemo from "../../../content/examples/remote-live/demo";
@@ -141,6 +142,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "presentation-entity": presentationEntityDemo,
   "presentation-status": presentationStatusDemo,
   "pretable-drop-in": pretableDropInDemo,
+  "quick-filter": quickFilterDemo,
   "range-selection": rangeSelectionDemo,
   "remote-grouped": remoteGroupedDemo,
   "remote-live": remoteLiveDemo,

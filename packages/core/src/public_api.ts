@@ -221,11 +221,14 @@ export type { PretableIndexedWindowing as ɵPretableIndexedWindowing } from "@pr
 // and react cannot reach the row model package directly without duplicating the
 // registry this reads. Not for consumer models — see the function's own doc.
 export {
+  ɵsetLocalRowModelQuickFilter,
   ɵsetLocalRowModelFilterAuthority,
   ɵsetLocalRowModelSortAuthority,
 } from "@pretable-internal/row-model";
 
 export type {
+  PretableQuickFilter,
+  PretableQuickFilterColumn,
   PretableSummaryScope,
   PretableEngineSummary,
 } from "@pretable-internal/row-model";

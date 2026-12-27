@@ -61,6 +61,7 @@ import presentationDelta from "../../../content/examples/presentation-delta/exam
 import presentationEntity from "../../../content/examples/presentation-entity/example";
 import presentationStatus from "../../../content/examples/presentation-status/example";
 import pretableDropIn from "../../../content/examples/pretable-drop-in/example";
+import quickFilter from "../../../content/examples/quick-filter/example";
 import rangeSelection from "../../../content/examples/range-selection/example";
 import remoteGrouped from "../../../content/examples/remote-grouped/example";
 import remoteLive from "../../../content/examples/remote-live/example";
@@ -311,6 +312,10 @@ export const exampleRegistry = {
   },
   "pretable-drop-in": {
     meta: pretableDropIn,
+    hasDemo: true,
+  },
+  "quick-filter": {
+    meta: quickFilter,
     hasDemo: true,
   },
   "range-selection": {

@@ -1,4 +1,8 @@
-import type { CompiledQuery } from "./compiled-query";
+import {
+  adoptEvaluationCache,
+  isFilterOnlyChange,
+  type CompiledQuery,
+} from "./compiled-query";
 import type { PretableRowId } from "./column-types";
 import type { LocalRowModelInstrumentation } from "./diagnostics";
 import {
@@ -6,6 +10,8 @@ import {
   createGroupIndex,
   createGroupIndexBuildDraft,
   getGroupIndex,
+  hasOnlyBuiltinAggregates,
+  rowPassesFilterInGroupIndex,
   setGroupOverride,
   updateGroupIndex,
   type GroupIndexBuildDraft,
@@ -22,7 +28,7 @@ import {
 } from "./persistent/persistent-map";
 import type { TransientMap } from "./persistent/transient";
 import { instrumentOrderStatisticTree } from "./persistent/order-statistic-tree";
-import { slotVectorFromEntries } from "./slot-vector";
+import { SlotVectorBuilder, slotVectorGet } from "./slot-vector";
 import type { PretableGroupId } from "./types";
 import { EMPTY_MEMBERSHIP } from "./membership-bitset";
 import { createFlatVisibleTree } from "./visible-index";
@@ -316,6 +322,7 @@ export function createCooperativeTransitionRuntime(options: {
 export function runCooperativeTransitionSlice(
   runtime: CooperativeTransitionRuntime,
   step: () => boolean,
+  checkEveryUnit = false,
 ): boolean {
   const startedAt = runtime.now();
   let completedUnits = 0;
@@ -331,7 +338,8 @@ export function runCooperativeTransitionSlice(
     completedUnits += 1;
   } while (
     completedUnits < runtime.maxUnitsPerSlice &&
-    ((completedUnits !== 1 &&
+    ((!checkEveryUnit &&
+      completedUnits !== 1 &&
       completedUnits % TRANSITION_CLOCK_CHECK_STRIDE !== 0) ||
       runtime.now() - startedAt < runtime.budgetMs)
   );
@@ -362,6 +370,8 @@ export interface CooperativeTransitionCandidate<
   append(delta: CooperativeTransitionDelta<TRow, TRowId, TColumns>): void;
   /** Processes one cooperative unit. Returns true only after build/catch-up. */
   step(): boolean;
+  /** Available to summaries after an identity sweep and its replay finish. */
+  matchesSlot?(slot: number): boolean;
   finish(revision: number): RevisionRoot<TRow, TRowId, TColumns>;
   release(): void;
 }
@@ -397,20 +407,31 @@ export function createCooperativeTransitionCandidate<
   }
   const operation = options.operation;
   const instrumentation = options.instrumentation;
-  const builtinAggregatesOnly = (
-    options.queryPlan.derivations as unknown as readonly {
-      readonly aggregate?: unknown;
-    }[]
-  ).every(
-    (derivation) =>
-      derivation.aggregate === undefined ||
-      typeof derivation.aggregate === "string",
+  // Group paths and aggregate leaves (including their sort dependencies)
+  // belong to both plans only when the filters alone changed.
+  const quickFilter = !!(
+    options.queryPlan.quickFilterBinding ||
+    options.captured.queryPlan.quickFilterBinding
   );
-  const useBulkGroupBuilder = builtinAggregatesOnly;
-  const initialRows = instrumentPersistentMap(
-    createPersistentMap<TRowId, RowRecord<TRow, TRowId, TColumns>>(),
-    instrumentation,
-  );
+  const identityCarry =
+    operation === "set-query" &&
+    quickFilter &&
+    isFilterOnlyChange(options.captured.queryPlan, options.queryPlan);
+  const adoptCache = (
+    next: CompiledQuery<TColumns>,
+    source: CompiledQuery<TColumns>,
+  ) => {
+    adoptEvaluationCache(next, source);
+    if (instrumentation) instrumentation.work.evaluationCacheAdoptions += 1;
+  };
+  if (identityCarry) adoptCache(options.queryPlan, options.captured.queryPlan);
+  const useBulkGroupBuilder = hasOnlyBuiltinAggregates(options.queryPlan);
+  const initialRows = identityCarry
+    ? options.captured.rows
+    : instrumentPersistentMap(
+        createPersistentMap<TRowId, RowRecord<TRow, TRowId, TColumns>>(),
+        instrumentation,
+      );
   let retained:
     | {
         captured: RevisionRoot<TRow, TRowId, TColumns>;
@@ -421,21 +442,8 @@ export function createCooperativeTransitionCandidate<
         sourceOrder: RevisionRoot<TRow, TRowId, TColumns>["sourceOrder"];
         expansion: RevisionRoot<TRow, TRowId, TColumns>["expansion"];
         flatRows: VisibleIndexRoot<TRow, TRowId, TColumns>["rows"];
-        /**
-         * Slot-indexed records, as a PLAIN MUTABLE array: nothing here is
-         * reachable outside the candidate until `finish` chunks it into the
-         * published root's immutable vector, so per-step writes are O(1)
-         * instead of a COW chunk copy per slice.
-         */
-        recordsBySlot: Array<RowRecord<TRow, TRowId, TColumns> | undefined>;
-        /**
-         * The slot-space size for the root `finish` will publish. Seeded from
-         * the CAPTURED root's self-described capacity and widened only by
-         * replayed delta targets' capacities — never read from the live
-         * allocator, so growth after capture cannot leak into this build's
-         * domain.
-         */
-        slotCapacity: number;
+        recordsBySlot:
+          SlotVectorBuilder<RowRecord<TRow, TRowId, TColumns>> | undefined;
         groups: GroupIndexRoot<TRow, TRowId, TColumns> | undefined;
         groupBuilder: GroupIndexBuildDraft<TRow, TRowId, TColumns> | undefined;
         groupSealRemaining: number;
@@ -467,15 +475,19 @@ export function createCooperativeTransitionCandidate<
     captured: options.captured,
     queryPlan: options.queryPlan,
     rows: initialRows,
-    rowBuilder: useBulkGroupBuilder ? initialRows.asTransient() : undefined,
+    rowBuilder:
+      useBulkGroupBuilder && !identityCarry
+        ? initialRows.asTransient()
+        : undefined,
     sourceOrder: options.captured.sourceOrder,
     expansion: options.captured.expansion,
     flatRows: instrumentOrderStatisticTree(
       createFlatVisibleTree<TRow, TRowId, TColumns>(options.queryPlan),
       instrumentation,
     ),
-    recordsBySlot: [],
-    slotCapacity: options.captured.slotCapacity,
+    recordsBySlot: identityCarry
+      ? undefined
+      : new SlotVectorBuilder(options.captured.slotCapacity),
     groups: !useBulkGroupBuilder
       ? createGroupIndex(
           [],
@@ -490,10 +502,14 @@ export function createCooperativeTransitionCandidate<
     groupBuilder: !useBulkGroupBuilder
       ? undefined
       : createGroupIndexBuildDraft({
+          packedIds: quickFilter,
           queryPlan: options.queryPlan,
           aggregateFilteredRows: options.aggregateFilteredRows,
           operation,
           reusable: getGroupIndex(options.captured.visible),
+          carriedRowParents: identityCarry
+            ? getGroupIndex(options.captured.visible)?.rowParents
+            : undefined,
           overrides: options.captured.expansion.overrides,
           instrumentation,
         }),
@@ -599,8 +615,10 @@ export function createCooperativeTransitionCandidate<
   const removeRecord = (record: RowRecord<TRow, TRowId, TColumns>): void => {
     const state = retained;
     if (state === undefined) return;
-    state.rows = state.rows.delete(record.rowId);
-    state.recordsBySlot[record.slot] = undefined;
+    if (state.recordsBySlot) {
+      state.rows = state.rows.delete(record.rowId);
+      state.recordsBySlot.write(record.slot, undefined);
+    }
     // Replay only runs after the bulk builder (if any) sealed and published
     // its index, so a grouped candidate always has `groups` here.
     state.groups = updateGroupIndex(
@@ -616,21 +634,22 @@ export function createCooperativeTransitionCandidate<
   const insertRecord = (source: RowRecord<TRow, TRowId, TColumns>): void => {
     const state = retained;
     if (state === undefined) return;
-    if (instrumentation !== undefined) {
-      instrumentation.work.transitionRows += 1;
-      instrumentation.work.rowsEvaluated += 1;
+    if (instrumentation) instrumentation.work.transitionRows += 1;
+    let record = source;
+    if (state.recordsBySlot) {
+      if (instrumentation) instrumentation.work.rowsEvaluated += 1;
+      const metadata = state.queryPlan.evaluate({
+        rowId: source.rowId,
+        row: source.row as never,
+        sourceOrder: source.sourceOrder,
+        slot: source.slot,
+      }) as unknown as RowRecord<TRow, TRowId, TColumns>["metadata"];
+      record = Object.freeze({ ...source, metadata });
+      if (state.rowBuilder !== undefined)
+        state.rowBuilder.set(record.rowId, record);
+      else state.rows = state.rows.set(record.rowId, record);
+      state.recordsBySlot.write(record.slot, record);
     }
-    const metadata = state.queryPlan.evaluate({
-      rowId: source.rowId,
-      row: source.row as never,
-      sourceOrder: source.sourceOrder,
-      slot: source.slot,
-    }) as unknown as RowRecord<TRow, TRowId, TColumns>["metadata"];
-    const record = Object.freeze({ ...source, metadata });
-    if (state.rowBuilder !== undefined)
-      state.rowBuilder.set(record.rowId, record);
-    else state.rows = state.rows.set(record.rowId, record);
-    state.recordsBySlot[record.slot] = record;
     if (state.groupBuilder !== undefined) {
       state.groupBuilder.insert(record);
     } else {
@@ -662,6 +681,16 @@ export function createCooperativeTransitionCandidate<
   };
 
   const candidate: CooperativeTransitionCandidate<TRow, TRowId, TColumns> = {
+    matchesSlot: identityCarry
+      ? (slot) => {
+          const state = retained!;
+          const record = slotVectorGet(state.captured.recordsBySlot, slot);
+          return (
+            record !== undefined &&
+            rowPassesFilterInGroupIndex(state.groups!, record.rowId)
+          );
+        }
+      : undefined,
     get completedRows() {
       return completedRows;
     },
@@ -676,10 +705,7 @@ export function createCooperativeTransitionCandidate<
       // Capacity is monotone across commits, so the widest replayed target
       // bounds every slot this candidate can ever bind (still a captured
       // root's value — the live allocator is never consulted).
-      state.slotCapacity = Math.max(
-        state.slotCapacity,
-        delta.target.slotCapacity,
-      );
+      state.recordsBySlot?.grow(delta.target.slotCapacity);
       totalRows += delta.affectedRowIds.length * 2 + 1;
     },
     step() {
@@ -717,7 +743,7 @@ export function createCooperativeTransitionCandidate<
           state.groups = builder.finish();
           builder.release();
           state.groupBuilder = undefined;
-          state.rows = state.rowBuilder!.freeze();
+          if (state.rowBuilder) state.rows = state.rowBuilder.freeze();
           state.rowBuilder = undefined;
           state.appliedOverrides = state.captured.expansion.overrides;
           state.reconciledExpansion = state.captured.expansion;
@@ -733,6 +759,18 @@ export function createCooperativeTransitionCandidate<
           deltaRowPhase = "remove";
           continue;
         }
+        // A same-reference setRows recompiled the live plan. Use its fresh
+        // keys for replay insertions while removals still read the old index.
+        if (
+          identityCarry &&
+          delta.target.queryPlan !== state.captured.queryPlan &&
+          deltaRowIndex === 0 &&
+          deltaRowPhase === "remove"
+        ) {
+          if (!isFilterOnlyChange(delta.target.queryPlan, state.queryPlan))
+            throw new Error("Incompatible grouped filter replay.");
+          adoptCache(state.queryPlan, delta.target.queryPlan);
+        }
         const rowId = delta.affectedRowIds[deltaRowIndex];
         if (rowId !== undefined) {
           if (deltaRowPhase === "remove") {
@@ -745,6 +783,12 @@ export function createCooperativeTransitionCandidate<
           }
           completedRows += 1;
           return false;
+        }
+        // Keep the previous owners through every removal, then advance both
+        // immutable stores together, including any transferred slots.
+        if (identityCarry) {
+          state.captured = delta.target;
+          state.rows = delta.target.rows;
         }
         state.sourceOrder = delta.target.sourceOrder;
         state.expansion = delta.target.expansion;
@@ -771,20 +815,15 @@ export function createCooperativeTransitionCandidate<
       }
       const visible: VisibleIndexRoot<TRow, TRowId, TColumns> =
         attachGroupIndex(state.flatRows, state.groups);
-      const slotEntries: Array<
-        readonly [number, RowRecord<TRow, TRowId, TColumns>]
-      > = [];
-      for (let slot = 0; slot < state.recordsBySlot.length; slot += 1) {
-        const record = state.recordsBySlot[slot];
-        if (record !== undefined) slotEntries.push([slot, record]);
-      }
       return Object.freeze({
         revision,
         parentRevision: revision - 1,
         rows: state.rows,
         sourceOrder: state.sourceOrder,
-        recordsBySlot: slotVectorFromEntries(slotEntries, state.slotCapacity),
-        slotCapacity: state.slotCapacity,
+        slotCapacity:
+          state.recordsBySlot?.capacity ?? state.captured.slotCapacity,
+        recordsBySlot:
+          state.recordsBySlot?.finish() ?? state.captured.recordsBySlot,
         // Grouped transitions keep answering visibility from the group
         // index — sentinel. (Flat transitions live in their own module and
         // publish real membership.)
@@ -804,9 +843,6 @@ export function createCooperativeTransitionCandidate<
       state.groupBuilder = undefined;
       state.rowBuilder = undefined;
       state.groupSealRemaining = 0;
-      state.deltas.fill(null);
-      state.deltas.length = 0;
-      state.recordsBySlot.length = 0;
       state.overrideReconciliation = undefined;
       state.reconciledExpansion = undefined;
       retained = undefined;

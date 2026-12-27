@@ -912,9 +912,13 @@ const EMPTY_SCALAR_STATE: ScalarCellState = Object.freeze({
 
 function scalarStateWith(
   state: ScalarCellState,
-  value: unknown,
+  kind: ScalarBuiltinAggregatorName,
+  leaf: { readonly value: unknown },
   direction: 1 | -1,
 ): ScalarCellState {
+  // Count admits every leaf. Skip the exact sum's bigint arithmetic even
+  // when the counted column consists entirely of numbers.
+  const value = kind === "count" ? undefined : leaf.value;
   // Admission is applied SYMMETRICALLY: a value the insert did not
   // accumulate (NaN, null, non-number) must not be subtracted on remove.
   if (!aggregatableNumber(value)) {
@@ -1016,7 +1020,7 @@ class ScalarAggregateCell<
     return new ScalarAggregateCell(
       this.#kind,
       this.#columnId,
-      scalarStateWith(this.#state, leaf.value, 1),
+      scalarStateWith(this.#state, this.#kind, leaf, 1),
     );
   }
 
@@ -1029,7 +1033,7 @@ class ScalarAggregateCell<
     return new ScalarAggregateCell(
       this.#kind,
       this.#columnId,
-      scalarStateWith(this.#state, leaf.value, -1),
+      scalarStateWith(this.#state, this.#kind, leaf, -1),
     );
   }
 
@@ -1109,7 +1113,7 @@ class TransientScalarAggregateCell<
     leaf: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): this {
     this.#assertMutable();
-    this.#state = scalarStateWith(this.#state, leaf.value, 1);
+    this.#state = scalarStateWith(this.#state, this.#kind, leaf, 1);
     return this;
   }
 
@@ -1120,7 +1124,7 @@ class TransientScalarAggregateCell<
     void id;
     this.#assertMutable();
     const leaf = requireRemovedLeaf(this.#columnId, this.#state, removedLeaf);
-    this.#state = scalarStateWith(this.#state, leaf.value, -1);
+    this.#state = scalarStateWith(this.#state, this.#kind, leaf, -1);
     return this;
   }
 

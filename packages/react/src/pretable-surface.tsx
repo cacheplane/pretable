@@ -52,6 +52,7 @@ import type {
   PretableRowSelectionState,
   PretableDistinctValueQuery,
   PretableQueryFor,
+  PretableQuickFilter,
   PretableProcessingOptions,
   PretableResultMeta,
   PretableVisibleRowRef,
@@ -68,7 +69,10 @@ import {
 } from "./components/context";
 import type { PretablePivotOptions } from "./pivot/messages";
 import { usePivotView } from "./pivot/use-pivot-view";
-import type { PretableFind } from "./find/source";
+import { sameGrant, type PretableFind } from "./find/source";
+import { useQuickFilter } from "./quick-filter/use-quick-filter";
+import { overLimit, type Presentation } from "./quick-filter/source";
+import { QuickFilterBar } from "./quick-filter/bar";
 import { useFind } from "./find/use-find";
 import { FindBar, FindText } from "./find/bar";
 import { SelectionStatisticsStrip } from "./selection-statistics/strip";
@@ -104,6 +108,7 @@ import {
 } from "@pretable-internal/renderer-dom";
 import { planColumnLayout } from "@pretable-internal/renderer-dom";
 import {
+  groupMask,
   useColumnGroups,
   useGroupMask,
   type PretableColumnGroup,
@@ -630,6 +635,38 @@ export interface PretableSurfaceMessages {
   ) => string;
   /** Button for explicitly discarding both stacks after a conflict. */
   historyClearLabel?: () => string;
+  /** Persistent local filter controls. */
+  quickFilterLabel?: (input: {
+    part:
+      | "label"
+      | "field"
+      | "placeholder"
+      | "clear"
+      | "retry"
+      | "columns"
+      | "pivot-disabled"
+      | "find-disabled";
+    table: string;
+  }) => string;
+  quickFilterState?: (input: {
+    state:
+      | "pending"
+      | "previous"
+      | "error"
+      | "rejected"
+      | "no-columns"
+      | "limit"
+      | "empty"
+      | "no-rows"
+      | "applied"
+      | "unfiltered";
+  }) => string;
+  quickFilterCount?: (input: {
+    count: number;
+    total: number;
+    formattedCount: string;
+    formattedTotal: string;
+  }) => string;
   /** Find controls, the search landmark and its field. */
   findLabel?: (input: {
     part:
@@ -1615,6 +1652,12 @@ export type PretableSurfaceRowsProps<
   PretableRowIdRequirement<TRow, TRowId> &
   PretableRowsWriter<TRow, TRowId> & {
     readonly rows: readonly TRow[];
+    /** Enable Quick Filter for explicitly authorized displayed local columns. */
+    readonly quickFilter?: PretableQuickFilter<
+      TRow,
+      TRowId,
+      PretableSurfaceColumnId<TColumns>
+    >;
     readonly columns: TColumns;
     /**
      * Stable row identity. Optional when `TRow` has a conventional
@@ -1672,6 +1715,8 @@ export type PretableSurfaceModelProps<
   TColumns extends readonly { readonly id: string }[],
 > = PretableSurfaceSharedProps<TRow, TRowId, TColumns> & {
   readonly model: PretableRowModel<TRow, TRowId, TColumns>;
+  /** Use the explicit model’s existing Quick Filter authorization. */
+  readonly quickFilter?: true;
   readonly rows?: never;
   readonly getRowId?: never;
   readonly columns?: TColumns;
@@ -1724,9 +1769,9 @@ export type PretableSurfaceGrid<
    * no toolbar: the trigger is the consumer's own control, wired to this.
    *
    * Options are merged **over** {@link PretableSurfaceSharedProps.csvOptions}.
-   * `onlySelected` restricts the file to the checked rows; **an empty selection
-   * exports everything**, because a button that silently produces a zero-row
-   * file is indistinguishable from one that is broken.
+   * `onlySelected` restricts the file to the checked rows. An empty selection
+   * exports everything unless Quick Filter is active. An explicit selection
+   * with no matching records under Quick Filter never includes other rows.
    *
    * Columns come from the DRAWN order, so a reordered or pinned grid exports
    * what is on screen. Scope comes from `resolveDataScope`, so a file written
@@ -1764,7 +1809,7 @@ interface SurfaceExportContext<
 > {
   readonly columns: readonly PretableColumn<TRow>[];
   readonly scope: PretableExportScope;
-  readonly selectedRowIds: readonly TRowId[];
+  readonly selectedRowIds: () => readonly TRowId[] | undefined;
   readonly locale: PretableLocale | undefined;
   readonly valueFormatters: ValueFormatterRegistry;
   readonly csvOptions: PretableCsvOptions<TRowId> | undefined;
@@ -2056,6 +2101,7 @@ function LocalSurface<
   processing,
   resultMeta,
   summaries,
+  quickFilter,
   find,
   selectionStatistics,
   dataState,
@@ -2155,11 +2201,6 @@ function LocalSurface<
       ref: ref as PretableIndexedFocusRef<TRowId> | null,
       columnId: columnId as PretableSurfaceInteractionColumnId<TColumns> | null,
     });
-  };
-  const emitSelectionChange = (next: PretableSelectionState) => {
-    onSelectionChange?.(
-      next as unknown as PretableSelectionFor<TColumns, TRowId>,
-    );
   };
   const columns = (inputColumns ??
     EMPTY_COLUMNS) as unknown as readonly PretableColumn<TRow>[];
@@ -2275,6 +2316,12 @@ function LocalSurface<
   // nothing and be silently undefined at the first call site that wanted it.
   const effectiveMessages = useMemo<Required<PretableSurfaceMessages>>(
     () => ({
+      quickFilterLabel:
+        messages?.quickFilterLabel ?? defaultMessages.quickFilterLabel,
+      quickFilterState:
+        messages?.quickFilterState ?? defaultMessages.quickFilterState,
+      quickFilterCount:
+        messages?.quickFilterCount ?? defaultMessages.quickFilterCount,
       findLabel: messages?.findLabel ?? defaultMessages.findLabel,
       findState: messages?.findState ?? defaultMessages.findState,
       findPosition: messages?.findPosition ?? defaultMessages.findPosition,
@@ -2909,6 +2956,76 @@ function LocalSurface<
       rowSelectPinned,
     ],
   );
+  if (
+    (quickFilter === true && !model?.ɵquickFilter) ||
+    (model && ((quickFilter && quickFilter !== true) || query || onQueryChange))
+  )
+    throw new TypeError(
+      "An explicit model owns its Quick Filter grant and query.",
+    );
+  const [quickOwner] = useState(() => ({}));
+  const quickPresentation = useRef<Presentation<TRow>>(undefined);
+  const completeInput =
+    resultMeta?.window === undefined &&
+    (resultMeta?.total === undefined ||
+      (resultMeta.total.kind === "exact" &&
+        resultMeta.total.count ===
+          (model?.getState().snapshot.sourceRowCount ?? rows.length))) &&
+    processing?.filter !== "external" &&
+    processing?.sort !== "external" &&
+    !(
+      summaries?.all?.authority === "engine" &&
+      summaries.all.completeness === "partial"
+    ) &&
+    !(
+      summaries?.filtered?.authority === "engine" &&
+      summaries.filtered.completeness === "partial"
+    );
+  const rowsGrant =
+    completeInput && quickFilter !== true ? quickFilter : undefined;
+  const controlledText = query?.quickFilterText;
+  const invalidControlledText = useMemo(
+    () =>
+      !!rowsGrant &&
+      !!controlledText &&
+      overLimit(
+        controlledText,
+        new Intl.NumberFormat(locale).resolvedOptions().locale,
+      ),
+    [rowsGrant, controlledText, locale],
+  );
+  // A host must deliberately publish a new query after changing access.
+  // Reusing the old prop object cannot authorize text in a new session.
+  const [authority, setAuthority] = useState(() => ({
+    grant: rowsGrant,
+    query: rowsGrant ? query : undefined,
+    held: false,
+  }));
+  const grantChanged =
+    authority.grant !== rowsGrant &&
+    !(authority.grant && rowsGrant && sameGrant(authority.grant, rowsGrant));
+  const held =
+    !!controlledText &&
+    (controlledText.length > 512 || !!controlledText.trim()) &&
+    authority.query === query &&
+    (grantChanged || authority.held);
+  if (
+    grantChanged ||
+    (authority.query !== query && (rowsGrant || authority.held))
+  ) {
+    setAuthority({ grant: rowsGrant, query, held });
+  }
+  const localQuery = useMemo(
+    () =>
+      held && query
+        ? {
+            sort: query.sort,
+            filters: query.filters,
+            rowGroups: query.rowGroups,
+          }
+        : query,
+    [held, query],
+  );
   // WHY `as never` STAYS (1 of 5 surviving in this file):
   //
   // Two things defeat an honest annotation here. The argument is a UNION (rows
@@ -2929,6 +3046,10 @@ function LocalSurface<
           rows,
           columns: authoritativeColumns,
           getRowId,
+          ɵquickFilter: rowsGrant,
+          ɵquickFilterOwner: quickOwner,
+          ɵquickFilterPresentation: quickPresentation,
+          ɵinvalidQuickFilterText: invalidControlledText && !held,
           aggregateFilteredRows,
           // Rows-mode only. `processing.filter === "external"` says the caller
           // already chose these records, so the owned model publishes
@@ -2938,7 +3059,7 @@ function LocalSurface<
           // Same rule, one axis over: `processing.sort === "external"`
           // says the caller already ranked these records.
           ɵsortAuthority: processing?.sort ?? "engine",
-          ...(query === undefined ? {} : { query }),
+          ...(localQuery === undefined ? {} : { query: localQuery }),
           ...(initialExpansion === undefined ? {} : { initialExpansion }),
           viewportHeight: bodyViewportHeight,
           viewportWidth: viewportWidth || undefined,
@@ -3308,6 +3429,7 @@ function LocalSurface<
   }, [snapshot.viewport.scrollLeft, snapshot.viewport.scrollTop]);
 
   const surfaceContextRef = useRef({
+    controlledQuery: localQuery,
     snapshot,
     rowModelSnapshot,
     columns: effectiveColumns,
@@ -3315,12 +3437,19 @@ function LocalSurface<
   });
   useInsertionEffect(() => {
     surfaceContextRef.current = {
+      controlledQuery: localQuery,
       snapshot,
       rowModelSnapshot,
       columns: effectiveColumns,
       renderSnapshot,
     };
-  }, [effectiveColumns, renderSnapshot, rowModelSnapshot, snapshot]);
+  }, [
+    effectiveColumns,
+    renderSnapshot,
+    rowModelSnapshot,
+    snapshot,
+    localQuery,
+  ]);
 
   // See SurfaceExportContext. Written by a no-dep insertion effect further
   // down, once every value it names exists; `null` only in the window before
@@ -3332,11 +3461,24 @@ function LocalSurface<
     TRowId,
     TColumns
   > | null>(null);
+  // Event handlers and retained handles must see the last committed gate,
+  // even when a model notification has not yet reached React.
+  const commandsAllowed = useRef<() => boolean>(() => false);
+  const emitSelectionChange = (next: PretableSelectionState) => {
+    if (!commandsAllowed.current()) return;
+    onSelectionChange?.(
+      next as unknown as PretableSelectionFor<TColumns, TRowId>,
+    );
+  };
+  const emitSelectedRowIdChange = (id: string | null) => {
+    if (commandsAllowed.current()) onSelectedRowIdChange?.(id as TRowId | null);
+  };
   const exportCsv = useCallback(
     (options?: PretableCsvOptions<TRowId> & { onlySelected?: boolean }) => {
       const context = exportContextRef.current;
       /* c8 ignore next -- unreachable: see exportContextRef */
-      if (context === null) return;
+      const authorized = commandsAllowed.current;
+      if (context === null || !authorized()) return;
       const { onlySelected, ...callOptions } = options ?? {};
 
       // Two ways to name a row set is one too many. Merging `rowIds` last made
@@ -3357,20 +3499,10 @@ function LocalSurface<
         );
       }
 
-      // An empty selection exports EVERYTHING. `rowIds: new Set()` would
-      // serialize a header and no rows, and a button that silently downloads an
-      // empty file reads as broken rather than as "you selected nothing".
-      //
-      // This is also, deliberately, what a SYMBOLIC all-selection lands on.
-      // `selectedRowIds` only materializes `kind: "explicit"`, so a header
-      // checkbox or Cmd+A leaves it empty and the export covers every row —
-      // which is the right answer, but it arrives here by way of this branch
-      // rather than by a rule of its own. Stated so that a later change to
-      // either side is a decision instead of a regression.
-      const rowIds =
-        onlySelected === true && context.selectedRowIds.length > 0
-          ? new Set<PretableRowId>(context.selectedRowIds)
-          : undefined;
+      // An undefined scope preserves the legacy empty-selection fallback.
+      // An empty set is an explicit intersection and must stay empty.
+      const selected = onlySelected ? context.selectedRowIds() : undefined;
+      const rowIds = selected && new Set<PretableRowId>(selected);
       const merged: PretableCsvOptions<PretableRowId> = {
         ...context.csvOptions,
         ...callOptions,
@@ -3400,7 +3532,7 @@ function LocalSurface<
         : serializeCsvWithValueFormatters(args, context.valueFormatters);
       // `null` cancels — either the consumer declined, or there was nothing to
       // write. Nothing is saved and nothing is announced.
-      if (file === null) return;
+      if (file === null || !authorized() || !commandsAllowed.current()) return;
       const columnCount =
         merged.columnIds?.length ??
         context.columns.filter((column) => !isSyntheticColumnId(column.id))
@@ -3486,6 +3618,14 @@ function LocalSurface<
   // query permanently unsettled and the pending record permanently stale
   // unless the consumer write takes the record over.
   const currentQuery = useCallback(() => {
+    const capability = indexed.rowModel.ɵquickFilter;
+    if (capability) {
+      // The host may have replaced typed predicates while no text reader
+      // was available. Clear must retain that latest authorized tree.
+      return (
+        surfaceContextRef.current.controlledQuery ?? capability.requestedQuery
+      );
+    }
     const current = surfaceContextRef.current.rowModelSnapshot.query;
     if (
       pendingQueryRef.current !== null &&
@@ -3494,14 +3634,25 @@ function LocalSurface<
       pendingQueryRef.current = null;
     }
     return pendingQueryRef.current ?? current;
-  }, []);
+  }, [indexed.rowModel]);
   const queryWith = useCallback(
     (parts: {
       filters?: readonly unknown[];
       sort?: readonly unknown[];
       rowGroups?: readonly unknown[];
+      quickFilterText?: string;
     }) => {
       const current = currentQuery();
+      const text = parts.quickFilterText ?? current.quickFilterText;
+      const activeText = text && (text.length > 512 || text.trim());
+      // A sort, filter edit or ungroup would resubmit this same text. While
+      // the toolbar explains why it cannot run, refuse the entire proposal
+      // before notifying observers. Quick Filter Clear is still available.
+      if (activeText) {
+        const scope = quickPresentation.current;
+        if (!scope?.columns.length || overLimit(text, scope.locale))
+          return false;
+      }
       // Same `never` collapse as `distinctValues` above, one level up:
       // `PretableFilterFor`/`SortFor`/`RowGroupFor<TColumns>` each require the
       // column tuple to carry a static `accessor` return type and a literal
@@ -3517,11 +3668,16 @@ function LocalSurface<
         filters: (parts.filters ?? current.filters) as never,
         sort: (parts.sort ?? current.sort) as never,
         rowGroups: (parts.rowGroups ?? current.rowGroups) as never,
+        ...(activeText ? { quickFilterText: text } : {}),
       };
-      const transition = indexedGrid.setQuery(next);
-      pendingQueryRef.current = transition === undefined ? null : next;
+      const transition = indexedGrid.setQuery(
+        indexed.rowModel.ɵquickFilter ? Object.freeze(next) : next,
+      );
+      pendingQueryRef.current =
+        transition === undefined || indexed.rowModel.ɵquickFilter ? null : next;
+      return true;
     },
-    [currentQuery, indexedGrid],
+    [currentQuery, indexedGrid, indexed.rowModel],
   );
   const grid = useMemo(() => {
     const resolveRef = (rowId: PretableRowId) => {
@@ -3644,7 +3800,7 @@ function LocalSurface<
         // measure, and the engine falls back to a constant without it. Dropping
         // it here compiles and silently pages by the wrong amount.
         indexedGrid.moveFocus(movement, options);
-        if (options?.extend) {
+        if (options?.extend && commandsAllowed.current()) {
           const after = indexedGrid.getState().focus;
           // A move the engine REFUSED must not move the selection either.
           //
@@ -3691,6 +3847,7 @@ function LocalSurface<
         }
       },
       setSelection(next: PretableSelectionState) {
+        if (!commandsAllowed.current()) return;
         indexedGrid.setSelection({
           rows: currentSelection().rows,
           ranges: next.ranges.map(inflateIndexedRange),
@@ -3704,6 +3861,7 @@ function LocalSurface<
         });
       },
       addRange(range: PretableCellRange) {
+        if (!commandsAllowed.current()) return;
         const selection = currentSelection();
         indexedGrid.setSelection({
           ...selection,
@@ -3715,6 +3873,7 @@ function LocalSurface<
         });
       },
       extendRangeFromAnchor(addr: PretableCellAddress) {
+        if (!commandsAllowed.current()) return;
         const selection = currentSelection();
         if (selection.anchor === null) return;
         indexedGrid.setSelection({
@@ -3993,11 +4152,41 @@ function LocalSurface<
         K in keyof PretableSurfaceGrid<TRow, TRowId, TColumns>
       ]?: PretableSurfaceGrid<TRow, TRowId, TColumns>[K];
     };
+    facade.setSelection = (selection) => {
+      if (commandsAllowed.current()) indexedGrid.setSelection(selection);
+    };
+    facade.setRowSelection = (rows) => {
+      if (commandsAllowed.current()) indexedGrid.setRowSelection(rows);
+    };
+    facade.toggleRowSelection = (rowId) => {
+      if (commandsAllowed.current()) indexedGrid.toggleRowSelection(rowId);
+    };
+    facade.selectRowRange = (start, end) => {
+      if (commandsAllowed.current()) indexedGrid.selectRowRange(start, end);
+    };
+    facade.selectAllVisibleRows = () => {
+      if (commandsAllowed.current()) indexedGrid.selectAllVisibleRows();
+    };
+    facade.clearSelection = () => {
+      if (commandsAllowed.current()) indexedGrid.clearSelection();
+    };
     facade.beginEdit = (input: Parameters<typeof indexedGrid.beginEdit>[0]) => {
+      if (!commandsAllowed.current()) return;
       cancelControllerEdit();
       beginEditWithSession(input, false);
     };
     facade.setQuery = (query: Parameters<typeof indexedGrid.setQuery>[0]) => {
+      // The indexed grid notifies observers before applying a request.
+      // Never propose local text from a pivot or an unbound presentation.
+      const text = query.quickFilterText;
+      if (
+        text &&
+        (text.length > 512 || text.trim()) &&
+        !quickPresentation.current?.columns.length
+      )
+        throw new TypeError(
+          "Quick Filter requires a bound table presentation.",
+        );
       // A consumer write is a THIRD writer against `pendingQueryRef`:
       // it goes straight to the engine, its transition SUPERSEDES any
       // chrome write still in flight — so the chrome query never
@@ -4024,20 +4213,25 @@ function LocalSurface<
       // otherwise corrupt the next chrome write's unnamed axes.
       const transition = indexedGrid.setQuery(query);
       pendingQueryRef.current =
-        transition === undefined ? null : structuredClone(query);
+        transition === undefined || indexed.rowModel.ɵquickFilter
+          ? null
+          : structuredClone(query);
       return transition;
     };
     facade.cancelEdit = cancelControllerEdit;
     facade.scrollToRow = grid.scrollToRow;
     facade.exportCsv = exportCsv;
     facade.openExcelExport = (trigger) =>
-      excelSlot.current.session?.open(trigger) ?? "unavailable";
+      commandsAllowed.current()
+        ? (excelSlot.current.session?.open(trigger) ?? "unavailable")
+        : "unavailable";
     return facade as PretableSurfaceGrid<TRow, TRowId, TColumns>;
   }, [
     beginEditWithSession,
     cancelControllerEdit,
     exportCsv,
     grid.scrollToRow,
+    indexed.rowModel,
     indexedGrid,
   ]);
 
@@ -4462,7 +4656,10 @@ function LocalSurface<
       //
       // `PretableRowGroupFor<TColumns>` — `never` for the same reason as the
       // `queryWith` casts above.
-      queryWith({ rowGroups: rowGroups as never });
+      if (!queryWith({ rowGroups: rowGroups as never })) {
+        pendingGroupingFocusRef.current = null;
+        return;
+      }
       // The already-settled check reads the CURRENT projected snapshot
       // through `surfaceContextRef` rather than depending on
       // `snapshot.rowGroups` — same value at call time, because every caller
@@ -4847,6 +5044,7 @@ function LocalSurface<
     effectiveMessages,
     announceHistory,
     cancelHistoryEdit,
+    useCallback(() => commandsAllowed.current(), []),
   );
   // The edit controller is stable across ordinary renders. Read through
   // refs to find the latest inputs when starting the next gesture.
@@ -5061,6 +5259,7 @@ function LocalSurface<
           throw error;
         }
         if (
+          !commandsAllowed.current() ||
           operationToken !== editOperationTokenRef.current ||
           operationModel !== editModelIdentityRef.current
         ) {
@@ -5137,7 +5336,7 @@ function LocalSurface<
     rowId: PretableRowId,
     column: PretableColumn<TRow>,
   ) => {
-    if (!column.editable) return;
+    if (!column.editable || !commandsAllowed.current()) return;
     const editing = grid.getSnapshot().editing;
     if (editing) {
       // A FAILED edit on this same cell (validate reject leaves status
@@ -5197,6 +5396,7 @@ function LocalSurface<
 
   const handlePaste = useCallback(
     (event: ClipboardEvent) => {
+      if (!commandsAllowed.current()) return;
       const onPasteFn = onPasteRef.current;
       const ownsExplicitWrites = model !== undefined;
       if (!onPasteFn && !ownsExplicitWrites && !history) return;
@@ -5326,9 +5526,13 @@ function LocalSurface<
       excelSlot.current.paste = myToken;
       excelSlot.current.session?.refresh();
       const operationModel = indexed.rowModel;
-      const pasteIsStale = () =>
+      const pasteCapability = operationModel.ɵquickFilter;
+      const pasteWasRetired = () =>
+        operationModel.ɵquickFilter !== pasteCapability ||
         myToken !== pasteTokenRef.current ||
         operationModel !== pasteModelIdentityRef.current;
+      const pasteIsStale = () =>
+        pasteWasRetired() || !commandsAllowed.current();
       const columnById = new Map(columns.map((c) => [c.id, c]));
       // One slot per target, so outcomes keep the block's row-major order.
       const outcomes = new Array<
@@ -5382,7 +5586,8 @@ function LocalSurface<
             const editable = input.column.editable ?? false;
             const allowed =
               typeof editable === "function" ? await editable(input) : editable;
-            if (!allowed) return { ...target, reason: "not-editable" };
+            if (!allowed || (typeof editable === "function" && pasteIsStale()))
+              return { ...target, reason: "not-editable" };
 
             // Same coercion a committed edit gets: the column's
             // parseEditValue wins, otherwise the built-in per-type parse — so
@@ -5514,7 +5719,9 @@ function LocalSurface<
         // cannot see that nothing changed. The cost is a delay the length of
         // the consumer's own update; the live region is polite and debounced
         // anyway, so it is not a perceptible one.
-        if (pasteIsStale()) return;
+        // The write itself can publish a new snapshot synchronously. Only
+        // a retired operation loses its right to announce a successful paste.
+        if (pasteWasRetired()) return;
         // Nothing landed and nothing was refused: an inert paste, with the same
         // nothing to say that an empty-selection Cmd+C has.
         if (cells.length === 0 && rejected.length === 0) return;
@@ -5838,15 +6045,6 @@ function LocalSurface<
     grid.setViewport(viewport);
   }, [pivotView.visible, indexed.rowModel, grid, bodyViewportHeight]);
   const toolPanelSections = pivotView.sections;
-  const resolvedSummaries = useSummary({
-    model: indexed.rowModel,
-    snapshot: summarySnapshot,
-    summaries,
-    columns: summaryEligibleColumns,
-    processing,
-    loadedOnly: summaryLoadedOnly,
-  });
-
   // One plan over the whole DRAWN column set, shared by the two features that
   // need to reason about columns `renderSnapshot.columns` does not carry:
   // reorder hit-testing (a scrolled-out column is still a legitimate drop
@@ -5892,32 +6090,33 @@ function LocalSurface<
     return { dataColumns, idxById, rangeColumnIds };
   }, [columnsInVisualOrder]);
 
+  const capability = indexed.rowModel.ɵquickFilter;
   const completeLocalTable =
-    (selectionStatistics !== undefined || find !== undefined) &&
+    (selectionStatistics !== undefined ||
+      find !== undefined ||
+      capability !== undefined) &&
     !pivotView.visible &&
-    resultMeta?.window === undefined &&
+    completeInput &&
     (resultMeta?.total === undefined ||
       (resultMeta.total.kind === "exact" &&
         resultMeta.total.count === loadedRowCount)) &&
-    processing?.filter !== "external" &&
-    processing?.sort !== "external" &&
-    !(
-      summaries?.all?.authority === "engine" &&
-      summaries.all.completeness === "partial"
-    ) &&
-    !(
-      summaries?.filtered?.authority === "engine" &&
-      summaries.filtered.completeness === "partial"
-    ) &&
-    indexed.rowModel.canPivot?.() === true;
+    (capability !== undefined || indexed.rowModel.canPivot?.() === true);
   const showStatistics =
     selectionStatistics !== undefined && completeLocalTable;
   const showFind = find !== undefined && completeLocalTable;
+  const showQuick =
+    completeLocalTable &&
+    capability !== undefined &&
+    indexed.status.kind !== "disposed" &&
+    (model !== undefined ||
+      (!!rowsGrant &&
+        sameGrant(capability.grant, rowsGrant as PretableQuickFilter<TRow>)));
+  const showDock = showFind || showQuick;
   const findFormat = useMemo(() => {
-    if (!showFind) return;
+    if (!showDock) return;
     const decimal = new Intl.NumberFormat(locale);
     return { decimal, locale: decimal.resolvedOptions().locale };
-  }, [showFind, locale]);
+  }, [showDock, locale]);
   const rejectedWrites = indexed.rejectedWrites;
   const localPhase =
     rejectedWrites.rows ||
@@ -5927,11 +6126,129 @@ function LocalSurface<
     indexed.status.kind === "disposed"
       ? "unavailable"
       : indexed.status.kind === "rebuilding" ||
-          summarySnapshot !== rowModelSnapshot
+          (summarySnapshot !== rowModelSnapshot &&
+            (!capability ||
+              summarySnapshot.revision !== rowModelSnapshot.revision))
         ? "rebuilding"
         : "ready";
+  const submitText = useCallback(
+    (quickFilterText: string) => queryWith({ quickFilterText }),
+    [queryWith],
+  );
+  // Layout writes are committed just before binding. Include newly folded
+  // leaves in the exclusion set even on that first render.
+  const folded =
+    showQuick && groupHeaders.collapsed.size
+      ? groupMask(
+          groupHeaders.tree.groups,
+          groupHeaders.collapsed,
+          indexedSnapshot.columnLayout,
+        )
+      : undefined;
+  const quick = useQuickFilter(
+    showQuick
+      ? {
+          model: indexed.rowModel,
+          grant: capability.grant,
+          schema: authoritativeColumns,
+          displayed: folded
+            ? columnsInVisualOrder.filter((column) => !folded.has(column.id))
+            : columnsInVisualOrder,
+          customBody: !!renderBodyCell,
+          locale,
+          formatters: valueFormatters,
+        }
+      : undefined,
+    model && !completeInput && indexed.status.kind !== "disposed"
+      ? indexed.rowModel
+      : undefined,
+    quickOwner,
+    findFormat?.locale ?? "en",
+    localQuery === undefined ? undefined : (localQuery.quickFilterText ?? ""),
+    held,
+    localPhase,
+    submitText,
+  );
+  useInsertionEffect(() => {
+    // A newly supplied array needs the incoming presentation before setRows,
+    // even while the rejection of the previous array is still published.
+    quickPresentation.current = rowsWriteRejected
+      ? undefined
+      : quick.presentation;
+  }, [quick.presentation, rowsWriteRejected]);
+  // The render controller may still hold the previous revision while the
+  // model is notifying. Never paint a result from a retired authorization.
+  const suppressResults =
+    held ||
+    quick.unsafe ||
+    (!!capability &&
+      ((!showQuick &&
+        (!!rowModelSnapshot.query.quickFilterText ||
+          rowModelSnapshot.matchingRowCount === undefined)) ||
+        !!rejectedWrites.rows ||
+        !!rejectedWrites.derivations)) ||
+    (summarySnapshot !== rowModelSnapshot &&
+      (!!summarySnapshot.ɵquickFilterScope ||
+        !!rowModelSnapshot.ɵquickFilterScope));
+  const commandsBlocked = suppressResults || quick.blocked;
+  const resultPhase =
+    suppressResults || (quick.blocked && !quick.busy)
+      ? "unavailable"
+      : quick.busy
+        ? "rebuilding"
+        : localPhase;
+  useInsertionEffect(() => {
+    const currentModel = indexed.rowModel;
+    commandsAllowed.current = () => {
+      if (commandsBlocked) return false;
+      if (!capability) return true;
+      const current = currentModel.getState();
+      const layout = indexedGrid.getState();
+      return (
+        currentModel.ɵquickFilter === capability &&
+        current.status.kind === "ready" &&
+        current.snapshot === rowModelSnapshot &&
+        layout.columnLayout === indexedSnapshot.columnLayout &&
+        layout.hideGroupedColumns === indexedSnapshot.hideGroupedColumns
+      );
+    };
+    return () => {
+      commandsAllowed.current = () => false;
+    };
+  });
+  // A new authorization can replace the same row IDs without any text
+  // transition. Retire staged writes even if the new table is ready now.
+  const writeCapability = useRef(capability);
+  useLayoutEffect(() => {
+    const changed = writeCapability.current !== capability;
+    writeCapability.current = capability;
+    if (!commandsBlocked && !changed) return;
+    pendingRowsEditRef.current = null;
+    if (indexedGrid.getState().editing) cancelControllerEdit();
+    historyActions?.cancelPaste();
+    pasteTokenRef.current += 1;
+    excelSlot.current.paste = undefined;
+  }, [
+    commandsBlocked,
+    capability,
+    indexedGrid,
+    cancelControllerEdit,
+    historyActions,
+  ]);
+
+  const resolvedSummaries = useSummary({
+    model: indexed.rowModel,
+    snapshot: summarySnapshot,
+    summaries,
+    quickFilterActive: quick.active,
+    columns: summaryEligibleColumns,
+    processing,
+    loadedOnly: summaryLoadedOnly,
+  });
+
+  const paintRows = suppressResults ? [] : renderSnapshot.rows;
   const finder = useFind(
-    findFormat
+    showFind && findFormat
       ? {
           model: indexed.rowModel,
           snapshot: rowModelSnapshot,
@@ -5947,7 +6264,7 @@ function LocalSurface<
           locale: findFormat.locale,
           displayLocale: locale,
           customBody: !!renderBodyCell,
-          phase: localPhase,
+          phase: resultPhase,
         }
       : undefined,
   );
@@ -6049,18 +6366,31 @@ function LocalSurface<
     selectionWindow,
   ]);
 
-  // The checked set, in rendered order, for consumers driving bulk actions.
-  // `fullySelectedRowIds` above is a Set keyed for lookup; a caller cannot
-  // recover the order from it, and cannot expand the underlying cell ranges
-  // either — those are (startRowId, endRowId) spans that only mean something
-  // against the visible order the grid owns once sorting is applied.
-  const selectedRowIds = useMemo(
-    () =>
-      orderedSelectedRowIds(indexedSnapshot.selection.rows, (rowId) =>
+  // Resolve symbolic selections against this result only when copy or
+  // export requests it. Keep the selection program itself intact on Clear.
+  function checkedMatchingRows(): TRowId[] | undefined {
+    const checked = indexedGrid.getState().selection.rows;
+    if (checked.kind === "explicit" && !checked.ranges?.size) {
+      // Only a genuinely empty, unfiltered selection can fall back to all
+      // rows. A hidden check is still a constraint after Clear.
+      if (
+        !checked.rowIds.size &&
+        !rowModelSnapshot.query.quickFilterText &&
+        !rowModelSnapshot.query.filters.length
+      )
+        return undefined;
+      return orderedSelectedRowIds(checked, (rowId) =>
         rowModelSnapshot.indexOf({ kind: "data", rowId }),
-      ) as TRowId[],
-    [indexedSnapshot.selection.rows, rowModelSnapshot],
-  );
+      ) as TRowId[];
+    }
+    const rows: TRowId[] = [];
+    for (let i = 0; i < rowModelSnapshot.visibleDataRowCount; i++) {
+      const row = rowModelSnapshot.dataRowAt(i);
+      if (row && indexedGrid.isRowSelected(row.rowId))
+        rows.push(row.rowId as TRowId);
+    }
+    return rows;
+  }
 
   // The late-bound half of `exportCsv`, declared above the values it reads.
   // No dependency list on purpose: `csvOptions`/`onExport`/`saveFile` are
@@ -6072,7 +6402,14 @@ function LocalSurface<
     exportContextRef.current = {
       columns: columnsInVisualOrder,
       scope: dataScope,
-      selectedRowIds,
+      selectedRowIds() {
+        if (capability) return checkedMatchingRows();
+        const selected = orderedSelectedRowIds(
+          indexedGrid.getState().selection.rows,
+          (rowId) => rowModelSnapshot.indexOf({ kind: "data", rowId }),
+        );
+        return selected.length ? (selected as TRowId[]) : undefined;
+      },
       locale,
       valueFormatters,
       csvOptions,
@@ -6092,10 +6429,24 @@ function LocalSurface<
     // so the memo is a render behind it — priming this ref from the memo would
     // report a freshly mounted controlled selection straight back at the
     // consumer as though a user had ticked it.
+    if (commandsBlocked) return;
     const rows = indexedGrid.getState().selection.rows;
-    const rowIds = orderedSelectedRowIds(rows, (rowId) =>
-      rowModelSnapshot.indexOf({ kind: "data", rowId }),
-    ) as TRowId[];
+    const indexOf = (rowId: PretableRowId) =>
+      rowModelSnapshot.indexOf({ kind: "data", rowId });
+    let rowIds = orderedSelectedRowIds(rows, indexOf) as TRowId[];
+    // A controlled host may echo these IDs straight back. Append hidden
+    // checks from the live engine so a visible toggle keeps them and an
+    // explicit clear never resurrects them. Export uses the visible slice.
+    if (
+      rows.kind === "explicit" &&
+      state?.rowSelection?.kind === "explicit" &&
+      rowModelSnapshot.ɵquickFilterScope
+    ) {
+      const hidden = Array.from(rows.rowIds).filter(
+        (id) => indexOf(id) < 0 && rowModelSnapshot.ɵhasSourceRow?.(id),
+      );
+      if (hidden.length) rowIds = rowIds.concat(hidden as TRowId[]);
+    }
     const key = selectedRowIdsKey(rows.kind, rowIds);
     const previous = lastSelectedKeyRef.current;
     lastSelectedKeyRef.current = key;
@@ -6113,6 +6464,8 @@ function LocalSurface<
   }, [
     indexedGrid,
     indexedSnapshot.selection.rows,
+    commandsBlocked,
+    state?.rowSelection,
     onRowSelectionChange,
     rowModelSnapshot,
   ]);
@@ -6651,7 +7004,10 @@ function LocalSurface<
     const currentSelectedRowId =
       snapshot.selection.ranges[0]?.startRowId ?? null;
 
-    if (currentSelectedRowId !== injectedSelectedRowId) {
+    if (
+      currentSelectedRowId !== injectedSelectedRowId &&
+      commandsAllowed.current()
+    ) {
       onSelectedRowIdChange?.(injectedSelectedRowId as TRowId);
     }
   }, [state, onSelectedRowIdChange, snapshot.selection.ranges]);
@@ -6800,22 +7156,66 @@ function LocalSurface<
   }
   const [excelReviewOpen, setExcelReviewOpen] = useState(false);
   useLayoutEffect(() => {
-    if (!showFind || !excelExport) return;
+    if (!showDock || !excelExport) return;
     const session = excelSlot.current.session;
     if (!session) return;
     const update = () =>
       setExcelReviewOpen(session.getSnapshot().phase !== "closed");
     update();
     return session.subscribe(update);
-  }, [showFind, excelExport]);
+  }, [showDock, excelExport]);
   const findBar = findFormat ? (
     <FindBar
       finder={finder}
+      showFind={showFind}
+      disabledReason={
+        quick.blocked
+          ? effectiveMessages.quickFilterLabel({
+              part: "find-disabled",
+              table: ariaLabel,
+            })
+          : undefined
+      }
+      quickFilter={
+        quick.field &&
+        ((trigger) => (
+          <QuickFilterBar
+            filter={quick.field!}
+            table={ariaLabel}
+            messages={effectiveMessages}
+            decimal={findFormat.decimal}
+            trigger={trigger}
+            disabled={
+              !!snapshot.editing ||
+              pivotView.drawer ||
+              (!!excelExport && excelReviewOpen)
+            }
+            showColumns={
+              toolPanelEnabled &&
+              toolPanelSections.some((section) => section.id === "columns")
+                ? () => pivotView.selectSection("columns")
+                : undefined
+            }
+            onExit={() => {
+              const viewport = viewportRef.current;
+              if (quick.busy || !rowModelSnapshot.visibleDataRowCount)
+                viewport?.focus({ preventScroll: true });
+              else
+                (
+                  viewport?.querySelector<HTMLElement>(
+                    '[data-pretable-cell][tabindex="0"]',
+                  ) ?? viewport
+                )?.focus({ preventScroll: true });
+            }}
+          />
+        ))
+      }
       table={ariaLabel}
       messages={effectiveMessages}
       decimal={findFormat.decimal}
       labelForColumn={labelForColumn}
       disabled={
+        quick.blocked ||
         !!snapshot.editing ||
         !!filterOpenState ||
         pivotView.drawer ||
@@ -6844,6 +7244,7 @@ function LocalSurface<
   const scrollViewport = (
     <div
       aria-colcount={drawnColumns.length}
+      aria-busy={quick.busy || undefined}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       aria-multiselectable="true"
@@ -6851,7 +7252,7 @@ function LocalSurface<
       data-pretable-data-phase={dataState?.phase}
       data-pretable-hydrated={hydrated ? "true" : "false"}
       data-pretable-scroll-viewport=""
-      data-pretable-find-enabled={showFind ? "" : undefined}
+      data-pretable-find-enabled={showDock ? "" : undefined}
       onWheel={finder.isOpen ? finder.manualScroll : undefined}
       onTouchMove={finder.isOpen ? finder.manualScroll : undefined}
       data-pretable-scrolled={scrolled ? "" : undefined}
@@ -7030,7 +7431,8 @@ function LocalSurface<
               return;
             }
           } else if (direction) {
-            if (historyActions.replay(direction)) event.preventDefault();
+            if (!commandsAllowed.current() || historyActions.replay(direction))
+              event.preventDefault();
             return;
           }
         }
@@ -7044,6 +7446,8 @@ function LocalSurface<
           !(event.target instanceof HTMLTextAreaElement)
         ) {
           event.preventDefault();
+          const authorized = commandsAllowed.current;
+          if (!authorized()) return;
           const currentSelection = indexedGrid.getState().selection;
           const copyColumns = columnsInVisualOrder.filter(
             (column) => column.id !== ROW_SELECT_COLUMN_ID,
@@ -7071,22 +7475,24 @@ function LocalSurface<
           const copyRanges =
             currentRanges.length > 0
               ? currentRanges
-              : currentSelection.rows.kind === "all" &&
-                  copyColumns[0] !== undefined &&
-                  copyColumns.at(-1) !== undefined
-                ? selectedRowRanges(
-                    Array.from(
-                      { length: rowModelSnapshot.visibleDataRowCount },
-                      (_, index) => rowModelSnapshot.dataRowAt(index)?.rowId,
-                    ).filter(
-                      (rowId): rowId is PretableRowId => rowId !== undefined,
-                    ),
-                  )
-                : currentSelection.rows.kind === "explicit" &&
+              : capability && copyColumns.length
+                ? selectedRowRanges(checkedMatchingRows() ?? [])
+                : currentSelection.rows.kind === "all" &&
                     copyColumns[0] !== undefined &&
                     copyColumns.at(-1) !== undefined
-                  ? selectedRowRanges([...currentSelection.rows.rowIds])
-                  : [];
+                  ? selectedRowRanges(
+                      Array.from(
+                        { length: rowModelSnapshot.visibleDataRowCount },
+                        (_, index) => rowModelSnapshot.dataRowAt(index)?.rowId,
+                      ).filter(
+                        (rowId): rowId is PretableRowId => rowId !== undefined,
+                      ),
+                    )
+                  : currentSelection.rows.kind === "explicit" &&
+                      copyColumns[0] !== undefined &&
+                      copyColumns.at(-1) !== undefined
+                    ? selectedRowRanges([...currentSelection.rows.rowIds])
+                    : [];
           if (copyRanges.length === 0) {
             return;
           }
@@ -7111,7 +7517,7 @@ function LocalSurface<
                 args as unknown as SerializeRangesArgs<TRow, TRowId, TColumns>,
               )
             : serializeRangesWithValueFormatters(args, valueFormatters);
-          if (payload) {
+          if (payload && authorized() && commandsAllowed.current()) {
             const extent = computeSelectionExtent(
               copyRanges,
               rowModelSnapshot,
@@ -7159,7 +7565,21 @@ function LocalSurface<
         // through so Enter/Space keep their row-selection behavior. When an edit
         // IS active the editor input owns keystrokes (Enter/Tab/Escape are
         // stop-propagated inside CellEditor), so this handler is not reached.
-        if (!snapshot.editing) {
+        if (
+          !commandsAllowed.current() &&
+          (event.key === "Escape" ||
+            event.key === "Esc" ||
+            event.key === "Enter" ||
+            event.key === " " ||
+            event.key === "Space" ||
+            event.key === "F2" ||
+            ((event.ctrlKey || event.metaKey) &&
+              ["a", "x"].includes(event.key.toLowerCase())))
+        ) {
+          event.preventDefault();
+          return;
+        }
+        if (!snapshot.editing && commandsAllowed.current()) {
           // Editing entry (Enter / F2 / type-to-replace). A HEADER cursor is
           // `-1` — there is no cell under it to edit — so `focusAddr` stays
           // null and every begin-edit trigger below declines. That is what
@@ -7244,10 +7664,10 @@ function LocalSurface<
           rowModelSnapshot,
           onRowActivate: onRowActivate as
             ((input: PretableRowActivateInput<TRow>) => void) | undefined,
-          onSelectedRowIdChange: onSelectedRowIdChange as
-            ((rowId: string | null) => void) | undefined,
+          onSelectedRowIdChange: emitSelectedRowIdChange,
           openHeaderPopover,
-          selectFocusedRowOnArrowKey,
+          selectFocusedRowOnArrowKey:
+            selectFocusedRowOnArrowKey && commandsAllowed.current(),
           tabBehavior,
         });
 
@@ -7444,6 +7864,7 @@ function LocalSurface<
                 {showHeaderCheckbox ? (
                   <Checkbox
                     site="row-select-all"
+                    disabled={commandsBlocked}
                     checked={
                       headerCheckState === "true"
                         ? true
@@ -7461,6 +7882,7 @@ function LocalSurface<
                     onCheckedChange={(next) => {
                       const before = grid.getSnapshot();
                       const setting = next;
+                      if (!commandsAllowed.current()) return;
                       grid.setSelectAllVisible(setting);
                       const after = grid.getSnapshot();
                       if (
@@ -8142,6 +8564,21 @@ function LocalSurface<
         })}
       </div>
 
+      {showQuick &&
+        dataState === undefined &&
+        (suppressResults || quick.field?.count === 0) && (
+          <div data-pretable-body-state={suppressResults ? "loading" : "empty"}>
+            {suppressResults
+              ? quick.field?.noColumns ||
+                quick.field?.failed ||
+                quick.field?.limited
+                ? null
+                : effectiveMessages.loadingStateMessage()
+              : effectiveMessages.quickFilterState({
+                  state: rowModelSnapshot.sourceRowCount ? "empty" : "no-rows",
+                })}
+          </div>
+        )}
       <div
         data-pretable-scroll-content=""
         style={
@@ -8158,7 +8595,7 @@ function LocalSurface<
           } as CSSProperties
         }
       >
-        {renderSnapshot.rows.map((renderRow) => {
+        {paintRows.map((renderRow) => {
           if (renderRow.kind === "group") {
             const group = renderRow.group;
 
@@ -8224,7 +8661,7 @@ function LocalSurface<
                 // rowProps is spread above, so this would shadow a consumer's
                 // onClick — call it explicitly rather than dropping it.
                 rowProps.onClick?.(event);
-                if (!onRowActivate) return;
+                if (!onRowActivate || !commandsAllowed.current()) return;
                 // Modifier clicks build cell ranges; so does the click that
                 // ends a drag. Neither means "open this row".
                 if (
@@ -8402,8 +8839,7 @@ function LocalSurface<
                         columns: columnsInVisualOrder,
                         grid: grid as unknown as SurfaceFacade<TRow>,
                         onFocusChange: emitFocusChange,
-                        onSelectedRowIdChange: onSelectedRowIdChange as
-                          ((rowId: string | null) => void) | undefined,
+                        onSelectedRowIdChange: emitSelectedRowIdChange,
                         onSelectionChange: emitSelectionChange,
                         rowId: rowId as unknown as string,
                         rowRef: renderRow.ref,
@@ -8416,7 +8852,7 @@ function LocalSurface<
                       // click toggles (a hidden begin() here would strand an
                       // active edit with no editor rendered).
                       if (column.type === "boolean") return;
-                      if (column.editable) {
+                      if (column.editable && commandsAllowed.current()) {
                         void editController.begin({
                           rowId: rowId as unknown as string,
                           columnId: column.id,
@@ -8447,8 +8883,7 @@ function LocalSurface<
                         columns: columnsInVisualOrder,
                         grid: grid as unknown as SurfaceFacade<TRow>,
                         onFocusChange: emitFocusChange,
-                        onSelectedRowIdChange: onSelectedRowIdChange as
-                          ((rowId: string | null) => void) | undefined,
+                        onSelectedRowIdChange: emitSelectedRowIdChange,
                         onSelectionChange: emitSelectionChange,
                         rowId: rowId as unknown as string,
                         rowRef: renderRow.ref,
@@ -8526,9 +8961,7 @@ function LocalSurface<
                             dataColumnsInVisualOrder,
                           );
                           if (beforeFullRow !== afterFullRow) {
-                            onSelectedRowIdChange?.(
-                              afterFullRow as TRowId | null,
-                            );
+                            emitSelectedRowIdChange(afterFullRow);
                           }
                         }
                       };
@@ -8746,6 +9179,7 @@ function LocalSurface<
                       // effect instead.
                       <Checkbox
                         site="row-select"
+                        disabled={commandsBlocked}
                         checked={
                           rowCheckState === "true"
                             ? true
@@ -8758,6 +9192,7 @@ function LocalSurface<
                         onClick={(event) => {
                           event.stopPropagation();
                           if (
+                            commandsAllowed.current() &&
                             event.shiftKey &&
                             lastCheckedRowAnchorRef.current !== null
                           ) {
@@ -8772,6 +9207,7 @@ function LocalSurface<
                           }
                         }}
                         onCheckedChange={() => {
+                          if (!commandsAllowed.current()) return;
                           grid.toggleRowSelection(rowId);
                           lastCheckedRowAnchorRef.current = rowId;
                         }}
@@ -8978,7 +9414,7 @@ function LocalSurface<
         schema: authoritativeColumns,
         columns: columnsInVisualOrder,
         grant: selectionStatistics,
-        phase: localPhase,
+        phase: resultPhase,
       }}
       viewportRef={viewportRef}
       numberFormats={valueFormatters.numbers}
@@ -8994,7 +9430,7 @@ function LocalSurface<
     <div
       data-pretable-group-panel-wrapper={groupPanelEnabled ? "" : undefined}
       data-pretable-summary-wrapper={summaryCount > 0 ? "" : undefined}
-      data-pretable-find-wrapper={showFind ? "" : undefined}
+      data-pretable-find-wrapper={showDock ? "" : undefined}
       data-pretable-statistics-wrapper={showStatistics ? "" : undefined}
       style={getGroupPanelWrapperStyle(viewportHeight)}
     >
@@ -9016,7 +9452,7 @@ function LocalSurface<
       {viewportWithDataState}
       {summaryCount > 0 && summaries ? (
         <SummaryRows
-          summaries={resolvedSummaries}
+          summaries={suppressResults ? {} : resolvedSummaries}
           descriptors={summaries}
           columnCount={drawnColumns.length}
           columns={renderSnapshot.columns}
@@ -9063,6 +9499,7 @@ function LocalSurface<
           locale,
           mode: model === undefined ? "rows" : "model",
           aggregateFilteredRows: modelAggregateFilteredRows,
+          quickFilter: quick.presentation,
           complete:
             !remote &&
             !indexed.rejectedWrites.rows &&
@@ -9070,6 +9507,7 @@ function LocalSurface<
             !indexed.rejectedWrites.query,
           busy:
             !!(dataState && dataState.phase !== "idle") ||
+            commandsBlocked ||
             !!pivotView.pivot.pending,
           view: pivotView.visible ? "pivot" : "table",
           report: pivotView.pivot.report,
@@ -9083,10 +9521,21 @@ function LocalSurface<
       }
     />
   );
+  const pivotDisabled =
+    !pivotView.visible && (quick.active || commandsBlocked)
+      ? effectiveMessages.quickFilterLabel({
+          part: "pivot-disabled",
+          table: ariaLabel,
+        })
+      : undefined;
   const controls =
     !pivotView.visible && historyActions && historySnapshot ? (
       <HistoryControls
-        snapshot={historySnapshot}
+        snapshot={
+          commandsBlocked
+            ? { ...historySnapshot, canUndo: false, canRedo: false }
+            : historySnapshot
+        }
         actions={historyActions}
         messages={effectiveMessages}
       />
@@ -9101,7 +9550,11 @@ function LocalSurface<
         {controls}
         {review}
         {bare && findBar}
-        {pivotView.area(verticalStack, history ? liveRegion : null)}
+        {pivotView.area(
+          verticalStack,
+          history ? liveRegion : null,
+          pivotDisabled,
+        )}
         {bare && statisticsStrip}
       </PretableComponentsProvider>
     );
@@ -9127,7 +9580,7 @@ function LocalSurface<
         <div
           data-pretable-tool-grid-area=""
           style={
-            (showStatistics || showFind) && bare && !pivot
+            (showStatistics || showDock) && bare && !pivot
               ? {
                   ...getToolPanelGridAreaStyle(),
                   maxHeight: viewportHeight,
@@ -9137,7 +9590,11 @@ function LocalSurface<
           }
         >
           {bare && findBar}
-          {pivotView.area(verticalStack, history ? liveRegion : null)}
+          {pivotView.area(
+            verticalStack,
+            history ? liveRegion : null,
+            pivotDisabled,
+          )}
           {bare && statisticsStrip}
         </div>
         {toolPanelSections.length > 0 && (

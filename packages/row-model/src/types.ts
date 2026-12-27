@@ -1,3 +1,4 @@
+import type { PretableQuickFilter } from "./quick-filter";
 import type { PretablePivotScope, PretablePivotSession } from "./pivot-types";
 import type {
   PretableEngineSummary,
@@ -105,6 +106,12 @@ export interface PretableRowModelSnapshot<
   readonly sourceRowCount: number;
   readonly visibleRowCount: number;
   readonly visibleDataRowCount: number;
+  /** Matching source leaves before expansion, when Quick Filter is enabled. */
+  readonly matchingRowCount?: number;
+  /** Presentation that certified an active text constraint. @internal */
+  readonly ɵquickFilterScope?: object;
+  /** Membership in the authorized input before filtering or expansion. @internal */
+  ɵhasSourceRow?(rowId: TRowId): boolean;
 
   rowAt(index: number): PretableVisibleRow<TRow, TRowId, TColumns> | undefined;
   /**
@@ -421,6 +428,28 @@ export interface PretableRowModel<
    * it never changes this presentation fallback or its identity.
    */
   getColumns(): TColumns;
+  /** Single presentation authorized to supply displayed text. @internal */
+  readonly ɵquickFilter?: {
+    readonly grant: PretableQuickFilter<
+      TRow,
+      TRowId,
+      [ColumnIdOf<TColumns>] extends [never] ? string : ColumnIdOf<TColumns>
+    >;
+    readonly requestedQuery: Readonly<PretableQueryFor<TColumns>>;
+    bind(
+      owner: object,
+      presentation: {
+        readonly scope: object;
+        readonly locale: string;
+        readonly columns: readonly {
+          readonly id: string;
+          readonly accessor: unknown;
+          readonly read?: (row: TRow, rowId: TRowId) => string | null;
+        }[];
+      },
+    ): void;
+    detach(owner: object): void;
+  };
   /** Watch reader replacements that do not advance the snapshot revision. @internal */
   ɵsubscribeColumnSources?(listener: () => void): () => void;
   /**

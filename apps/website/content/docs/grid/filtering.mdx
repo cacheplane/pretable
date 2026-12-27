@@ -6,7 +6,7 @@ nav: Grid
 
 Every column is filterable **by default**. Hover a header row and a funnel button appears in each header; click it and a small menu opens with an operator picker and a typed value control. On a touch device there is no hover, so the funnel is [drawn all the time](#the-funnel-on-touch) instead. Filters apply live as you type, combine across columns with AND, and survive row updates — set `filterable: false` on a column to opt it out.
 
-Filters are the `filters` field of one typed query object alongside `sort` and `rowGroups`. The grid owns that query by default. To control it, pass the exact `query` and `onQueryChange` pair; partial ownership is intentionally rejected.
+Column filters live in `query.filters` alongside `sort` and `rowGroups`. On a complete local table, [Quick Filter](/docs/grid/quick-filter) adds an optional `quickFilterText` constraint across approved columns. The two filters clear independently. The grid owns the query by default. To control it, pass both `query` and `onQueryChange`.
 
 Hover a header for its funnel (on a phone it is already drawn), open the **Status** menu to watch its checklist load distinct values from the rows rather than a declared list, and set only one of **Total**'s `between` bounds to see the column stay unfiltered until both are set:
 

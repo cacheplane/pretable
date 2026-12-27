@@ -318,6 +318,8 @@ export type {
   PretableRemoteStatus,
   PretableResultMeta,
   PretableQueryFor,
+  PretableQuickFilter,
+  PretableQuickFilterColumn,
   PretableQueryTransition,
   PretableRowId,
   PretableRowModel,

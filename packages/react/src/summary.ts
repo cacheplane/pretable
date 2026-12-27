@@ -75,6 +75,7 @@ export interface ResolveSummariesInput {
     getSummary?(scope: PretableSummaryScope): PretableEngineSummary | undefined;
   };
   readonly processing?: PretableProcessingOptions;
+  readonly quickFilterActive?: boolean;
   /** Caller knows this input is a window or otherwise partial. Counts never upgrade it. */
   readonly loadedOnly?: boolean;
 }
@@ -119,7 +120,12 @@ export function resolveSummaries(
           ? "All loaded rows"
           : "All input rows");
     const base = { scope, authority: descriptor.authority, caption };
-    if (!answer) {
+    if (
+      !answer ||
+      (scope === "filtered" &&
+        descriptor.authority === "server" &&
+        input.quickFilterActive)
+    ) {
       resolved[scope] = { ...base, state: "unavailable" };
       continue;
     }

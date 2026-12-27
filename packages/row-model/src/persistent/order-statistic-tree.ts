@@ -1,3 +1,4 @@
+import { createPackedMap } from "./packed-map";
 import { createPersistentMap, type PersistentMap } from "./persistent-map";
 import { instrumentPersistentMap } from "./persistent-map";
 import type { TransientMap } from "./transient";
@@ -1155,6 +1156,18 @@ export function createOrderStatisticTree<
 >(
   options: OrderStatisticTreeOptions<TId, TEntry, TMeasure>,
 ): OrderStatisticTree<TId, TEntry, TMeasure> {
+  return createCandidateOrderStatisticTree(options, false);
+}
+
+/** Only Quick Filter candidates opt into packed ID buckets. */
+export function createCandidateOrderStatisticTree<
+  TId extends OrderStatisticTreeId,
+  TEntry,
+  TMeasure,
+>(
+  options: OrderStatisticTreeOptions<TId, TEntry, TMeasure>,
+  packedIds: boolean,
+): OrderStatisticTree<TId, TEntry, TMeasure> {
   const context: TreeContext<TId, TEntry, TMeasure> = {
     getId: options.getId,
     compare: options.compare,
@@ -1166,7 +1179,9 @@ export function createOrderStatisticTree<
   };
   return new PersistentOrderStatisticTree(
     null,
-    createPersistentMap<TId, TEntry>(),
+    packedIds
+      ? createPackedMap<TId, TEntry>()
+      : createPersistentMap<TId, TEntry>(),
     context,
   );
 }

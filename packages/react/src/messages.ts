@@ -57,6 +57,32 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
     if (direction === "edit") return "Edit saved";
     return `${direction === "undo" ? "Undid" : "Redid"} ${gesture}${gesture === "paste" ? ` of ${count}` : ""}`;
   },
+  quickFilterLabel: ({ part, table }) =>
+    ({
+      label: "Quick filter",
+      field: `Quick filter in ${table}`,
+      placeholder: "Filter rows",
+      clear: "Clear quick filter",
+      retry: "Retry",
+      columns: "Show columns",
+      "pivot-disabled": "Clear Quick Filter to open Pivot",
+      "find-disabled": "Wait for Quick Filter to finish before opening Find",
+    })[part],
+  quickFilterCount: ({ formattedCount, formattedTotal, total }) =>
+    `${formattedCount} of ${formattedTotal} ${total === 1 ? "row" : "rows"}`,
+  quickFilterState: ({ state }) =>
+    ({
+      pending: "Updating",
+      previous: "Updating · showing previous results",
+      error: "Quick filter couldn’t update",
+      rejected: "Filter not applied",
+      "no-columns": "No filterable columns",
+      limit: "Use up to 512 characters and 32 distinct terms",
+      empty: "No matching rows",
+      "no-rows": "No rows",
+      applied: "Showing previous results for",
+      unfiltered: "Showing results without Quick Filter",
+    })[state],
   findLabel: ({ part, table }) =>
     ({
       open: "Find",

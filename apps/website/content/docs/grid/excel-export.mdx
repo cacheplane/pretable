@@ -94,6 +94,8 @@ CSV formatter cannot redact it.
 | `measures`                      | Approve exact aggregations such as `{ kind: "avg", field: "amount" }`. Structural counts require a separate `{ kind: "count" }` grant.                                                 |
 | `summaries`                     | Approve each configured engine summary separately with `"filtered"` or `"all"`. An all-input total can include records outside the filter.                                             |
 
+With [Quick Filter](/docs/grid/quick-filter) active, approve every eligible filter field. For a custom `getText` or column `format` callback, include the column in `computed` even when its accessor reads a direct field. List all additional inputs alongside any accessor dependencies. Use `[]` only when there are none. Excel checks those inputs recursively before preview and delivery.
+
 Pivot export also requires current pivot authority for the same source,
 complete coverage, `canInspect: true` and approved `pivotFields`. Inspection
 rights alone cannot authorize export. A hidden field may participate in an
