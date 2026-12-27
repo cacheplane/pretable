@@ -183,7 +183,10 @@ export function createFlatCooperativeCandidate<
     sourceOrder: options.captured.sourceOrder,
     expansion: options.captured.expansion,
     transientFlatRows: instrumentOrderStatisticTree(
-      createFlatVisibleTree<TRow, TRowId, TColumns>(options.queryPlan),
+      createFlatVisibleTree<TRow, TRowId, TColumns>(
+        options.queryPlan,
+        quickFilter,
+      ),
       instrumentation,
     ).asTransient(),
     recordsBySlot: identityCarry

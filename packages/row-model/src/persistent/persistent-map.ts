@@ -1,3 +1,4 @@
+import { PackedMap } from "./packed-map";
 import { TransientEditToken, type TransientMap } from "./transient";
 import type { LocalRowModelInstrumentation } from "../diagnostics";
 
@@ -522,6 +523,7 @@ export function instrumentPersistentMap<K extends MapKey, V>(
   instrumentation: LocalRowModelInstrumentation | undefined,
 ): PersistentMap<K, V> {
   if (instrumentation === undefined) return map;
+  if (map instanceof PackedMap) return map.instrument(instrumentation);
   if (!(map instanceof PersistentHashMap)) {
     throw new TypeError(
       "Instrumentation requires a map created by this module.",

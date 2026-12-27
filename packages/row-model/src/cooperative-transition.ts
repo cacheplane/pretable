@@ -409,12 +409,13 @@ export function createCooperativeTransitionCandidate<
   const instrumentation = options.instrumentation;
   // Group paths and aggregate leaves (including their sort dependencies)
   // belong to both plans only when the filters alone changed.
+  const quickFilter = !!(
+    options.queryPlan.quickFilterBinding ||
+    options.captured.queryPlan.quickFilterBinding
+  );
   const identityCarry =
     operation === "set-query" &&
-    !!(
-      options.queryPlan.quickFilterBinding ||
-      options.captured.queryPlan.quickFilterBinding
-    ) &&
+    quickFilter &&
     isFilterOnlyChange(options.captured.queryPlan, options.queryPlan);
   const adoptCache = (
     next: CompiledQuery<TColumns>,
@@ -501,6 +502,7 @@ export function createCooperativeTransitionCandidate<
     groupBuilder: !useBulkGroupBuilder
       ? undefined
       : createGroupIndexBuildDraft({
+          packedIds: quickFilter,
           queryPlan: options.queryPlan,
           aggregateFilteredRows: options.aggregateFilteredRows,
           operation,

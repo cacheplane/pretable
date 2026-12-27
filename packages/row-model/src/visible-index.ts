@@ -33,7 +33,7 @@ import {
   setMembershipBit,
   type MembershipBitset,
 } from "./membership-bitset";
-import { createOrderStatisticTree } from "./persistent/order-statistic-tree";
+import { createCandidateOrderStatisticTree } from "./persistent/order-statistic-tree";
 import type { PersistentMap } from "./persistent/persistent-map";
 import type {
   PretableGroupId,
@@ -126,30 +126,33 @@ export function createFlatVisibleTree<
   TRow extends object,
   TRowId extends PretableRowId,
   TColumns,
->(queryPlan: CompiledQuery<TColumns>) {
-  return createOrderStatisticTree<
+>(queryPlan: CompiledQuery<TColumns>, packedIds = false) {
+  return createCandidateOrderStatisticTree<
     TRowId,
     OrderedRowEntry<TRow, TRowId, TColumns>,
     number
-  >({
-    getId: (entry) => entry.record.rowId,
-    // Entries carry their resolved keys, so a comparison is property reads
-    // only — no store gets on this slice-hot path (the measured grouped-gate
-    // regression was per-comparison WeakMap resolution).
-    compare: (left, right) =>
-      compareWithSortKeys<TColumns, TRowId>(
-        queryPlan,
-        left.record as never,
-        left.keys,
-        right.record as never,
-        right.keys,
-      ),
-    measure: {
-      empty: 0,
-      fromEntry: () => 1,
-      combine: (left, right) => left + right,
+  >(
+    {
+      getId: (entry) => entry.record.rowId,
+      // Entries carry their resolved keys, so a comparison is property reads
+      // only — no store gets on this slice-hot path (the measured grouped-gate
+      // regression was per-comparison WeakMap resolution).
+      compare: (left, right) =>
+        compareWithSortKeys<TColumns, TRowId>(
+          queryPlan,
+          left.record as never,
+          left.keys,
+          right.record as never,
+          right.keys,
+        ),
+      measure: {
+        empty: 0,
+        fromEntry: () => 1,
+        combine: (left, right) => left + right,
+      },
     },
-  });
+    packedIds,
+  );
 }
 
 function dataRef<TRowId extends PretableRowId>(
