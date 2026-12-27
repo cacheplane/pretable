@@ -4,7 +4,7 @@ description: "Override individual --pretable-* tokens with plain CSS cascade —
 nav: Theming
 ---
 
-The override story is plain CSS cascade. Pick a theme, redefine any of its 54 tokens in your own stylesheet, and your values win because they load after the theme.
+The override story is plain CSS cascade. Pick a theme, redefine any of its 58 tokens in your own stylesheet, and your values win because they load after the theme.
 
 <Example id="token-override-live" />
 
@@ -86,12 +86,13 @@ The engine reads `--pretable-row-height`, `--pretable-header-height`, and `--pre
 
 ## Token groups
 
-The 54 tokens group by purpose. When overriding, think in groups:
+The 58 tokens group by purpose. When overriding, think in groups:
 
 - **Surfaces** drive cell, pinned-cell, group-row, header, toolbar, and popover backgrounds.
 - **Text** drives readable content color.
 - **Lines and radii** drive gridlines, the container frame, and corner rounding. The horizontal and vertical rules are separate tokens, so a theme can drop the column cage without losing row separation.
 - **State** drives hover, selection, and focus interaction.
+- **Find** sets the matched text background, the current match colors and the cell outline.
 - **Editing** skins the inline cell editor and its invalid-input state.
 - **Accent** is the interactive hue.
 - **Semantic ramp** is the four state colors — positive, negative, warning, info — that the delta, status, and badge cell presentations read.
@@ -111,7 +112,7 @@ See [Token reference](/docs/theming/token-reference) for the full list with desc
 
 ## Where to go next
 
-- [Token reference](/docs/theming/token-reference) — the canonical 54-token table.
+- [Token reference](/docs/theming/token-reference) — the canonical 58-token table.
 - [Light / dark switching](/docs/theming/light-dark) — runtime variant toggle.
 - [Density switching](/docs/theming/density) — runtime density toggle.
 - [Custom themes](/docs/theming/custom-themes) — when overrides grow into a full theme, switch to authoring one.

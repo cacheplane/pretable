@@ -57,6 +57,28 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
     if (direction === "edit") return "Edit saved";
     return `${direction === "undo" ? "Undid" : "Redid"} ${gesture}${gesture === "paste" ? ` of ${count}` : ""}`;
   },
+  findLabel: ({ part, table }) =>
+    ({
+      open: "Find",
+      region: `Find in ${table}`,
+      placeholder: "Find in table",
+      clear: "Clear search",
+      previous: "Previous match",
+      next: "Next match",
+      close: "Close Find",
+    })[part],
+  findState: ({ state }) =>
+    ({
+      searching: "Searching…",
+      "no-columns": "No searchable columns",
+      unavailable: "Find unavailable",
+      empty: "No matches",
+    })[state],
+  findPosition: ({ formattedOrdinal, formattedTotal }) =>
+    `${formattedOrdinal} of ${formattedTotal ?? "…"}`,
+  findAnnouncement: ({ position, formattedRow, column, wrapped }) =>
+    (wrapped ? `Wrapped to ${wrapped}. ` : "") +
+    `${position}, ${column}, row ${formattedRow}`,
   selectionStatisticsLabel: ({ part }) =>
     ({
       region: "Selection statistics",

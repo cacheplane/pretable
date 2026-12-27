@@ -62,6 +62,12 @@
   --pretable-edit-bg: #ffffff; /* editor field — matches grid surface */
   --pretable-text-error: #b91c1c; /* invalid outline + error text */
 
+  /* Find */
+  --pretable-find-outline: #995805;
+  --pretable-find-match: #ffedb2;
+  --pretable-find-current: #ffc85c;
+  --pretable-find-current-text: #251803;
+
   /* Accent */
   --pretable-accent: #107c41; /* Excel brand green */
 

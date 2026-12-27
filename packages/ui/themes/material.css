@@ -74,6 +74,12 @@
   --pretable-edit-bg: #fcfcfc; /* N99 — matches grid surface */
   --pretable-text-error: #b3261e; /* M3 error (light) */
 
+  /* Find */
+  --pretable-find-outline: #995805;
+  --pretable-find-match: #ffedb2;
+  --pretable-find-current: #ffc85c;
+  --pretable-find-current-text: #251803;
+
   /* Accent */
   --pretable-accent: #0061a4; /* primary — M3 baseline blue */
 
@@ -199,6 +205,10 @@
   --pretable-focus-ring: #9ecaff; /* primary (dark) */
   --pretable-edit-bg: #1c1c1c; /* surface-container-low (dark) */
   --pretable-text-error: #f2b8b5; /* M3 error (dark) */
+
+  /* Find */
+  --pretable-find-outline: #ffce75;
+  --pretable-find-match: #614815;
 
   --pretable-accent: #9ecaff;
 

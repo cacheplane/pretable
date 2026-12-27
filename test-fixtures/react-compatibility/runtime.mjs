@@ -57,6 +57,11 @@ const grid = createElement(PretableSurface, {
   ],
   columns: [{ id: "name", header: "Name" }],
   viewportHeight: 260,
+  find: {
+    coverage: "complete",
+    columns: [{ id: "name", source: "display" }],
+    generation: 1,
+  },
   selectionStatistics: {
     coverage: "complete",
     columns: ["name"],
@@ -174,6 +179,30 @@ await waitFor(
       ?.textContent.includes("No numbers"),
   "selection statistics after hydration",
 );
+const findButton = () =>
+  [...container.querySelectorAll("button")].find(
+    (button) => button.textContent.trim() === "Find",
+  );
+findButton().click();
+const field = () => container.querySelector('[role="search"] input');
+await waitFor(
+  () => field() && document.activeElement === field(),
+  "Find focus",
+);
+Object.getOwnPropertyDescriptor(
+  dom.window.HTMLInputElement.prototype,
+  "value",
+).set.call(field(), "ada");
+field().dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+await waitFor(
+  () =>
+    container.querySelector('[role="search"]')?.textContent.includes("1 of 1"),
+  "Find after hydration",
+);
+field().dispatchEvent(
+  new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+);
+await waitFor(() => !field() && findButton(), "Find dismissal");
 if (reads !== 0) throw new Error("Export scope read before review");
 container.querySelector("[data-pretable-excel-button]").click();
 await waitFor(

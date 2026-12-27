@@ -30,7 +30,7 @@ Both buttons above touch the same wrapper, and both write tokens that the theme 
 │  @pretable/ui/themes/pretable.css   │   Layer 1 (theme tokens)
 │  :root {                            │
 │    --pretable-bg-grid: #ffffff;     │
-│    --pretable-accent: #3f5a7a;      │   54 tokens defined
+│    --pretable-accent: #3f5a7a;      │   58 tokens defined
 │    ...                              │
 │  }                                  │
 └─────────────────────────────────────┘
@@ -44,7 +44,7 @@ Both buttons above touch the same wrapper, and both write tokens that the theme 
 └─────────────────────────────────────┘
 ```
 
-**Layer 1 — theme tokens.** A theme file declares all 54 `--pretable-*` tokens at `:root`. This is the single source of truth for what the grid looks like. Three ship: `themes/pretable.css` is the house theme and the default, and `themes/excel.css` and `themes/material.css` are compatibility skins for apps whose design language is already one of those. See [Pick a theme](/docs/theming/pick-a-theme).
+**Layer 1 — theme tokens.** A theme file declares all 58 `--pretable-*` tokens at `:root`. This is the single source of truth for what the grid looks like. Three ship: `themes/pretable.css` is the house theme and the default, and `themes/excel.css` and `themes/material.css` are compatibility skins for apps whose design language is already one of those. See [Pick a theme](/docs/theming/pick-a-theme).
 
 **Layer 2 — grid.css.** A selector-based stylesheet (`grid.css`) targets the engine's data attributes (`[data-pretable-scroll-viewport]`, `[data-pretable-cell]`, etc.) and applies `var(--pretable-*)` references. The engine emits the markup; this layer makes it visible.
 
@@ -52,14 +52,15 @@ Both buttons above touch the same wrapper, and both write tokens that the theme 
 
 All grid selectors ship inside a single `@layer pretable` cascade layer and are wrapped in `:where()` (zero specificity), so your overrides win without specificity tricks. See [Cascade & overrides](/docs/theming/cascade-and-overrides) for the full contract and the layer-order line for Tailwind/reset users.
 
-## The 54-token contract
+## The 58-token contract
 
-Pretable's public token contract has 54 tokens, grouped:
+Pretable's public token contract has 58 tokens, grouped:
 
 - **Surfaces (7):** `bg-grid`, `bg-grid-alt`, `bg-pinned`, `bg-group-row`, `bg-header`, `bg-toolbar`, `bg-tooltip`
 - **Text (3):** `text-cell`, `text-header`, `text-dim`
 - **Lines and radii (9):** `rule`, `rule-vertical`, `rule-width`, `rule-strong`, `rule-header`, `frame`, `radius-frame`, `radius`, `radius-control`
 - **State (4):** `bg-hover`, `bg-selected`, `text-selected`, `focus-ring`
+- **Find (4)** uses `find-outline`, `find-match`, `find-current` and `find-current-text`.
 - **Editing (2):** `edit-bg`, `text-error`
 - **Accent (1):** `accent`
 - **Semantic ramp (4):** `positive`, `negative`, `warning`, `info`
@@ -71,7 +72,7 @@ Pretable's public token contract has 54 tokens, grouped:
 
 Each prefixed `--pretable-`. See [Token reference](/docs/theming/token-reference) for descriptions, types, and example values per theme.
 
-> Three of the density tokens (`--pretable-row-height`, `--pretable-header-height`, and `--pretable-group-panel-height`) are read by the engine in JavaScript, because it needs them as numbers to lay out rows, the sticky header, and the group panel. The other 47 are CSS-only. The three are resolved against the grid's own element, so they inherit down from wherever the attribute is set, the same as the CSS-only ones. `@pretable/ui`'s [`getDensityHeights`](/docs/grid/density-helpers) reads the first two of them, and takes the element to resolve against.
+> Three of the density tokens (`--pretable-row-height`, `--pretable-header-height`, and `--pretable-group-panel-height`) are read by the engine in JavaScript, because it needs them as numbers to lay out rows, the sticky header, and the group panel. The other 55 are CSS-only. The three are resolved against the grid's own element, so they inherit down from wherever the attribute is set, the same as the CSS-only ones. `@pretable/ui`'s [`getDensityHeights`](/docs/grid/density-helpers) reads the first two of them, and takes the element to resolve against.
 
 ## The two attribute axes
 

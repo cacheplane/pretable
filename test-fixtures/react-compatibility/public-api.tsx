@@ -63,6 +63,11 @@ export function CompatibilityGrid() {
         columns={columns}
         getRowId={(row) => row.id}
         locale={locale}
+        find={{
+          coverage: "complete",
+          columns: [{ id: "name", source: "display" }],
+          generation: 1,
+        }}
         selectionStatistics={{
           coverage: "complete",
           columns: ["name"],

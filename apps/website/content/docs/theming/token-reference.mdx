@@ -1,12 +1,12 @@
 ---
 title: Token reference
-description: "The 54-token --pretable-* surface, with shape, default, and purpose for each."
+description: "The 58-token --pretable-* surface, with shape, default, and purpose for each."
 nav: Theming
 ---
 
-Pretable's public theming surface is 54 CSS variables, all `--pretable-*` prefixed. Each theme defines all 54 at `:root`. Three themes ship preset values — `pretable`, the house theme and the documented default, plus the Excel and Material 3 compatibility skins. Consumers override individual tokens at `:root` in their own stylesheet (see [Override tokens](/docs/theming/override-tokens)).
+Pretable's public theming surface is 58 CSS variables, all `--pretable-*` prefixed. Each theme defines all 58 at `:root`. Three themes ship preset values — `pretable`, the house theme and the documented default, plus the Excel and Material 3 compatibility skins. Consumers override individual tokens at `:root` in their own stylesheet (see [Override tokens](/docs/theming/override-tokens)).
 
-> Three tokens — `--pretable-row-height`, `--pretable-header-height`, and `--pretable-group-panel-height` — are read by the engine in JavaScript, because it needs them as numbers to lay out rows, the sticky header, and the group panel. The other 51 are CSS-only. The engine resolves the three against the grid's own element, so they inherit from wherever you set them — `:root`, or a wrapper — like every other token. Of the three, the first two are also readable from your own code via [`getDensityHeights`](/docs/grid/density-helpers) in `@pretable/ui`, which takes the element to resolve against.
+> Three tokens — `--pretable-row-height`, `--pretable-header-height`, and `--pretable-group-panel-height` — are read by the engine in JavaScript, because it needs them as numbers to lay out rows, the sticky header, and the group panel. The other 55 are CSS-only. The engine resolves the three against the grid's own element, so they inherit from wherever you set them — `:root`, or a wrapper — like every other token. Of the three, the first two are also readable from your own code via [`getDensityHeights`](/docs/grid/density-helpers) in `@pretable/ui`, which takes the element to resolve against.
 
 ## Surfaces (7)
 
@@ -62,6 +62,17 @@ Pretable's public theming surface is 54 CSS variables, all `--pretable-*` prefix
 | `--pretable-focus-ring`    | Focus outline color (cell focus, kbd nav)         | color | `#2554cf`                | `#107c41` (Excel green)   | `#0061a4` (`primary`)                        |
 
 > `--pretable-bg-selected` does **not** fill a selected cell, despite the name. The grid stylesheet reads it in exactly two places, and neither is a cell: the shared `[data-pretable-option][aria-selected="true"]` rule — which paints the chosen entry in every list the kit draws, the filter dialog's and the tool panel's operator and column pickers, the grouping pane's aggregate picker, and the enum cell editor alike — and the date picker's selected day. The fill behind a selected cell or range is `--pretable-selection-bg`, in Grid controls below — it is a translucent tint, drawn as a background layer so a pinned cell keeps its opaque fill underneath. `--pretable-text-selected` is the one of the pair that does span both: it colors selected cell text as well as those two marks.
+
+## Find (4)
+
+[Find](/docs/grid/find) marks each matching phrase and outlines the current cell. The built-in themes share these light values. Pretable and Material use `#ffce75` for the outline and `#614815` for other matches in dark mode.
+
+| Token                          | Description                              | Type  | pretable (default) | Excel     | Material 3 (light) |
+| ------------------------------ | ---------------------------------------- | ----- | ------------------ | --------- | ------------------ |
+| `--pretable-find-outline`      | Current cell outline and match underline | color | `#995805`          | `#995805` | `#995805`          |
+| `--pretable-find-match`        | Other matching text backgrounds          | color | `#ffedb2`          | `#ffedb2` | `#ffedb2`          |
+| `--pretable-find-current`      | Current matching text background         | color | `#ffc85c`          | `#ffc85c` | `#ffc85c`          |
+| `--pretable-find-current-text` | Current matching text foreground         | color | `#251803`          | `#251803` | `#251803`          |
 
 ## Editing (2)
 

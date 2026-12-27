@@ -21,7 +21,8 @@ interface Observable {
 }
 
 export interface ExcelSlot {
-  session?: {
+  session?: Observable & {
+    getSnapshot(): { readonly phase: string };
     open: ExcelCommand["openExcelExport"];
     refresh(): void;
   };

@@ -122,12 +122,17 @@
   --pretable-focus-ring: #2554cf;
   --pretable-text-error: #c0271c;
 
+  /* Find */
+  --pretable-find-outline: #995805;
+  --pretable-find-match: #ffedb2;
+  --pretable-find-current: #ffc85c;
+  --pretable-find-current-text: #251803;
+
   /* --- The interaction hue ---------------------------------------------- */
-  /* The theme admits colour in two meanings only: "interactive / selected",
-     which is blue, and STATE, which is the semantic ramp below. This is the
-     QUIET blue of the interaction set — chrome text and icons, and nothing
-     else. The other two values live elsewhere in this block, because they do
-     different jobs and cannot be one literal:
+  /* Blue marks interaction and selection. Amber marks Find results so a
+     match stays distinct from the selection. This is the QUIET blue of
+     the interaction set for chrome text and icons. The other two values
+     live elsewhere in this block because they do different jobs:
        #2554cf          the loud one — focus ring, checked checkbox, resize
                         handle on hover, drop indicator, and at 7% the range
                         tint in --pretable-selection-bg.
@@ -152,13 +157,10 @@
   --pretable-accent: #3f5a7a;
 
   /* --- The semantic ramp ------------------------------------------------ */
-  /* The blues above mean "interactive / selected". These four mean STATE, and
-     they are the only other colours the theme admits: a signed delta's
-     direction, a status dot's state. They are meaning, never decoration — the
-     ramp only ever inks text or fills the status dot, and never a surface tier
-     or any piece of chrome. The dot's size is grid.css's to state and
-     deliberately not repeated here: a measurement duplicated across packages is
-     a measurement that drifts.
+  /* These four mean STATE, such as a signed delta's direction or a status
+     dot's state. The ramp only ever inks text or fills the status dot,
+     and never a surface tier or any piece of chrome. Only grid.css defines
+     the dot's size so the measurements stay consistent.
 
      NOT copied from the reference designs. Their own hues fail AA as text on a
      grid surface: their green #16a34a is 3.30:1 on this theme's #ffffff paper
@@ -317,7 +319,13 @@
   --pretable-focus-ring: #8ab0ff;
   --pretable-text-error: #ffa19a;
 
-  /* The one hue */
+  /* Find */
+  --pretable-find-outline: #ffce75;
+  --pretable-find-match: #614815;
+  --pretable-find-current: #ffc85c;
+  --pretable-find-current-text: #251803;
+
+  /* Interaction */
   --pretable-accent: #8fb2d9;
 
   /* The semantic ramp, dark. The light set does not survive the inversion —

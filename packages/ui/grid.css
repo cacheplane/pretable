@@ -2850,12 +2850,229 @@
     border: 0;
     border-radius: 0;
   }
-  :where([data-pretable-statistics-wrapper]) {
+  :where([data-pretable-statistics-wrapper], [data-pretable-find-wrapper]) {
     overflow-y: auto;
   }
-  :where([data-pretable-statistics-wrapper] > *) {
+  :where(
+    [data-pretable-statistics-wrapper] > *,
+    [data-pretable-find-wrapper] > *
+  ) {
     flex-shrink: 0;
   }
+  /* The planner measures from the physical left edge. Keep RTL text and
+     controls, but use the planner's coordinate space for both frozen edges. */
+  :where(
+    [data-pretable-scroll-viewport][data-pretable-find-enabled]:dir(rtl),
+    [data-pretable-find-wrapper]:dir(rtl) [data-pretable-summary-scroll]
+  ) {
+    direction: ltr;
+  }
+  :where(
+    [data-pretable-find-wrapper]:dir(rtl) [data-pretable-summary-column],
+    [data-pretable-scroll-viewport][data-pretable-find-enabled]:dir(rtl)
+      :is(
+        [data-pretable-header-cell],
+        [data-pretable-cell],
+        [data-pretable-column-group]
+      )
+  ) {
+    direction: rtl;
+  }
+  :where([data-pretable-find]) {
+    --pt-find-target: 32px;
+    container: pretable-find / inline-size;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex: none;
+    min-inline-size: 0;
+    min-block-size: 52px;
+    padding: 9px 16px 10px;
+    box-sizing: border-box;
+    background: var(--pretable-bg-grid);
+    color: var(--pretable-text-cell);
+    border-block-end: 1px solid var(--pretable-rule-header);
+    font: 500 13px/1.3 var(--pretable-font-sans);
+  }
+  :where(
+    [data-pretable-find]
+      :is(
+        [role="search"],
+        [data-pretable-find-field],
+        [data-pretable-find-actions]
+      )
+  ) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+  :where([data-pretable-find] [role="search"]) {
+    inline-size: min(100%, 432px);
+  }
+  :where([data-pretable-find] button) {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: none;
+    min-block-size: var(--pt-find-target);
+    min-inline-size: var(--pt-find-target);
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    border-radius: var(--pretable-radius-control, 7px);
+    border: 0;
+  }
+  :where([data-pretable-find-open], [data-pretable-find-field]) {
+    border: 1px solid var(--pretable-rule-strong);
+    border-radius: var(--pretable-radius-control, 7px);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  }
+  :where([data-pretable-find-open]) {
+    padding-inline: 12px;
+  }
+  :where([data-pretable-find] svg) {
+    flex: none;
+  }
+  :where([data-pretable-find] button:enabled:hover) {
+    background: var(--pretable-bg-hover);
+  }
+  :where([data-pretable-find] button:disabled) {
+    opacity: 0.4;
+  }
+  :where([data-pretable-find] button:focus-visible) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: 1px;
+  }
+  :where([data-pretable-find-field]) {
+    flex: 1;
+    padding-inline-start: 10px;
+    color: var(--pretable-text-header);
+    font-weight: 400;
+  }
+  :where([data-pretable-find-field]:focus-within) {
+    border-color: var(--pretable-focus-ring);
+    box-shadow: 0 0 0 3px
+      color-mix(in srgb, var(--pretable-focus-ring) 16%, transparent);
+  }
+  :where([data-pretable-find-field] input) {
+    min-inline-size: 0;
+    flex: 1;
+    block-size: calc(var(--pt-find-target) - 2px);
+    background: transparent;
+    border: 0;
+    outline: 0;
+    color: var(--pretable-text-cell);
+    caret-color: var(--pretable-focus-ring);
+    font: inherit;
+    padding: 0;
+  }
+  :where([data-pretable-find-field] button) {
+    margin-block: -1px;
+    color: var(--pretable-text-header);
+  }
+  :where([data-pretable-find-position]) {
+    /* Let the translated position establish its own reading direction. */
+    unicode-bidi: plaintext;
+    min-inline-size: 78px;
+    max-inline-size: 35%;
+    text-align: center;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    color: var(--pretable-text-header);
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-pretable-find-actions]) {
+    gap: 2px;
+    flex: none;
+  }
+  :where([data-pretable-find-actions] span) {
+    background: var(--pretable-rule-strong);
+    inline-size: 1px;
+    block-size: 17px;
+    margin-inline: 4px;
+  }
+  @media (pointer: coarse) {
+    :where([data-pretable-find]) {
+      --pt-find-target: 44px;
+    }
+    :where([data-pretable-find-field] input) {
+      font-size: 16px;
+    }
+  }
+  @container pretable-find (max-width: 420px) {
+    :where([data-pretable-find] [role="search"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    :where([data-pretable-find-field]) {
+      grid-column: 1 / -1;
+    }
+    :where([data-pretable-find-position]) {
+      min-inline-size: 0;
+      max-inline-size: none;
+      text-align: start;
+    }
+  }
+  :where([data-pretable-find-match]) {
+    --pt-find-ink: var(--pretable-find-outline, light-dark(#995805, #ffce75));
+  }
+  :where([data-pretable-find-text] mark) {
+    background: var(--pretable-find-match, light-dark(#ffedb2, #614815));
+    color: inherit;
+    text-decoration: underline var(--pt-find-ink);
+    text-underline-offset: 2px;
+    border-radius: 3px;
+  }
+  :where([data-pretable-find-current] [data-pretable-find-text] mark) {
+    background: var(--pretable-find-current, #ffc85c);
+    color: var(--pretable-find-current-text, #251803);
+    text-decoration: none;
+  }
+  :where(
+    [data-pretable-find-current],
+    [data-pretable-find-match="custom"]
+  )::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 2px solid var(--pt-find-ink);
+    border-radius: 4px;
+    pointer-events: none;
+  }
+  :where(
+    [data-pretable-find-match="custom"]:not([data-pretable-find-current])
+  )::after {
+    border-style: none none dashed;
+  }
+  @media (forced-colors: active) {
+    :where([data-pretable-find-field]:focus-within) {
+      outline: 2px solid Highlight;
+    }
+    :where(
+      [data-pretable-find-current],
+      [data-pretable-find-match="custom"]
+    )::after {
+      border-color: currentColor;
+    }
+    /* Selected cells keep the system Highlight pair with forcing disabled.
+       Carry the cell's foreground through both the mark and its underline. */
+    :where([data-pretable-find-text] mark) {
+      color: inherit;
+      background: transparent;
+      text-decoration-color: currentColor;
+    }
+    :where([data-pretable-find-current] [data-pretable-find-text] mark) {
+      text-decoration: double underline;
+    }
+  }
+
   :where([data-pretable-selection-statistics]) {
     container: selection-statistics / inline-size;
     font-family: var(--pretable-font-sans);
