@@ -10,6 +10,7 @@ import {
   createGroupIndex,
   createGroupIndexBuildDraft,
   getGroupIndex,
+  hasOnlyBuiltinAggregates,
   rowPassesFilterInGroupIndex,
   setGroupOverride,
   updateGroupIndex,
@@ -423,16 +424,7 @@ export function createCooperativeTransitionCandidate<
     if (instrumentation) instrumentation.work.evaluationCacheAdoptions += 1;
   };
   if (identityCarry) adoptCache(options.queryPlan, options.captured.queryPlan);
-  const builtinAggregatesOnly = (
-    options.queryPlan.derivations as unknown as readonly {
-      readonly aggregate?: unknown;
-    }[]
-  ).every(
-    (derivation) =>
-      derivation.aggregate === undefined ||
-      typeof derivation.aggregate === "string",
-  );
-  const useBulkGroupBuilder = builtinAggregatesOnly;
+  const useBulkGroupBuilder = hasOnlyBuiltinAggregates(options.queryPlan);
   const initialRows = identityCarry
     ? options.captured.rows
     : instrumentPersistentMap(

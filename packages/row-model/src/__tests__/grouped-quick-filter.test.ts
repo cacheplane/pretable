@@ -1,8 +1,8 @@
 import { expect, test, vi } from "vitest";
 import { getLocalRowModelSlotInternalsForTesting } from "../create-local-row-model";
 import { createInstrumentedLocalRowModel } from "../diagnostics";
-import { getGroupIndex } from "../group-index";
-import { createColumnHelper } from "../index";
+import * as groups from "../group-index";
+import { createColumnHelper, ɵsetLocalRowModelQuickFilter } from "../index";
 
 type Item = { id: number; team: string; rank: number; label: string };
 const helper = createColumnHelper<Item>();
@@ -27,7 +27,7 @@ const query = {
 } as const;
 const filtered = { ...query, quickFilterText: "yes" };
 
-function fixture(aggregateFilteredRows?: boolean) {
+function fixture(aggregateFilteredRows?: boolean, owner?: object) {
   const rows = [
     Object.preventExtensions({ id: 1, team: "A", rank: 1, label: "yes" }),
     { id: 2, team: "A", rank: 2, label: "no" },
@@ -37,6 +37,7 @@ function fixture(aggregateFilteredRows?: boolean) {
   const tasks: (() => void)[] = [];
   const { model, diagnostics } = createInstrumentedLocalRowModel({
     rows,
+    ɵquickFilterOwner: owner,
     columns:
       aggregateFilteredRows === undefined
         ? columns
@@ -58,14 +59,11 @@ function fixture(aggregateFilteredRows?: boolean) {
     },
   });
   const read = vi.fn((item: Item) => item.label);
-  model.ɵquickFilter!.bind(
-    {},
-    {
-      scope: {},
-      locale: "en-US",
-      columns: [{ id: "label", accessor: columns[2].accessor, read }],
-    },
-  );
+  model.ɵquickFilter!.bind(owner ?? {}, {
+    scope: {},
+    locale: "en-US",
+    columns: [{ id: "label", accessor: columns[2].accessor, read }],
+  });
   const drain = () => {
     while (tasks.length) tasks.shift()!();
   };
@@ -91,8 +89,8 @@ test("grouped text and Clear carry the immutable stores without evaluating rows 
     });
     expect(root().rows).toBe(before.rows);
     expect(root().recordsBySlot).toBe(before.recordsBySlot);
-    expect(getGroupIndex(root().visible)!.rowParents).toBe(
-      getGroupIndex(before.visible)!.rowParents,
+    expect(groups.getGroupIndex(root().visible)!.rowParents).toBe(
+      groups.getGroupIndex(before.visible)!.rowParents,
     );
     const result = model.getState().snapshot;
     expect(result.matchingRowCount).toBe(next === query ? 4 : 2);
@@ -232,3 +230,120 @@ test.each([false, true])(
     model.dispose();
   },
 );
+
+test("only opted-in built-in groups use a single draft at ingest", () => {
+  const draft = vi.spyOn(groups, "createGroupIndexBuildDraft");
+  try {
+    const rows = [
+      { id: 1, team: "A", rank: 1, label: "no" },
+      { id: 2, team: "A", rank: 2, label: "yes" },
+      { id: 3, team: "A", rank: 3, label: "yes" },
+    ];
+    const { model: disabled } = createInstrumentedLocalRowModel({
+      rows,
+      columns,
+      query,
+    });
+    disabled.dispose();
+    fixture(false).model.dispose();
+    expect(draft).not.toHaveBeenCalled();
+    for (const aggregateFilteredRows of [true, false]) {
+      const { model } = createInstrumentedLocalRowModel({
+        rows,
+        columns,
+        initialExpansion: { kind: "expanded" },
+        aggregateFilteredRows,
+        query: {
+          ...query,
+          filters: [{ columnId: "rank", operator: "gte", value: 2 }],
+        },
+        quickFilter: {
+          coverage: "complete",
+          generation: 0,
+          columns: [{ id: "label", source: "display" }],
+        },
+      });
+      const held = model.getState().snapshot;
+      expect(held.matchingRowCount).toBe(2);
+      expect(held.firstDataRow()?.rowId).toBe(3);
+      model.applyTransaction({ update: [{ id: 3, changes: { rank: 0 } }] });
+      expect(model.getState().snapshot.matchingRowCount).toBe(1);
+      expect(held.rowAt(0)).toMatchObject({
+        childCount: 2,
+        aggregates: { rank: aggregateFilteredRows ? 6 : 5 },
+      });
+      model.dispose();
+    }
+    expect(draft).toHaveBeenCalledTimes(2);
+  } finally {
+    draft.mockRestore();
+  }
+});
+
+test("unfiltered scalar leases share one pass and keep old snapshots through replay", () => {
+  const { model, root, read, drain, diagnostics } = fixture();
+  diagnostics.resetWork();
+  const release = model.acquireSummaryScopes!(["all", "filtered"]);
+  drain();
+  const held = model.getState().snapshot;
+  expect(diagnostics.read().work.summaryRowsVisited).toBe(4);
+  expect(root().summaries!.roots.all).toBe(root().summaries!.roots.filtered);
+  release();
+  model.acquireSummaryScopes!(["filtered"]);
+  model.applyTransaction({ update: [{ id: 2, changes: { rank: 9 } }] });
+  drain();
+  expect(model.getState().snapshot.getSummary!("filtered")?.values.rank).toBe(
+    17,
+  );
+  expect(held.getSummary!("filtered")?.values.rank).toBe(10);
+  expect(read).not.toHaveBeenCalled();
+  model.dispose();
+});
+
+test("adding and revoking a grant changes the next unfiltered summary acquisition", () => {
+  const { model, diagnostics } = createInstrumentedLocalRowModel({
+    rows: [{ id: 1, team: "A", rank: 1, label: "yes" }],
+    columns,
+    transitionClock: () => 0,
+  });
+  const owner = {};
+  for (const enabled of [false, true, false]) {
+    ɵsetLocalRowModelQuickFilter(
+      model,
+      owner,
+      enabled
+        ? {
+            coverage: "complete",
+            generation: 1,
+            columns: [{ id: "label", source: "display" }],
+          }
+        : undefined,
+    );
+    diagnostics.resetWork();
+    const release = model.acquireSummaryScopes!(["all", "filtered"]);
+    expect(diagnostics.read().work.summaryRowsVisited).toBe(enabled ? 1 : 2);
+    release();
+  }
+  model.dispose();
+});
+
+test("replacing a grant cancels pending text but preserves the committed unfiltered acquisition", async () => {
+  const owner = {};
+  const { model, drain, read } = fixture(undefined, owner);
+  model.acquireSummaryScopes!(["all", "filtered"]);
+  const pending = model.setQuery(filtered);
+  ɵsetLocalRowModelQuickFilter(model, owner, {
+    coverage: "complete",
+    generation: 1,
+    columns: [{ id: "label", source: "display" }],
+  });
+  read.mockClear();
+  drain();
+  await expect(pending.finished).rejects.toThrow();
+  const snapshot = model.getState().snapshot;
+  expect(snapshot.matchingRowCount).toBe(4);
+  expect(snapshot.getSummary!("all")?.values.rank).toBe(10);
+  expect(snapshot.getSummary!("filtered")?.values.rank).toBe(10);
+  expect(read).not.toHaveBeenCalled();
+  model.dispose();
+});

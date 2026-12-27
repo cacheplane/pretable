@@ -757,6 +757,7 @@ export function createLocalRowModel<
     queryPlan,
     aggregateFilteredRows,
     initialExpansion.overrides,
+    { quickFilterEnabled: grant !== undefined },
   );
   let root: RevisionRoot<TRow, TRowId, TColumns> = Object.freeze({
     revision: 0,
@@ -1116,7 +1117,7 @@ export function createLocalRowModel<
               transition.summaryPlan,
               scopes,
               instrumentation,
-              transition.candidate.matchesSlot,
+              { matchesSlot: transition.candidate.matchesSlot },
             )
           : undefined;
       }
@@ -1323,6 +1324,16 @@ export function createLocalRowModel<
       });
   };
 
+  // An unfiltered committed plan has no binding. Check the live grant at
+  // acquisition (including rows-mode replacements), not the original options.
+  const buildAcquiredSummaries = (
+    source: RevisionRoot<TRow, TRowId, TColumns>,
+    scopes: readonly PretableSummaryScope[],
+  ) =>
+    createSummaryBuild(source, source.queryPlan, scopes, instrumentation, {
+      quickFilterEnabled: grant !== undefined && state.status.kind === "ready",
+    });
+
   const restartSummaryAcquisition = (): void => {
     const scopes = requestedSummaryScopes();
     const key = scopes.join(",");
@@ -1340,18 +1351,16 @@ export function createLocalRowModel<
       plan: root.queryPlan,
       key,
       rebase: undefined as RevisionRoot<TRow, TRowId, TColumns> | undefined,
-      build: createSummaryBuild(root, root.queryPlan, scopes, instrumentation),
+      build: buildAcquiredSummaries(root, scopes),
       cancel: undefined as (() => void) | undefined,
     };
     summaryAcquisition = pending;
     const advance = (): void => {
       if (disposed || summaryAcquisition !== pending) return;
       if (pending.rebase !== undefined) {
-        pending.build = createSummaryBuild(
+        pending.build = buildAcquiredSummaries(
           pending.rebase,
-          pending.plan,
           requestedSummaryScopes(),
-          instrumentation,
         );
         pending.rebase = undefined;
       }
@@ -1484,7 +1493,9 @@ export function createLocalRowModel<
     if (query.quickFilterText || requested?.quickFilterText) {
       withheld = true;
       cancelActiveTransition("superseded");
-      cancelSummaryAcquisition();
+      // A lease scans the committed plan. Pending text alone cannot
+      // invalidate that work, and a replacement grant may never rerun it.
+      if (query.quickFilterText) cancelSummaryAcquisition();
       distinctValues.invalidateFiltered();
     }
   };

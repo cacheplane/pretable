@@ -319,11 +319,21 @@ export function createSummaryBuild<
   captured: RevisionRoot<TRow, TId, TColumns>,
   plan: CompiledQuery<TColumns>,
   scopes: readonly PretableSummaryScope[],
-  instrumentation?: LocalRowModelInstrumentation,
-  matchesSlot?: (slot: number) => boolean,
+  instrumentation: LocalRowModelInstrumentation | undefined,
+  {
+    matchesSlot,
+    quickFilterEnabled,
+  }: {
+    readonly matchesSlot?: (slot: number) => boolean;
+    readonly quickFilterEnabled?: boolean;
+  },
 ) {
   if (
-    (plan.quickFilterBinding || captured.queryPlan.quickFilterBinding) &&
+    (plan.quickFilterBinding ||
+      captured.queryPlan.quickFilterBinding ||
+      (quickFilterEnabled &&
+        plan === captured.queryPlan &&
+        plan.query.filters.length === 0)) &&
     (plan === captured.queryPlan ||
       classifyQueryDelta(captured.queryPlan, plan)?.derivationsChanged ===
         false) &&

@@ -1541,8 +1541,17 @@ export interface GroupIndexBuildDraft<
   release(): void;
 }
 
+// Custom aggregators keep the incremental builder's callback order.
+export function hasOnlyBuiltinAggregates<TColumns>(
+  plan: CompiledQuery<TColumns>,
+): boolean {
+  return (plan.derivations as readonly { aggregate?: unknown }[]).every(
+    ({ aggregate }) => aggregate === undefined || typeof aggregate === "string",
+  );
+}
+
 /**
- * Candidate-only grouped index builder. It owns transient leaves, aggregate
+ * Unpublished grouped index builder. It owns transient leaves, aggregate
  * trees, and membership maps for the unpublished initial rebuild, then seals
  * group nodes bottom-up one cooperative unit at a time. Published revisions
  * continue to use the persistent changed-path updater below.

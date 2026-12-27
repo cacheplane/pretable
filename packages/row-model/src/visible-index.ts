@@ -5,11 +5,12 @@ import {
   filterVerdict,
   type CompiledQuery,
 } from "./compiled-query";
-import type { PretableRowModelOperation } from "./errors";
 import { orderedRowEntry } from "./ordered-row-entry";
 import {
   attachGroupIndex,
   createGroupIndex,
+  createGroupIndexBuildDraft,
+  hasOnlyBuiltinAggregates,
   dataAt,
   dataRankAtRef,
   getGroupIndex,
@@ -20,7 +21,6 @@ import {
   visibleDataCount,
   visibleIndexOf,
   visibleRange,
-  type GroupIndexRoot,
 } from "./group-index";
 import type {
   OrderedRowEntry,
@@ -72,22 +72,30 @@ export function createVisibleIndex<
   queryPlan: CompiledQuery<TColumns>,
   aggregateFilteredRows: boolean,
   overrides: PersistentMap<PretableGroupId, boolean>,
-  operation: PretableRowModelOperation = "set-rows",
-  reusable?: GroupIndexRoot<TRow, TRowId, TColumns>,
+  options?: { readonly quickFilterEnabled: boolean },
 ): VisibleIndexRoot<TRow, TRowId, TColumns> {
   if (queryPlan.query.rowGroups.length === 0) {
     return createFlatVisibleIndex(records, queryPlan);
   }
-  return attachGroupIndex(
-    createFlatVisibleTree<TRow, TRowId, TColumns>(queryPlan),
-    createGroupIndex(
-      records,
+  const rows = createFlatVisibleTree<TRow, TRowId, TColumns>(queryPlan);
+  if (options?.quickFilterEnabled && hasOnlyBuiltinAggregates(queryPlan)) {
+    // Ingest has no intermediate readers. Seal once instead of allocating
+    // persistent trees and aggregate cells for every intermediate revision.
+    const draft = createGroupIndexBuildDraft<TRow, TRowId, TColumns>({
       queryPlan,
       aggregateFilteredRows,
       overrides,
-      operation,
-      reusable,
-    ),
+      operation: "set-rows",
+    });
+    for (const record of records) draft.insert(record);
+    while (!draft.sealStep()) {
+      // Construction is synchronous.
+    }
+    return attachGroupIndex(rows, draft.finish());
+  }
+  return attachGroupIndex(
+    rows,
+    createGroupIndex(records, queryPlan, aggregateFilteredRows, overrides),
   );
 }
 
