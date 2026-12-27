@@ -409,3 +409,19 @@ describe("remote provider modes and typed operands", () => {
     ).toEqual({ ok: false, error: { code: "invalid-query" } });
   });
 });
+
+it("rejects local Quick Filter before serializing a transport key", () => {
+  const result = prepareRemoteQuery(
+    {
+      ...query,
+      // @ts-expect-error local Quick Filter text has no remote equivalent
+      quickFilterText: "private",
+    },
+    capabilities,
+  );
+  expect(result).toMatchObject({
+    ok: false,
+    error: { code: "unsupported-query" },
+  });
+  expect(JSON.stringify(result)).not.toContain("private");
+});

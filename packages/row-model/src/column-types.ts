@@ -686,6 +686,8 @@ export type PretableRowGroupFor<TColumns> = Prettify<
 
 /** @public */
 export interface PretableQueryFor<TColumns> {
+  /** Local Quick Filter constraint. Omit or use whitespace to clear. */
+  readonly quickFilterText?: string;
   readonly filters: readonly PretableFilterNodeFor<TColumns>[];
   readonly sort: readonly PretableSortFor<TColumns>[];
   readonly rowGroups: readonly PretableRowGroupFor<TColumns>[];

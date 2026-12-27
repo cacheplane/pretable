@@ -771,6 +771,8 @@ export function usePretableModelInternal<
       const currentLayout = stores.gridCore.getState().columnLayout;
       stores.gridCore.setColumnOrder(currentLayout.map((column) => column.id));
       const callback = queryChangeChannel.get();
+      if (query.quickFilterText && !rowModel.ɵquickFilter)
+        throw new TypeError("Quick Filter requires a bound local model.");
       callback?.(query);
       // Controlled: the consumer owns `query` and will supply the next state,
       // so the engine must NOT also apply it — that would race the
@@ -906,6 +908,11 @@ export function usePretableModelInternal<
     stores.gridCore.getState,
     stores.gridCore.getState,
   );
+  // Binding an initial query can publish its first result synchronously.
+  // Subscribe before that layout effect consumes the seeded empty revision.
+  useLayoutEffect(() => {
+    if (rowModel.ɵquickFilter) stores.controller.activate();
+  }, [rowModel, stores.controller]);
   const renderControllerSnapshot = useSyncExternalStore(
     stores.controller.subscribe,
     stores.controller.getState,

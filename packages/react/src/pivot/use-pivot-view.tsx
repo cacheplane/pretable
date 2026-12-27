@@ -216,6 +216,7 @@ export function usePivotView({
   function area(
     table: ReactElement<HTMLAttributes<HTMLDivElement>>,
     liveRegion: ReactElement | null,
+    disabledReason?: string,
   ) {
     return (
       <>
@@ -237,6 +238,8 @@ export function usePivotView({
               <button
                 type="button"
                 aria-pressed={visible}
+                disabled={!!disabledReason}
+                aria-description={disabledReason}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   if (!visible) {
@@ -251,6 +254,7 @@ export function usePivotView({
                 {m.pivot}
               </button>
             </div>
+            {disabledReason && <span>{disabledReason}</span>}
             {visible && (
               <span title={filter}>
                 {m.filters} · {filter}

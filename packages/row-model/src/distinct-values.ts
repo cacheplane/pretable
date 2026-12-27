@@ -417,7 +417,13 @@ function filterSemanticKey<
         frame("v", semanticValueKey(runtime.value)),
     );
   };
-  return [...root.queryPlan.query.filters].map(nodeKey).sort().join("");
+  const { filters, quickFilterText } = root.queryPlan.query;
+  const typed = [...filters].map(nodeKey).sort().join("");
+  return quickFilterText === undefined
+    ? typed
+    : typed +
+        frame("q", quickFilterText) +
+        frame("s", String(identityId(root.queryPlan.quickFilterBinding)));
 }
 
 function columnForDerivations<TRow extends object>(
@@ -756,6 +762,7 @@ export interface DistinctValueManager<
     columnId: string,
     options: PretableDistinctValueOptions | undefined,
   ): PretableDistinctValueQuery<TValue>;
+  invalidateFiltered(): void;
   prepareCommit(
     target: RevisionRoot<TRow, TRowId, TColumns>,
     affectedRowIds: readonly TRowId[],
@@ -1143,6 +1150,23 @@ export function createDistinctValueManager<
       };
       if (existing?.kind !== "building") runBuildSlice(entry);
       return query;
+    },
+    invalidateFiltered() {
+      for (const entry of cache.values()) {
+        if (entry.options.population !== "filtered") continue;
+        if (entry.kind === "building") cancelBuilding(entry, "superseded");
+        else {
+          entry.state = undefined;
+          cache.delete(entry.key);
+        }
+      }
+      for (const projection of [...activeProjections]) {
+        const waiter = projection.waiter;
+        if (waiter.options.population !== "filtered") continue;
+        releaseProjection(projection);
+        waiter.status = "cancelled";
+        waiter.reject(new PretableDistinctValueCancelledError("superseded"));
+      }
     },
     prepareCommit(target, affectedRowIds, operation) {
       const updates: {

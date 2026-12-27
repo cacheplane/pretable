@@ -37,7 +37,8 @@ export interface ExcelScopeSnapshot {
   readonly views: readonly ExcelView[];
   /** All approved raw values including masked, query and dependency fields. */
   readonly fields: readonly string[];
-  /** Exhaustive input IDs by computed column. Use [] for an independent constant.
+  /** Exhaustive inputs for each computed column and custom Quick Filter provider.
+   * Declare their union, even for a direct column. Use [] for no additional inputs.
    * The model cannot discover what host callbacks actually read. */
   readonly computed?: Readonly<Record<string, readonly string[]>>;
   /** Exact pivot aggregations, including an explicit structural count. */
@@ -119,7 +120,9 @@ export interface ExcelSnapshot<TRow extends object> {
   readonly visibleRowCount: number;
   readonly visibleDataRowCount: number;
   readonly aggregateColumnIds?: readonly string[];
+  readonly ɵquickFilterScope?: object;
   readonly query: {
+    readonly quickFilterText?: string;
     readonly filters: readonly unknown[];
     readonly rowGroups: readonly { readonly columnId: string }[];
     readonly sort: readonly { readonly columnId: string }[];
@@ -136,6 +139,13 @@ export interface ExcelSnapshot<TRow extends object> {
 
 export interface ExcelSource<TRow extends object = object> {
   readonly sourceId: string;
+  readonly quickFilter?: {
+    readonly scope: object;
+    readonly columns: readonly {
+      readonly id: string;
+      readonly custom: boolean;
+    }[];
+  };
   readonly model: {
     canPivot?(): boolean;
     ɵcolumnSources?: PretableRowModel<TRow, string, unknown>["ɵcolumnSources"];

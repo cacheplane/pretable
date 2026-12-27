@@ -1556,6 +1556,8 @@ export function createGroupIndexBuildDraft<
   readonly aggregateFilteredRows: boolean;
   readonly operation: PretableRowModelOperation;
   readonly reusable?: GroupIndexRoot<TRow, TRowId, TColumns>;
+  /** Only when rebuilding identical records with unchanged group paths. */
+  readonly carriedRowParents?: PersistentMap<TRowId, PretableGroupId>;
   readonly overrides: PersistentMap<PretableGroupId, boolean>;
   readonly instrumentation?: LocalRowModelInstrumentation;
 }): GroupIndexBuildDraft<TRow, TRowId, TColumns> {
@@ -1567,10 +1569,12 @@ export function createGroupIndexBuildDraft<
     MutableBuildNode<TRow, TRowId, TColumns>
   >();
   const nodes: MutableBuildNode<TRow, TRowId, TColumns>[] = [];
-  const rowParents = instrumentPersistentMap(
-    createPersistentMap<TRowId, PretableGroupId>(),
-    instrumentation,
-  ).asTransient();
+  const rowParents = options.carriedRowParents
+    ? undefined
+    : instrumentPersistentMap(
+        createPersistentMap<TRowId, PretableGroupId>(),
+        instrumentation,
+      ).asTransient();
   const groups = instrumentPersistentMap(
     createPersistentMap<PretableGroupId, GroupNode<TRow, TRowId, TColumns>>(),
     instrumentation,
@@ -1716,7 +1720,7 @@ export function createGroupIndexBuildDraft<
         rootsByKey: persistentRootsByKey!.freeze(),
         roots: measuredRoots!,
         groups: groups.freeze(),
-        rowParents: rowParents.freeze(),
+        rowParents: options.carriedRowParents ?? rowParents!.freeze(),
       },
       context,
     );
@@ -1852,7 +1856,7 @@ export function createGroupIndexBuildDraft<
       if (filterPasses) {
         current!.leaves.insertOrReplace(orderedRowEntry(queryPlan, record));
       }
-      rowParents.set(record.rowId, current!.groupId);
+      rowParents?.set(record.rowId, current!.groupId);
     },
     sealStep() {
       assertActive();

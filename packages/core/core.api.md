@@ -102,6 +102,8 @@ export interface CreateLocalRowModelOptions<TColumns, TRowId extends PretableRow
     // (undocumented)
     readonly query?: PretableQueryFor<TColumns>;
     // (undocumented)
+    readonly quickFilter?: PretableQuickFilter<CreateLocalRowModelOptions<TColumns, TRowId>["rows"][number], NoInfer<TRowId>, ColumnIdOf<TColumns>>;
+    // (undocumented)
     readonly rows: readonly (TColumns extends readonly [infer TFirstColumn, ...(readonly unknown[])] ? TFirstColumn extends {
         readonly accessor: (row: infer TRow extends object) => infer TValue;
     } ? [TValue] extends [unknown] ? TRow : never : never : never)[];
@@ -123,6 +125,9 @@ export type CreateLocalRowModelWithDefaultIdOptions<TColumns> = (TColumns extend
         } ? [TFirstValue] extends [unknown] ? [TColumnRow] extends [TFirstRow] ? [TFirstRow] extends [TColumnRow] ? TColumns[K] : never : never : never : never : never : never : never; };
     readonly derivations?: PretableDerivationsFor<TColumns>;
     readonly query?: PretableQueryFor<TColumns>;
+    readonly quickFilter?: PretableQuickFilter<CreateLocalRowModelOptions<TColumns, PretableRowId>["rows"][number], CreateLocalRowModelOptions<TColumns, PretableRowId>["rows"][number] extends {
+        readonly id: infer TRowId extends PretableRowId;
+    } ? TRowId : never, ColumnIdOf<TColumns>>;
     readonly initialExpansion?: PretableExpansionDefault;
     readonly aggregateFilteredRows?: boolean;
     readonly getRowId?: undefined;
@@ -1376,6 +1381,7 @@ export interface PretableProcessingOptions {
 export interface PretableQueryFor<TColumns> {
     // (undocumented)
     readonly filters: readonly PretableFilterNodeFor<TColumns>[];
+    readonly quickFilterText?: string;
     // (undocumented)
     readonly rowGroups: readonly PretableRowGroupFor<TColumns>[];
     // (undocumented)
@@ -1393,6 +1399,30 @@ export interface PretableQueryTransition<TColumns> {
     // (undocumented)
     readonly requestedQuery: Readonly<PretableQueryFor<TColumns>>;
 }
+
+// @public
+export interface PretableQuickFilter<Row extends object, RowId extends PretableRowId = PretableRowId, ColumnId extends string = string> {
+    // (undocumented)
+    readonly columns: readonly PretableQuickFilterColumn<Row, RowId, ColumnId>[];
+    // (undocumented)
+    readonly coverage: "complete";
+    readonly generation: number;
+}
+
+// @public
+export type PretableQuickFilterColumn<Row extends object, RowId extends PretableRowId = PretableRowId, ColumnId extends string = string> = {
+    readonly id: ColumnId;
+} & ({
+    readonly source: "display";
+    readonly getText?: never;
+} | {
+    readonly source?: never;
+    getText(input: {
+        readonly row: Row;
+        readonly rowId: RowId;
+        readonly columnId: ColumnId;
+    }): string | null;
+});
 
 // @public (undocumented)
 export class PretableReentrantMutationError extends PretableRowModelError {
@@ -1886,7 +1916,7 @@ export interface PretableRemoteProvider<TRow extends object, TColumns> {
 }
 
 // @public
-export interface PretableRemoteQuery<TColumns> extends Omit<PretableQueryFor<TColumns>, "sort" | "rowGroups"> {
+export interface PretableRemoteQuery<TColumns> extends Omit<PretableQueryFor<TColumns>, "sort" | "rowGroups" | "quickFilterText"> {
     // (undocumented)
     readonly aggregates: readonly PretableRemoteAggregate<TColumns>[];
     readonly authScope: string;
@@ -2208,6 +2238,21 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
         readonly aggregate?: string;
     }> | undefined;
     // @internal
+    readonly ɵquickFilter?: {
+        readonly grant: PretableQuickFilter<TRow, TRowId, [ColumnIdOf<TColumns>] extends [never] ? string : ColumnIdOf<TColumns>>;
+        readonly requestedQuery: Readonly<PretableQueryFor<TColumns>>;
+        bind(owner: object, presentation: {
+            readonly scope: object;
+            readonly locale: string;
+            readonly columns: readonly {
+                readonly id: string;
+                readonly accessor: unknown;
+                readonly read?: (row: TRow, rowId: TRowId) => string | null;
+            }[];
+        }): void;
+        detach(owner: object): void;
+    };
+    // @internal
     ɵsubscribeColumnSources?(listener: () => void): () => void;
 }
 
@@ -2257,6 +2302,7 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
     // (undocumented)
     isGroupExpanded(groupId: PretableGroupId): boolean;
     lastDataRow(): PretableDataRow<TRow, TRowId> | undefined;
+    readonly matchingRowCount?: number;
     nearestVisibleRef(ref: PretableVisibleRowRef<TRowId>): PretableVisibleRowRef<TRowId> | undefined;
     nextDataRow(ref: PretableVisibleRowRef<TRowId>): PretableDataRow<TRow, TRowId> | undefined;
     parentGroupOf(ref: PretableVisibleRowRef<TRowId>): PretableGroupRow<TColumns> | undefined;
@@ -2274,6 +2320,10 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
     readonly visibleDataRowCount: number;
     // (undocumented)
     readonly visibleRowCount: number;
+    // @internal
+    ɵhasSourceRow?(rowId: TRowId): boolean;
+    // @internal
+    readonly ɵquickFilterScope?: object;
     // @internal
     ɵslotCapacity?(): number | undefined;
     // @internal
@@ -2536,6 +2586,13 @@ export interface ɵPretableIndexedWindowing {
 //
 // @internal
 export function ɵsetLocalRowModelFilterAuthority(model: object, authority: "engine" | "external"): void;
+
+// Warning: (ae-internal-missing-underscore) The name "ɵsetLocalRowModelQuickFilter" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function ɵsetLocalRowModelQuickFilter<Row extends object, RowId extends PretableRowId, Id extends string>(model: object, owner: object, grant: PretableQuickFilter<Row, RowId, Id> | undefined, schema?: readonly {
+    readonly id: string;
+}[]): void;
 
 // Warning: (ae-internal-missing-underscore) The name "ɵsetLocalRowModelSortAuthority" should be prefixed with an underscore because the declaration is marked as @internal
 //

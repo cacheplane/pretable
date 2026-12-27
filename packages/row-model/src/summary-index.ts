@@ -1,4 +1,5 @@
 import {
+  classifyQueryDelta,
   compareWithSortKeys,
   filterVerdict,
   sortKeysOf,
@@ -9,6 +10,7 @@ import { lowerCalendarDateAggregate } from "./calendar-date-aggregates";
 import type { PretableAggregator, PretableRowId } from "./column-types";
 import type { LocalRowModelInstrumentation } from "./diagnostics";
 import type { RevisionRoot, RowRecord } from "./internal-types";
+import { slotVectorGet } from "./slot-vector";
 import { rowPassesFilter } from "./filter-membership";
 import {
   createAggregateTree,
@@ -118,7 +120,7 @@ function finish(roots: SummaryIndex["roots"]): SummaryIndex {
 function contribute<TRow extends object, TId extends PretableRowId, TColumns>(
   roots: Roots,
   record: RowRecord<TRow, TId, TColumns>,
-  plan: CompiledQuery<TColumns>,
+  orderingPlan: CompiledQuery<TColumns> | undefined,
   add: boolean,
   instrumentation?: LocalRowModelInstrumentation,
 ): Roots {
@@ -131,14 +133,19 @@ function contribute<TRow extends object, TId extends PretableRowId, TColumns>(
     const tree = next.get(entry.columnId);
     if (tree === undefined) continue;
     if (instrumentation) instrumentation.work.summaryCellsUpdated += 1;
-    // Filter/sort-only transitions can carry metadata; the current plan owns ordering.
-    const leaf = {
-      ...entry.allLeaf,
-      dependency: {
-        sourceOrder: record.sourceOrder,
-        sortKeys: sortKeysOf(plan, record as never) as never,
-      },
-    };
+    // Ordered trees remove by ID and scalar cells only need the original
+    // value. A replacement cache may lack a retired record's sort keys.
+    // Grouped identity inserts already carry the ordering dependencies.
+    const leaf =
+      !add || orderingPlan === undefined
+        ? entry.allLeaf
+        : {
+            ...entry.allLeaf,
+            dependency: {
+              sourceOrder: record.sourceOrder,
+              sortKeys: sortKeysOf(orderingPlan, record as never) as never,
+            },
+          };
     next.set(
       entry.columnId,
       add ? tree.insertOrReplace(leaf) : tree.remove(record.rowId, leaf),
@@ -206,6 +213,103 @@ export function retainSummaryScopes(
   });
 }
 
+// The compiler emits aggregate leaves in derivation order. Scalar cells read
+// only the value, so neither the leaf nor its ordering dependency needs rebasing.
+type ScalarDraft = ReturnType<Tree["asTransient"]>[];
+
+function addScalarRow(
+  cells: ScalarDraft,
+  leaves: readonly { readonly allLeaf: Leaf }[],
+  instrumentation?: LocalRowModelInstrumentation,
+) {
+  if (instrumentation) {
+    instrumentation.work.summaryRowsVisited += 1;
+    instrumentation.work.summaryCellsUpdated += cells.length;
+  }
+  for (let i = 0; i < cells.length; i++)
+    cells[i].insertOrReplace(leaves[i].allLeaf);
+}
+
+function createScalarSummaryBuild<
+  TRow extends object,
+  TId extends PretableRowId,
+  TColumns,
+>(
+  source: RevisionRoot<TRow, TId, TColumns>,
+  plan: CompiledQuery<TColumns>,
+  scopes: readonly PretableSummaryScope[],
+  instrumentation?: LocalRowModelInstrumentation,
+  matchesSlot?: (slot: number) => boolean,
+) {
+  const unfiltered =
+    !plan.quickFilterBinding && plan.query.filters.length === 0;
+  const empty = emptyRoots(plan, instrumentation);
+  const draft = () => Array.from(empty.values(), (tree) => tree.asTransient());
+  const freeze = (cells: ScalarDraft): Roots =>
+    new Map(plan.aggregateColumnIds.map((id, i) => [id, cells[i].freeze()]));
+  let slot = 0;
+  let all: ScalarDraft | undefined;
+  let filtered: ScalarDraft | undefined;
+
+  function restart() {
+    slot = 0;
+    // Transactions maintain all-input roots even while a query is pending.
+    // On an unconstrained Clear both scopes can share those immutable cells.
+    all =
+      (scopes.includes("all") || unfiltered) && !source.summaries?.roots.all
+        ? draft()
+        : undefined;
+    filtered = scopes.includes("filtered") && !unfiltered ? draft() : undefined;
+  }
+  restart();
+
+  return {
+    retainScopes(requested: readonly PretableSummaryScope[]) {
+      scopes = scopes.filter((scope) => requested.includes(scope));
+      if (!scopes.includes("all") && !unfiltered) all = undefined;
+      if (!scopes.includes("filtered")) filtered = undefined;
+    },
+    append(target: RevisionRoot<TRow, TId, TColumns>, ids: readonly TId[]) {
+      // Expansion and lease changes leave data intact. An interim root can
+      // lack the all-input lease even when we still have its valid cells.
+      if (!ids.length) return;
+      source = target;
+      // The candidate replays before the next summary step. A changed slot
+      // may already belong to a different row. Restart the private cells from
+      // the latest root instead of keeping a per-row undo log.
+      restart();
+    },
+    step(): boolean {
+      if ((!all && !filtered) || slot >= source.slotCapacity) return true;
+      const record = slotVectorGet(source.recordsBySlot, slot++);
+      if (!record) return false;
+      const leaves = record.metadata.aggregateLeaves as readonly {
+        allLeaf: Leaf;
+      }[];
+      if (all) addScalarRow(all, leaves, instrumentation);
+      // Acquisitions have committed membership. Transitions have either
+      // candidate slot membership or the verdict cached by plan.evaluate.
+      if (
+        filtered &&
+        (plan === source.queryPlan
+          ? rowPassesFilter(source, record.rowId)
+          : (matchesSlot?.(record.slot) ??
+            filterVerdict(plan, record as never)))
+      )
+        addScalarRow(filtered, leaves, instrumentation);
+      return false;
+    },
+    finish() {
+      const roots: Partial<Record<PretableSummaryScope, Roots>> = {};
+      const total = all ? freeze(all) : source.summaries?.roots.all;
+      if (scopes.includes("all")) roots.all = total;
+      if (scopes.includes("filtered"))
+        roots.filtered = unfiltered ? total : freeze(filtered!);
+      return finish(roots);
+    },
+  };
+}
+
 /** A private rebuild: one source record or replay record per cooperative step. */
 export function createSummaryBuild<
   TRow extends object,
@@ -216,8 +320,29 @@ export function createSummaryBuild<
   plan: CompiledQuery<TColumns>,
   scopes: readonly PretableSummaryScope[],
   instrumentation?: LocalRowModelInstrumentation,
+  matchesSlot?: (slot: number) => boolean,
 ) {
+  if (
+    (plan.quickFilterBinding || captured.queryPlan.quickFilterBinding) &&
+    (plan === captured.queryPlan ||
+      classifyQueryDelta(captured.queryPlan, plan)?.derivationsChanged ===
+        false) &&
+    (plan.derivations as readonly { aggregate?: unknown }[]).every(
+      ({ aggregate }) =>
+        aggregate === undefined || isScalarBuiltinAggregator(aggregate),
+    )
+  )
+    return createScalarSummaryBuild(
+      captured,
+      plan,
+      scopes,
+      instrumentation,
+      matchesSlot,
+    );
   let activeScopes = [...scopes];
+  const groupedIdentity = !!matchesSlot && plan.query.rowGroups.length > 0;
+  const orderingPlan = groupedIdentity ? undefined : plan;
+  let latest = captured;
   const roots: Partial<Record<PretableSummaryScope, Roots>> = {};
   for (const scope of activeScopes)
     roots[scope] = emptyRoots(plan, instrumentation);
@@ -241,14 +366,14 @@ export function createSummaryBuild<
           roots[scope] = contribute(
             roots[scope]!,
             old.record,
-            plan,
+            orderingPlan,
             false,
             instrumentation,
           );
     records.delete(id);
     if (!original) return;
     const record =
-      plan === captured.queryPlan
+      plan === captured.queryPlan || matchesSlot
         ? original
         : {
             ...original,
@@ -259,14 +384,19 @@ export function createSummaryBuild<
               slot: original.slot,
             }) as unknown as RowRecord<TRow, TId, TColumns>["metadata"],
           };
-    const matches = filterVerdict(plan, record as never);
+    // A completed identity sweep already owns membership and sort keys. Reusing
+    // both avoids a second pass through every user-supplied display reader.
+    const matches =
+      plan === captured.queryPlan && plan.quickFilterBinding
+        ? rowPassesFilter(latest, id)
+        : (matchesSlot?.(record.slot) ?? filterVerdict(plan, record as never));
     records.set(id, { record, matches });
     for (const scope of activeScopes)
       if (scope === "all" || matches)
         roots[scope] = contribute(
           roots[scope]!,
           record,
-          plan,
+          orderingPlan,
           true,
           instrumentation,
         );
@@ -278,12 +408,16 @@ export function createSummaryBuild<
         if (!activeScopes.includes(scope)) delete roots[scope];
     },
     append(target: RevisionRoot<TRow, TId, TColumns>, ids: readonly TId[]) {
+      latest = target;
       for (const id of ids) deltas.set(id, target.rows.get(id));
     },
     step(): boolean {
       if (iterator) {
         const item = iterator.next();
         if (!item.done) {
+          // Candidate membership and keys already describe the latest
+          // revision. Only contribute the queued replacement for this ID.
+          if (matchesSlot && deltas.has(item.value[0])) return false;
           replace(item.value[0], item.value[1]);
           return false;
         }

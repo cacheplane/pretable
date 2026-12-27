@@ -154,6 +154,58 @@ function countRowVisits<TColumns>(
 }
 
 describe("setRowSelection", () => {
+  test("restores hidden checks sparsely and drops excluded or unknown IDs", async () => {
+    const source = createLocalRowModel({
+      rows: makeRows(1000),
+      columns: modelColumns,
+      quickFilter: {
+        coverage: "complete",
+        generation: 1,
+        columns: [{ id: "name", source: "display" }],
+      },
+    });
+    source.ɵquickFilter?.bind(
+      {},
+      {
+        scope: {},
+        locale: "en-US",
+        columns: [
+          {
+            id: "name",
+            accessor: modelColumns[0].accessor,
+            read: (row: Row) => row.name,
+          },
+        ],
+      },
+    );
+    await source.setQuery({
+      filters: [],
+      rowGroups: [],
+      sort: [],
+      quickFilterText: "row 1",
+    }).finished;
+    const visits = countRowVisits(source);
+    const grid = createGridUiCore({
+      rowModel: visits.model,
+      columns: visualColumns,
+    });
+    visits.reset();
+    grid.setRowSelection({
+      kind: "explicit",
+      rowIds: [1, 2, 3, 4, 9999],
+      excludedRowIds: [3],
+    });
+    expect(describeRowSelection(grid.getState().selection.rows)).toMatchObject({
+      rowIds: [1, 2, 4],
+    });
+    expect(grid.getSelectionSummary().selectedCount).toBe(1);
+    expect(visits.visited()).toBeLessThan(50);
+    grid.clearSelection();
+    expect(describeRowSelection(grid.getState().selection.rows)).toMatchObject({
+      rowIds: [],
+    });
+  });
+
   test("ticks the rows a consumer names, which nothing could do before", () => {
     const { grid } = make();
 

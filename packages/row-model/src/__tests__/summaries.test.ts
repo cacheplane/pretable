@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { createInstrumentedLocalRowModel } from "../diagnostics";
 import {
   createColumnHelper,
   createLocalRowModel,
@@ -381,7 +382,6 @@ test("custom folds follow local sort and external source order; overrides rebuil
 });
 
 test("summary delta work is bounded and disabled models allocate no summary roots", async () => {
-  const { createInstrumentedLocalRowModel } = await import("../diagnostics");
   const { getLocalRowModelSlotInternalsForTesting } =
     await import("../create-local-row-model");
   const h = createColumnHelper<{ id: number; n: number }>();
@@ -698,5 +698,149 @@ test("rebasing a pending acquisition does not execute custom initialization duri
   expect(model.getState().snapshot.sourceRowCount).toBe(2);
   clock.drain();
   expect(model.getState().status.kind).toBe("error");
+  model.dispose();
+});
+
+function quickSummaryFixture(grouped: boolean) {
+  const clock = scheduled();
+  const base = {
+    rowGroups: grouped ? [{ columnId: "n" as const }] : [],
+    sort: [{ columnId: "id", direction: "desc" }],
+    filters: [],
+  } as const;
+  const reads: number[] = [];
+  const { model, diagnostics } = createInstrumentedLocalRowModel({
+    columns,
+    rows: [10, 20, 30, 40, 50].map((n, index) => ({ id: index + 1, n })),
+    query: base,
+    quickFilter: {
+      coverage: "complete",
+      generation: 1,
+      columns: [{ id: "n", source: "display" }],
+    },
+    transitionClock: () => 0,
+    transitionMaxUnitsPerSlice: 1,
+    transitionScheduler: clock.scheduler,
+  });
+  model.ɵquickFilter!.bind(
+    {},
+    {
+      scope: {},
+      locale: "en-US",
+      columns: [
+        {
+          id: "n",
+          accessor: columns[1].accessor,
+          read(row: { n: number }) {
+            reads.push(row.n);
+            return row.n >= 20 ? "hit" : null;
+          },
+        },
+      ],
+    },
+  );
+  const release = model.acquireSummaryScopes!(["all", "filtered"]);
+  clock.drain();
+  diagnostics.resetWork();
+  return { model, diagnostics, clock, base, reads, release };
+}
+
+test.each([false, true])(
+  "sorted Quick Filter folds only matches and shares scalar totals on Clear (grouped %s)",
+  async (grouped) => {
+    const { model, diagnostics, clock, base, reads } =
+      quickSummaryFixture(grouped);
+    const held = model.getState().snapshot;
+    const query = model.setQuery({
+      ...base,
+      quickFilterText: "hit",
+      sort: [{ columnId: "n", direction: "asc" }],
+    });
+    clock.drain();
+    await query.finished;
+    const filtered = model.getState().snapshot;
+    expect(filtered.getSummary!("filtered")?.values).toEqual({
+      n: 140,
+      average: 35,
+      count: 4,
+    });
+    expect(filtered.getSummary!("all")?.values.n).toBe(150);
+    expect(reads).toHaveLength(5);
+    expect.soft(diagnostics.read().work.summaryCellsUpdated).toBe(4 * 3);
+    diagnostics.resetWork();
+    const clear = model.setQuery(base);
+    clock.drain();
+    await clear.finished;
+    const restored = model.getState().snapshot;
+    expect(restored.getSummary!("filtered")?.values).toEqual(
+      held.getSummary!("all")?.values,
+    );
+    expect.soft(diagnostics.read().work.summaryCellsUpdated).toBe(0);
+    expect(reads).toHaveLength(5);
+    model.applyTransaction({ remove: [5] });
+    expect(model.getState().snapshot.getSummary!("filtered")?.values.n).toBe(
+      100,
+    );
+    expect(model.getState().snapshot.getSummary!("all")?.values.n).toBe(100);
+    expect(restored.getSummary!("filtered")?.values.n).toBe(150);
+    expect(filtered.getSummary!("filtered")?.values.n).toBe(140);
+    model.dispose();
+  },
+);
+
+test.each([false, true])(
+  "a sorted Quick Filter summary handles corrections, deletion and slot reuse mid-build (grouped %s)",
+  async (grouped) => {
+    const { model, diagnostics, clock, base, reads } =
+      quickSummaryFixture(grouped);
+    const held = model.getState().snapshot;
+    const query = model.setQuery({ ...base, quickFilterText: "hit" });
+    while (clock.size && diagnostics.read().work.summaryRowsVisited < 3)
+      clock.tick();
+    expect(model.getState().status.kind).toBe("rebuilding");
+    model.applyTransaction({
+      update: [{ id: 2, changes: { n: 11 } }],
+      remove: [3],
+    });
+    model.applyTransaction({ add: [{ id: 6, n: 60 }] });
+    const corrected = model.getState().snapshot;
+    expect(corrected.ɵslotOfRowId!(6)).toBe(held.ɵslotOfRowId!(3));
+    diagnostics.resetWork();
+    clock.drain();
+    await query.finished;
+    const result = model.getState().snapshot;
+    expect(result.getSummary!("all")?.values.n).toBe(171);
+    expect(result.getSummary!("filtered")?.values).toEqual({
+      n: 150,
+      average: 50,
+      count: 3,
+    });
+    expect(result.matchingRowCount).toBe(3);
+    expect(held.getSummary!("all")?.values.n).toBe(150);
+    expect(corrected.getSummary!("filtered")?.values.n).toBe(171);
+    expect(reads.sort((a, b) => a - b)).toEqual([10, 11, 20, 30, 40, 50, 60]);
+    expect(diagnostics.read().work.summaryCellsUpdated).toBeLessThanOrEqual(
+      3 * 3,
+    );
+    model.dispose();
+  },
+);
+
+test("expansion and reacquisition during a Quick Filter summary preserve all-input totals", async () => {
+  const { model, diagnostics, clock, base, reads, release } =
+    quickSummaryFixture(true);
+  const query = model.setQuery({ ...base, quickFilterText: "hit" });
+  while (clock.size && diagnostics.read().work.summaryRowsVisited < 3)
+    clock.tick();
+  expect(model.getState().status.kind).toBe("rebuilding");
+  release();
+  model.collapseAll();
+  model.acquireSummaryScopes!(["all", "filtered"]);
+  clock.drain();
+  await query.finished;
+  const snapshot = model.getState().snapshot;
+  expect(snapshot.getSummary!("all")?.values.n).toBe(150);
+  expect(snapshot.getSummary!("filtered")?.values.n).toBe(140);
+  expect(reads).toHaveLength(5);
   model.dispose();
 });

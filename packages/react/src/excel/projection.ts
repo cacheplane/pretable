@@ -69,6 +69,7 @@ type ApprovedReader<TRow extends object> = ExcelColumn<TRow> & {
 function requireField<TRow extends object>(
   columns: ReadonlyMap<string, ApprovedReader<TRow>>,
   grant: ExcelScopeSnapshot,
+  requireKnownInputs: boolean,
 ) {
   const allowed = new Set(grant.fields);
   const approved = new Set<string>();
@@ -78,7 +79,8 @@ function requireField<TRow extends object>(
     if (!allowed.has(id) || visiting.has(id)) throw new ExcelError("denied");
     const column = columns.get(id);
     const dependencies = own(grant.computed, id);
-    if (column && column.direct === undefined) throw new ExcelError("denied");
+    if ((column || requireKnownInputs) && column?.direct === undefined)
+      throw new ExcelError("denied");
     if (
       (column?.direct === false || dependencies !== undefined) &&
       !Array.isArray(dependencies)
@@ -552,6 +554,21 @@ function tableSheet<TRow extends object>(
   };
 }
 
+// canPivot() normally certifies local authority. A committed Quick Filter
+// deliberately disables Pivot, but its bound table can still be exported.
+export function hasExcelSource<Row extends object>(
+  source: Pick<ExcelSource<Row>, "model" | "view" | "quickFilter">,
+) {
+  const { snapshot } = source.model.getState();
+  if (!snapshot.query.quickFilterText)
+    return source.model.canPivot?.() === true;
+  return (
+    source.view === "table" &&
+    !!source.quickFilter?.columns.length &&
+    source.quickFilter.scope === snapshot.ɵquickFilterScope
+  );
+}
+
 export function projectSheet<TRow extends object>(
   source: ExcelSource<TRow>,
   grant: ExcelScopeSnapshot,
@@ -573,7 +590,7 @@ export function projectSheet<TRow extends object>(
   if (
     source.complete !== true ||
     grant.coverage !== "complete" ||
-    source.model.canPivot?.() !== true
+    !hasExcelSource(source)
   )
     throw new ExcelError("unavailable");
   const { snapshot, status } = source.model.getState();
@@ -597,7 +614,15 @@ export function projectSheet<TRow extends object>(
       aggregate: current?.aggregate,
     });
   }
-  const check = requireField(columns, grant);
+  const filtered = !!snapshot.query.quickFilterText;
+  const check = requireField(columns, grant, filtered);
+  if (filtered) {
+    for (const { id, custom } of source.quickFilter!.columns) {
+      if (custom && !Array.isArray(own(grant.computed, id)))
+        throw new ExcelError("denied");
+      check(id);
+    }
+  }
   function filter(node: SurfaceFilterNode) {
     if (isSurfaceFilterGroup(node)) node.children.forEach(filter);
     else check(node.columnId);

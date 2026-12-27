@@ -24,26 +24,65 @@ export function emptySlotVector<T>(): SlotVector<T> {
   return EMPTY;
 }
 
-export function slotVectorFromEntries<T>(
-  entries: Iterable<readonly [number, T]>,
-  capacity: number,
-): SlotVector<T> {
-  const tableSize = Math.ceil(capacity / SLOT_VECTOR_CHUNK);
-  const limit = tableSize * SLOT_VECTOR_CHUNK;
-  const chunks: Array<Array<T | undefined> | undefined> = new Array(tableSize);
-  for (const [slot, value] of entries) {
-    if (slot >= limit) {
-      throw new RangeError(`Slot ${slot} is beyond capacity ${capacity}.`);
+/**
+ * Fresh vectors are built in their final chunks as each row is evaluated.
+ * Only this builder can mutate the chunks until finish transfers ownership.
+ * Dropping an unfinished builder requires no cleanup of individual slots.
+ */
+export class SlotVectorBuilder<T> {
+  #chunks: Array<Array<T | undefined> | undefined> | undefined;
+  #capacity: number;
+
+  constructor(capacity: number) {
+    this.#capacity = capacity;
+    this.#chunks = new Array(Math.ceil(capacity / SLOT_VECTOR_CHUNK));
+  }
+
+  get capacity(): number {
+    return this.#capacity;
+  }
+
+  grow(capacity: number): void {
+    if (this.#chunks === undefined)
+      throw new Error("Slot vector already published.");
+    if (capacity <= this.#capacity) return;
+    this.#capacity = capacity;
+    this.#chunks.length = Math.ceil(capacity / SLOT_VECTOR_CHUNK);
+  }
+
+  write(slot: number, value: T | undefined): void {
+    const chunks = this.#chunks;
+    if (chunks === undefined) throw new Error("Slot vector already published.");
+    if (slot >= chunks.length * SLOT_VECTOR_CHUNK) {
+      throw new RangeError(
+        `Slot ${slot} is beyond capacity ${this.#capacity}.`,
+      );
     }
     const index = (slot / SLOT_VECTOR_CHUNK) | 0;
     let chunk = chunks[index];
     if (chunk === undefined) {
+      if (value === undefined) return;
       chunk = new Array<T | undefined>(SLOT_VECTOR_CHUNK);
       chunks[index] = chunk;
     }
     chunk[slot % SLOT_VECTOR_CHUNK] = value;
   }
-  return { chunks };
+
+  finish(): SlotVector<T> {
+    const chunks = this.#chunks;
+    if (chunks === undefined) throw new Error("Slot vector already published.");
+    this.#chunks = undefined;
+    return { chunks };
+  }
+}
+
+export function slotVectorFromEntries<T>(
+  entries: Iterable<readonly [number, T]>,
+  capacity: number,
+): SlotVector<T> {
+  const builder = new SlotVectorBuilder<T>(capacity);
+  for (const [slot, value] of entries) builder.write(slot, value);
+  return builder.finish();
 }
 
 export function slotVectorGet<T>(

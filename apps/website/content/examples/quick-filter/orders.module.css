@@ -1,0 +1,159 @@
+.orders {
+  container: orders / inline-size;
+  position: relative;
+  --pretable-radius-frame: 14px;
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: var(--pretable-radius-frame);
+}
+
+.orders [data-pretable-scroll-viewport] {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.title {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 16px;
+  min-block-size: 52px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--pretable-text-header);
+  font: 12px/1.4 var(--pretable-font-sans);
+  pointer-events: none;
+}
+
+.title svg {
+  color: var(--pretable-focus-ring);
+}
+
+.title strong {
+  color: var(--pretable-text-cell);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+@media (pointer: coarse) {
+  .title {
+    min-block-size: 64px;
+  }
+}
+
+/* Reserve space for the title even when Find opens or a status wraps. */
+.orders [data-pretable-quick-filter] {
+  padding-inline-start: 184px;
+  box-sizing: border-box;
+  font-size: 12px;
+}
+
+.orders [data-pretable-quick-filter-field] input,
+.orders [data-pretable-find-open] {
+  font-size: 13px;
+}
+
+.orders [data-pretable-header-cell] > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.orders [data-pretable-filter-funnel][data-pretable-column-id="quarter"] {
+  opacity: 1;
+}
+
+/* The grid anchors funnels at the physical right edge in both directions. */
+.orders [data-pretable-header-cell][data-pretable-column-id="quarter"],
+.orders
+  [data-pretable-header-row]:hover
+  [data-pretable-header-cell]:is(
+    [data-pretable-column-id="id"],
+    [data-pretable-column-id="amount"]
+  ),
+.orders
+  [data-pretable-header-cell]:has(
+    + [data-pretable-header-overlays] :focus-visible
+  ) {
+  padding-right: 26px;
+}
+
+@container orders (width >= 640px) {
+  .orders
+    [data-pretable-header-overlays][data-pretable-column-id="quarter"]:not(
+      :has([data-pretable-filter-active="true"])
+    ) {
+    --pretable-header-funnel-slot: -44px;
+  }
+
+  .orders
+    [data-pretable-header-cell][data-pretable-column-id="quarter"]:not(
+      :has(
+        + [data-pretable-header-overlays] [data-pretable-filter-active="true"]
+      )
+    ) {
+    padding-right: 48px;
+  }
+}
+
+.orders
+  [data-pretable-header-cell]:has(
+    + [data-pretable-header-overlays] [data-pretable-filter-active="true"]
+  ) {
+  padding-right: 26px;
+  color: var(--pretable-accent);
+}
+
+.orders [data-pretable-body-state="empty"] {
+  display: grid;
+  place-items: center;
+  min-block-size: 120px;
+}
+
+.orders [data-pretable-summary-scroll] tr {
+  height: 36px !important;
+}
+
+@media (pointer: coarse) {
+  .orders
+    [data-pretable-header-cell]:is(
+      [data-pretable-column-id="id"],
+      [data-pretable-column-id="amount"]
+    ) {
+    padding-right: 26px;
+  }
+
+  .orders [data-pretable-quick-filter-field] input {
+    font-size: 16px;
+  }
+}
+
+@container orders (width < 640px) {
+  .title {
+    min-block-size: 44px;
+    inset-inline-start: 12px;
+  }
+
+  .orders [data-pretable-find] {
+    padding: 45px 12px 9px;
+  }
+
+  .orders [data-pretable-quick-filter] {
+    padding-inline-start: 0;
+  }
+}
+
+@container orders (width < 380px) {
+  .orders [data-pretable-summary-wrapper] {
+    --pretable-cell-padding-x: 9px;
+  }
+}
+
+/* Let the preview follow the report height while leaving Code expandable. */
+[data-example-pane]:has([role="tabpanel"][aria-hidden="false"] > .orders) {
+  height: auto !important;
+}
+
+[role="tabpanel"]:has(> .orders) {
+  position: relative;
+}

@@ -1,3 +1,10 @@
+import {
+  awaitingBinding,
+  captureGrant,
+  createBinding,
+  type QuickFilterBinding,
+  type PretableQuickFilter,
+} from "./quick-filter";
 import { isDirectAccessor, sameAccessor } from "./direct-accessor";
 import type { PretableHistoryBatch } from "./history/types";
 import {
@@ -38,6 +45,7 @@ import {
 } from "./change-journal";
 import type {
   ColumnDescriptorOf,
+  ColumnIdOf,
   PretableDerivationsFor,
   PretableQueryFor,
   PretableRowId,
@@ -166,6 +174,13 @@ interface CreateLocalRowModelBaseOptions<
   readonly columns: TColumns;
   readonly derivations?: PretableDerivationsFor<TColumns>;
   readonly query?: PretableQueryFor<TColumns>;
+  /** Rows-mode presentation that may replace its own initial grant. @internal */
+  readonly ɵquickFilterOwner?: object;
+  readonly quickFilter?: PretableQuickFilter<
+    RowForColumns<TColumns>,
+    TRowId,
+    ColumnIdOf<TColumns>
+  >;
   readonly initialExpansion?: PretableExpansionDefault;
   /**
    * Selects whether published group aggregate outputs use the all-row or
@@ -244,6 +259,27 @@ const modelActiveTransitionCandidates = new WeakMap<
   object,
   () => object | undefined
 >();
+const modelGrantSetters = new WeakMap<
+  object,
+  (owner: object, grant: unknown, schema?: readonly unknown[]) => void
+>();
+
+/** Replace a rows-mode grant. Constructor grants belong to the explicit model. @internal */
+export function ɵsetLocalRowModelQuickFilter<
+  Row extends object,
+  RowId extends PretableRowId,
+  Id extends string,
+>(
+  model: object,
+  owner: object,
+  grant: PretableQuickFilter<Row, RowId, Id> | undefined,
+  schema?: readonly { readonly id: string }[],
+): void {
+  const set = modelGrantSetters.get(model);
+  if (!set) throw new TypeError("Quick Filter requires a built-in rows model.");
+  set(owner, grant, schema);
+}
+
 const modelFilterAuthoritySetters = new WeakMap<
   object,
   (authority: CompiledFilterAuthority) => void
@@ -680,7 +716,17 @@ export function createLocalRowModel<
   let filterAuthority: CompiledFilterAuthority =
     options.ɵfilterAuthority ?? "engine";
   let sortAuthority: CompiledSortAuthority = options.ɵsortAuthority ?? "engine";
+  type Grant = PretableQuickFilter<TRow, TRowId, ColumnIdOf<TColumns>>;
+  type Capability = NonNullable<
+    PretableRowModel<TRow, TRowId, TColumns>["ɵquickFilter"]
+  >;
+  let grant = options.quickFilter && captureGrant(options.quickFilter, columns);
+  let binding: QuickFilterBinding | undefined;
+  const rowsOwner = options.ɵquickFilterOwner;
+  let owner: object | undefined = rowsOwner;
+  let requested: PretableQueryFor<TColumns> | undefined;
   let queryPlan = compileQuery({
+    quickFilterBinding: grant ? awaitingBinding : undefined,
     derivations: requestedDerivations,
     query: requestedQuery,
     filterAuthority,
@@ -730,7 +776,79 @@ export function createLocalRowModel<
     expansion: initialExpansion,
     cause: Object.freeze({ kind: "initial" as const }),
   });
-  let snapshot = createSnapshot(root, instrumentation);
+  // A retired presentation cannot certify any visible output. Keep the resident
+  // source for the next candidate, but expose no reads into the old membership.
+  let withheld = false;
+  let purgeText = false;
+  let grantRejected = false;
+  let sourceRejected = false;
+  const unavailable = () =>
+    sourceRejected ||
+    grantRejected ||
+    withheld ||
+    (queryPlan.quickFilterBinding !== undefined &&
+      queryPlan.quickFilterBinding !== binding);
+  const snapshotForRoot = (): PretableRowModelState<
+    TRow,
+    TRowId,
+    TColumns
+  >["snapshot"] => {
+    const result = createSnapshot(root, instrumentation);
+    if (unavailable()) {
+      const none = () => undefined;
+      const masked = Object.freeze({
+        revision: root.revision,
+        sourceRowCount: result.sourceRowCount,
+        visibleRowCount: 0,
+        visibleDataRowCount: 0,
+        query: grant && !purgeText ? result.query : withoutText(result.query),
+        expansion: result.expansion,
+        aggregateColumnIds: result.aggregateColumnIds,
+        getSummary: none,
+        rowAt: none,
+        range: () => [],
+        indexOf: () => -1,
+        dataIndexOf: () => -1,
+        dataRowAt: none,
+        firstDataRow: none,
+        lastDataRow: none,
+        nextDataRow: none,
+        previousDataRow: none,
+        parentGroupOf: none,
+        nearestVisibleRef: none,
+        isGroupExpanded: () => false,
+      });
+      instrumentation?.snapshotRoots.set(masked, root);
+      return masked;
+    }
+    if (!grant) return result;
+    const sourceRows = root.rows;
+    const enabled = Object.freeze({
+      ...result,
+      ɵhasSourceRow: (rowId: TRowId) => sourceRows.get(rowId) !== undefined,
+      matchingRowCount:
+        getGroupIndex(root.visible)?.counts.data ?? result.visibleDataRowCount,
+      ...(queryPlan.quickFilterBinding
+        ? { ɵquickFilterScope: queryPlan.quickFilterBinding.scope }
+        : {}),
+    });
+    instrumentation?.snapshotRoots.set(enabled, root);
+    return enabled;
+  };
+  function withoutText(
+    current: PretableQueryFor<TColumns>,
+  ): PretableQueryFor<TColumns> {
+    return Object.freeze({
+      filters: current.filters,
+      sort: current.sort,
+      rowGroups: current.rowGroups,
+    });
+  }
+  // Revocation purges the text immediately, before the cooperative Clear
+  // commits. Superseding schema changes must never recapture that old text.
+  const desiredQuery = () =>
+    requested ?? (purgeText ? withoutText(query) : query);
+  let snapshot = snapshotForRoot();
   let state: PretableRowModelState<TRow, TRowId, TColumns> = Object.freeze({
     snapshot,
     status: READY,
@@ -789,6 +907,9 @@ export function createLocalRowModel<
   });
   const canPivot = () =>
     !disposed &&
+    !unavailable() &&
+    !query.quickFilterText &&
+    !requested?.quickFilterText &&
     filterAuthority === "engine" &&
     sortAuthority === "engine" &&
     hasLocalAuthority(root.queryPlan);
@@ -839,7 +960,7 @@ export function createLocalRowModel<
   ): void => {
     const changed = next.revision !== root.revision;
     root = next;
-    snapshot = createSnapshot(root, instrumentation);
+    snapshot = snapshotForRoot();
     state = Object.freeze({ snapshot, status });
     if (changed) pivot?.invalidate();
   };
@@ -887,6 +1008,9 @@ export function createLocalRowModel<
     const barrier = changesHistorySchema(committedRoot.queryPlan.derivations);
     queryPlan = committedRoot.queryPlan;
     query = committedRoot.queryPlan.query;
+    requested = undefined;
+    withheld = false;
+    purgeText = false;
     derivations = committedRoot.queryPlan.derivations;
     commit(committedRoot, READY);
     // Every publisher goes through this one recipe. On a sort-only change
@@ -992,13 +1116,21 @@ export function createLocalRowModel<
               transition.summaryPlan,
               scopes,
               instrumentation,
+              transition.candidate.matchesSlot,
             )
           : undefined;
       }
-      const complete = runCooperativeTransitionSlice(transitionRuntime, () => {
-        if (!transition.candidate.step()) return false;
-        return transition.summaryBuild?.step() ?? true;
-      });
+      const complete = runCooperativeTransitionSlice(
+        transitionRuntime,
+        () => {
+          if (!transition.candidate.step()) return false;
+          return transition.summaryBuild?.step() ?? true;
+        },
+        !!(
+          transition.summaryPlan.quickFilterBinding ||
+          queryPlan.quickFilterBinding
+        ),
+      );
       if (activeTransition !== transition || disposed) return false;
       if (!complete) {
         state = Object.freeze({
@@ -1103,6 +1235,7 @@ export function createLocalRowModel<
     const cancelled = guarded(operation, () => {
       if (activeTransition?.id !== id) return false;
       cancelActiveTransition("cancelled");
+      requested = undefined;
       state = Object.freeze({ snapshot, status: READY });
       return true;
     });
@@ -1345,6 +1478,111 @@ export function createLocalRowModel<
     return { result, notify: true, diagnostics: drafted.diagnostics };
   };
 
+  const invalidateBinding = () => {
+    binding?.retire();
+    binding = undefined;
+    if (query.quickFilterText || requested?.quickFilterText) {
+      withheld = true;
+      cancelActiveTransition("superseded");
+      cancelSummaryAcquisition();
+      distinctValues.invalidateFiltered();
+    }
+  };
+  const refresh = () => {
+    snapshot = snapshotForRoot();
+    state = Object.freeze({
+      snapshot,
+      status: activeTransition ? rebuildingStatus(activeTransition) : READY,
+    });
+  };
+  const capabilityFor = (current: Grant): Capability =>
+    Object.freeze({
+      grant: current,
+      get requestedQuery() {
+        if (disposed || current !== grant) return emptyQuery<TColumns>();
+        return desiredQuery();
+      },
+      bind(nextOwner: object, presentation: Parameters<Capability["bind"]>[1]) {
+        const changed = guarded("set-query", () => {
+          if (grant !== current || !nextOwner || (owner && owner !== nextOwner))
+            throw new TypeError("Quick Filter already has a presentation.");
+          if (filterAuthority !== "engine" || sortAuthority !== "engine")
+            throw new TypeError("Quick Filter requires local authority.");
+          if (binding && binding.scope === presentation.scope) return false;
+          // Rows mode retries a new or replaced reader at schema commit.
+          // An interim presentation cannot certify that reader against the
+          // old schema and must not cancel the transition making it available.
+          if (
+            rowsOwner &&
+            activeTransition?.operation === "set-derivations" &&
+            !binding?.readers.length
+          )
+            return false;
+          // Once this owner changes presentation, even a rejected replacement
+          // must retire the old readers before another source write can run.
+          invalidateBinding();
+          refresh();
+          try {
+            binding = createBinding(
+              current,
+              presentation,
+              derivations as readonly { id: string; accessor: unknown }[],
+            );
+          } catch {
+            return new TypeError("Invalid Quick Filter presentation.");
+          }
+          owner = nextOwner;
+          return true;
+        });
+        if (changed instanceof Error) {
+          notify();
+          throw changed;
+        }
+        if (!changed) return;
+        // The retained root predates the rejected replacement. A new
+        // presentation can be registered, but must not scan that root.
+        if (sourceRejected) {
+          notify();
+          return;
+        }
+        const target = desiredQuery();
+        // A scope change also cancels a pending Clear. Its empty predicate
+        // can run even if the new presentation has no eligible columns.
+        if (
+          target.quickFilterText
+            ? binding?.readers.length
+            : query.quickFilterText
+        ) {
+          try {
+            model.setQuery(target);
+          } catch {
+            state = Object.freeze({
+              snapshot,
+              status: Object.freeze({
+                kind: "error",
+                transitionId: nextTransitionId++,
+                error: new PretableRowModelError(
+                  "derivation-failed",
+                  "Quick Filter unavailable.",
+                  { operation: "set-query" },
+                ),
+              }),
+            });
+            notify();
+          }
+        } else notify();
+      },
+      detach(previousOwner: object) {
+        if (disposed || grant !== current || owner !== previousOwner) return;
+        guarded("set-query", () => {
+          invalidateBinding();
+          owner = rowsOwner;
+          refresh();
+        });
+        notify();
+      },
+    });
+  let capability = grant && capabilityFor(grant);
   const model = {
     ɵcreateHistory(options: PretableModelHistoryOptions<TRowId>) {
       if (this !== model)
@@ -1467,6 +1705,7 @@ export function createLocalRowModel<
             nextPlan = compileQuery({
               derivations,
               query,
+              quickFilterBinding: queryPlan.quickFilterBinding,
               filterAuthority,
               sortAuthority,
             });
@@ -1599,10 +1838,59 @@ export function createLocalRowModel<
             diagnostics: pendingDiagnostics,
           };
         });
-        if (prepared.notify) notify();
+        if (sourceRejected) {
+          // Even an identity-preserving replacement certifies the input again.
+          sourceRejected = false;
+          refresh();
+          const retry = desiredQuery();
+          if (
+            (requested ||
+              withheld ||
+              (queryPlan.quickFilterBinding !== binding &&
+                retry.quickFilterText)) &&
+            !activeTransition &&
+            (!retry.quickFilterText || binding?.readers.length)
+          ) {
+            model.setQuery(retry);
+          } else {
+            if (!activeTransition)
+              guarded("set-derivations", restartSummaryAcquisition);
+            notify();
+          }
+        } else if (prepared.notify) notify();
         emitDiagnostics(prepared.diagnostics, diagnosticSink);
         return prepared.result;
       } catch (error) {
+        // A failed draft leaves the old root intact. Its readers and any
+        // candidate scanning it cannot certify the replacement input.
+        if (
+          !disposed &&
+          activeMutation === undefined &&
+          ((rowsOwner && grant) ||
+            query.quickFilterText ||
+            requested?.quickFilterText)
+        ) {
+          guarded("set-rows", () => {
+            sourceRejected = true;
+            cancelActiveTransition("superseded");
+            cancelSummaryAcquisition();
+            distinctValues.invalidateFiltered();
+            snapshot = snapshotForRoot();
+            state = Object.freeze({
+              snapshot,
+              status: Object.freeze({
+                kind: "error",
+                transitionId: nextTransitionId++,
+                error: new PretableRowModelError(
+                  "derivation-failed",
+                  "Quick Filter source unavailable.",
+                  { operation: "set-rows" },
+                ),
+              }),
+            });
+          });
+          notify();
+        }
         throw remapSetRowsError(error);
       }
     },
@@ -1622,14 +1910,27 @@ export function createLocalRowModel<
         const nextPlan = compileQuery({
           derivations,
           query: nextQuery,
+          quickFilterBinding: binding,
           previous: queryPlan,
           operation: "set-query",
           filterAuthority,
           sortAuthority,
         });
+        if (sourceRejected && nextPlan.query.quickFilterText)
+          throw new TypeError("Quick Filter source unavailable.");
+        if (grant || purgeText) requested = nextPlan.query;
         if (nextPlan === queryPlan) {
-          const superseded = cancelActiveTransition("superseded") !== undefined;
-          if (superseded) state = Object.freeze({ snapshot, status: READY });
+          requested = undefined;
+          const superseded =
+            cancelActiveTransition("superseded") !== undefined ||
+            (!!grant && state.status.kind === "error") ||
+            withheld;
+          if (withheld) {
+            withheld = false;
+            purgeText = false;
+            refresh();
+          } else if (superseded)
+            state = Object.freeze({ snapshot, status: READY });
           return {
             transition: Object.freeze({
               id,
@@ -1664,6 +1965,8 @@ export function createLocalRowModel<
         // stay first and never consult the count.
         const residentRowCount = root.rows.size;
         const fastPath =
+          queryPlan.quickFilterBinding !== undefined ||
+          nextPlan.quickFilterBinding !== undefined ||
           nextPlan.query.rowGroups.length > 0 ||
           requestedSummaryScopes().length > 0
             ? undefined
@@ -1758,16 +2061,39 @@ export function createLocalRowModel<
       try {
         const prepared = guarded("set-derivations", () => {
           const id = nextTransitionId++;
+          const desired = desiredQuery();
+          // Rows-mode reader replacements arrive before the matching React
+          // presentation. Capture the new schema once, then withhold results
+          // if the old binding cannot safely evaluate it.
+          const ownedText = rowsOwner && desired.quickFilterText;
           const capturedPlan = compileQuery({
             derivations: nextDerivations,
-            query,
+            query: desired,
+            quickFilterBinding: ownedText ? awaitingBinding : binding,
             operation: "set-derivations",
             filterAuthority,
             sortAuthority,
           });
+          if (ownedText && binding?.readers.length) {
+            try {
+              binding.validate(
+                capturedPlan.derivations as readonly {
+                  id: string;
+                  accessor: unknown;
+                }[],
+              );
+            } catch {
+              invalidateBinding();
+              refresh();
+            }
+          }
           const nextPlan = compileQuery({
             derivations: capturedPlan.derivations,
-            query,
+            query: desired,
+            quickFilterBinding:
+              ownedText && (sourceRejected || !binding?.readers.length)
+                ? awaitingBinding
+                : binding,
             previous: queryPlan,
             operation: "set-derivations",
             filterAuthority,
@@ -1981,9 +2307,11 @@ export function createLocalRowModel<
       columnId: string,
       distinctOptions?: Parameters<typeof distinctValues.query>[1],
     ): PretableDistinctValueQuery<unknown> {
-      return guarded("distinct-values", () =>
-        distinctValues.query(columnId, distinctOptions),
-      );
+      return guarded("distinct-values", () => {
+        if (unavailable() && distinctOptions?.population === "filtered")
+          throw new TypeError("Quick Filter result unavailable.");
+        return distinctValues.query(columnId, distinctOptions);
+      });
     },
     dispose(): void {
       if (activeMutation !== undefined) {
@@ -1994,6 +2322,15 @@ export function createLocalRowModel<
         cancelSummaryAcquisition();
         summaryLeases.clear();
         cancelActiveTransition("disposed");
+        binding?.retire();
+        binding = undefined;
+        owner = undefined;
+        requested = undefined;
+        purgeText = true;
+        if (query.quickFilterText) {
+          snapshot = snapshotForRoot();
+          query = withoutText(query);
+        }
         distinctValues.dispose(
           new PretableDisposedModelError("distinct-values"),
         );
@@ -2020,6 +2357,44 @@ export function createLocalRowModel<
     },
   };
 
+  Object.defineProperty(model, "ɵquickFilter", { get: () => capability });
+  if (!grant || rowsOwner)
+    modelGrantSetters.set(model, (nextOwner, rawGrant, schema) => {
+      const previous = desiredQuery();
+      const failure = guarded("set-query", () => {
+        if (owner && owner !== nextOwner)
+          throw new TypeError("Quick Filter already has a presentation.");
+        // Authority ends before validation. A rejected replacement must not
+        // leave the previous capability or its callbacks reachable by writes.
+        invalidateBinding();
+        grant = undefined;
+        capability = undefined;
+        requested = undefined;
+        purgeText = !!query.quickFilterText;
+        withheld = purgeText;
+        try {
+          // Rows mode installs access before writing the incoming columns.
+          // Check their IDs here. Binding separately checks each reader
+          // against the committed derivations before it can read a record.
+          if (rawGrant !== undefined)
+            grant = captureGrant(rawGrant as Grant, schema ?? derivations);
+        } catch {
+          grantRejected = true;
+          refresh();
+          return new TypeError("Invalid Quick Filter grant.");
+        }
+        grantRejected = false;
+        capability = grant && capabilityFor(grant);
+        owner = rowsOwner ?? (grant && nextOwner);
+        refresh();
+      });
+      if (failure) {
+        notify();
+        throw failure;
+      }
+      if (query.quickFilterText) model.setQuery(withoutText(previous));
+      else notify();
+    });
   // Construction has no subscribers. Future ingestion diagnostics, if any,
   // are delivered only after the initial immutable state and model exist.
   modelChangeJournals.set(model, changeJournal as ChangeJournal<PretableRowId>);
@@ -2035,16 +2410,32 @@ export function createLocalRowModel<
    */
   modelFilterAuthoritySetters.set(model, (authority) => {
     if (disposed || authority === filterAuthority) return;
+    if (authority === "external") {
+      invalidateBinding();
+      purgeText = !!query.quickFilterText;
+      requested = undefined;
+      refresh();
+    }
     filterAuthority = authority;
     pivot?.invalidate();
-    const transition = model.setQuery(query);
+    const transition = model.setQuery(
+      authority === "external" || purgeText ? withoutText(query) : query,
+    );
     void transition.finished.catch(() => undefined);
   });
   modelSortAuthoritySetters.set(model, (authority) => {
     if (disposed || authority === sortAuthority) return;
+    if (authority === "external") {
+      invalidateBinding();
+      purgeText = !!query.quickFilterText;
+      requested = undefined;
+      refresh();
+    }
     sortAuthority = authority;
     pivot?.invalidate();
-    const transition = model.setQuery(query);
+    const transition = model.setQuery(
+      authority === "external" || purgeText ? withoutText(query) : query,
+    );
     void transition.finished.catch(() => undefined);
   });
   distinctValues.attachModel(model);

@@ -2,6 +2,8 @@ import {
   createLocalRowModel,
   mergeColumnAggregateOverrides,
   ɵsetLocalRowModelFilterAuthority,
+  ɵsetLocalRowModelQuickFilter,
+  type PretableQuickFilter,
   ɵsetLocalRowModelSortAuthority,
   type ColumnIdOf,
   type ColumnsOf,
@@ -43,6 +45,8 @@ import {
   type PretableRejectedWrite,
   type PretableRejectedWrites,
 } from "./rejected-write";
+import { sameGrant } from "./find/source";
+import type { Presentation } from "./quick-filter/source";
 import { type PretableModel, usePretableModelInternal } from "./pretable-model";
 
 export type { PretableModel } from "./pretable-model";
@@ -545,6 +549,12 @@ export function usePretable(rawOptions: unknown): unknown {
         readonly onQueryChange?: (query: PretableQueryFor<unknown>) => void;
         readonly initialExpansion?: PretableExpansionDefault;
         readonly aggregateFilteredRows?: boolean;
+        readonly ɵquickFilter?: PretableQuickFilter<object>;
+        readonly ɵquickFilterOwner: object;
+        readonly ɵquickFilterPresentation?: {
+          readonly current: Presentation<object> | undefined;
+        };
+        readonly ɵinvalidQuickFilterText?: boolean;
         /**
          * Who selected the rows handed in. `"external"` keeps `query.filters`
          * published and stops the owned model re-applying them. Rows mode only:
@@ -583,10 +593,23 @@ export function usePretable(rawOptions: unknown): unknown {
     return createLocalRowModel({
       rows: rowsOptions.rows,
       columns: rowsOptions.columns,
+      // Granting access later must preserve rows-mode reader replacement.
+      ɵquickFilterOwner: rowsOptions.ɵquickFilterOwner,
+      quickFilter: rowsOptions.ɵquickFilter,
       ...(rowsOptions.getRowId === undefined
         ? {}
         : { getRowId: rowsOptions.getRowId }),
-      ...(rowsOptions.query === undefined ? {} : { query: rowsOptions.query }),
+      ...(rowsOptions.query === undefined
+        ? {}
+        : {
+            query: rowsOptions.ɵinvalidQuickFilterText
+              ? {
+                  filters: rowsOptions.query.filters,
+                  sort: rowsOptions.query.sort,
+                  rowGroups: rowsOptions.query.rowGroups,
+                }
+              : rowsOptions.query,
+          }),
       ...(rowsOptions.initialExpansion === undefined
         ? {}
         : { initialExpansion: rowsOptions.initialExpansion }),
@@ -691,6 +714,25 @@ export function usePretable(rawOptions: unknown): unknown {
   const pendingDerivations = useRef<Promise<number> | null>(null);
   const queryReconciliationGeneration = useRef(0);
   const disposalGeneration = useRef(0);
+  // Replace authority before any rows can reach an obsolete display reader.
+  const lastGrant = useRef(rowsOptions.ɵquickFilter);
+  useLayoutEffect(() => {
+    if (!ownedModel) return;
+    const grant = rowsOptions.ɵquickFilter;
+    if (
+      grant === lastGrant.current ||
+      (grant && lastGrant.current && sameGrant(grant, lastGrant.current))
+    )
+      return;
+    lastGrant.current = grant;
+    queryReconciliationGeneration.current++;
+    ɵsetLocalRowModelQuickFilter(
+      ownedModel,
+      rowsOptions.ɵquickFilterOwner,
+      grant,
+      rowsOptions.columns,
+    );
+  });
   const lastFilterAuthority = useRef(
     mode === "rows" ? (rowsOptions.ɵfilterAuthority ?? "engine") : "engine",
   );
@@ -772,6 +814,7 @@ export function usePretable(rawOptions: unknown): unknown {
     let rejected = false;
     let rowsFault: PretableRejectedWrite | null = null;
     let derivationsFault: PretableRejectedWrite | null = null;
+    const presentation = rowsOptions.ɵquickFilterPresentation?.current;
     const derivationsChanged = lastDerivations.current !== derivations;
     const controlledQueryChanged =
       lastControlledQuery.current !== rowsOptions.query;
@@ -794,7 +837,16 @@ export function usePretable(rawOptions: unknown): unknown {
         "data from before this update and the rows on screen no longer " +
         "match the ones you passed. Correct the rows, or drop the change.",
     );
-    if (lastRows.current !== rowsOptions.rows) {
+    // Both setRows and the first slice of setDerivations can read text
+    // synchronously. Retire any excluded readers before either write.
+    const rowsChanged = lastRows.current !== rowsOptions.rows;
+    if (
+      (rowsChanged || derivationsChanged) &&
+      presentation &&
+      rowModel.ɵquickFilter?.grant === presentation.grant
+    )
+      rowModel.ɵquickFilter.bind(rowsOptions.ɵquickFilterOwner, presentation);
+    if (rowsChanged) {
       /*
        * Recorded BEFORE the call that can throw, and deliberately NOT rolled
        * back if it does — the derivations and query rule below, for the same
@@ -972,6 +1024,24 @@ export function usePretable(rawOptions: unknown): unknown {
       // stale rejection never lands against a newer query.
       query: controlledQueryChanged ? null : previousWrite.query,
     });
+    // Keep an unevaluable controlled query out of the model, including
+    // delayed callbacks from earlier revisions. Restoring eligible leaves
+    // must retry it even if the host kept the same query object.
+    if (
+      rowsOptions.ɵquickFilter &&
+      (rowsOptions.ɵinvalidQuickFilterText ||
+        (!!rowsOptions.query?.quickFilterText?.trim() &&
+          (rowsOptions.rows === rejectedRows ||
+            !presentation?.columns.length ||
+            // On a schema change, bind may defer a new reader until commit.
+            // Reconcile on that render, after the binding effect can run.
+            (pendingDerivations.current &&
+              rowModel.getState().status.kind === "rebuilding"))))
+    ) {
+      lastControlledQuery.current = undefined;
+      queryReconciliationGeneration.current++;
+      return;
+    }
     if (controlledQueryChanged) {
       /*
        * Recorded BEFORE the `setQuery` below can throw, and deliberately NOT
@@ -1064,7 +1134,15 @@ export function usePretable(rawOptions: unknown): unknown {
         }
       };
       const pending = pendingDerivations.current;
-      if (pending === null) applyQuery();
+      // The surface binds its presentation in the rest of this commit.
+      // A fresh grant must never receive text through a retired binding.
+      if (
+        pending === null &&
+        desiredQuery.quickFilterText &&
+        rowsOptions.ɵquickFilter
+      )
+        queueMicrotask(applyQuery);
+      else if (pending === null) applyQuery();
       else void pending.then(applyQuery, applyQuery);
     }
   });

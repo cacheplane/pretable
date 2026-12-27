@@ -1,11 +1,14 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { createColumnHelper, createLocalRowModel } from "../index";
 import { getLocalRowModelSlotInternalsForTesting } from "../create-local-row-model";
 import { createInstrumentedLocalRowModel } from "../diagnostics";
 import type { PretableRowId } from "../column-types";
 import type { RevisionRoot } from "../internal-types";
-import { forEachSlotEntry, slotVectorGet } from "../slot-vector";
+import * as slots from "../slot-vector";
+import { testMembershipBit } from "../membership-bitset";
+
+const { forEachSlotEntry, slotVectorGet } = slots;
 
 interface Row {
   id: string;
@@ -175,3 +178,138 @@ describe("recordsBySlot", () => {
     instrumented.model.dispose();
   });
 });
+
+const grouped = [{ columnId: "value" }] as const;
+
+function startReplay(lane: "identity" | "evaluate" | "grouped") {
+  const tasks: Array<() => void> = [];
+  const model = createLocalRowModel({
+    rows: Array.from({ length: 2 * slots.SLOT_VECTOR_CHUNK }, (_, i) => ({
+      id: String(i),
+      value: i % 2,
+    })),
+    columns: [helper.accessor("value", { type: "number" })] as const,
+    getRowId: (row: Row) => row.id,
+    query: {
+      filters: [],
+      sort: [],
+      rowGroups: lane === "evaluate" ? grouped : [],
+    },
+    transitionScheduler: {
+      schedule(task) {
+        tasks.push(task);
+        return () => {};
+      },
+    },
+    transitionMaxUnitsPerSlice: 1,
+  });
+  const held = rootOf(model);
+  const transition = model.setQuery({
+    filters: [{ columnId: "value", operator: "gte", value: 1 }],
+    sort: [{ columnId: "value", direction: "desc" }],
+    rowGroups: lane === "grouped" ? grouped : [],
+  });
+  expect(model.getState().status.kind).toBe("rebuilding");
+  return {
+    model,
+    transition,
+    held,
+    drain(afterSlice?: () => void) {
+      while (tasks.length) {
+        tasks.shift()!();
+        afterSlice?.();
+      }
+    },
+  };
+}
+
+test.each(["identity", "evaluate", "grouped"] as const)(
+  "%s replay grows and reuses slots without a whole-vector sweep on append or finish",
+  async (lane) => {
+    const { model, transition, held, drain } = startReplay(lane);
+    const original = held.rows.get("1")!;
+    const walk = vi.spyOn(slots, "forEachSlotEntry");
+    const writes = vi.spyOn(slots.SlotVectorBuilder.prototype, "write");
+    try {
+      model.applyTransaction({ remove: ["1"] });
+      const removed = rootOf(model);
+      model.applyTransaction({
+        add: [
+          { id: "reuse", value: 0 },
+          { id: "grow", value: 1 },
+        ],
+      });
+      model.applyTransaction({
+        update: [{ id: "reuse", changes: { value: 1 } }],
+        remove: ["3"],
+      });
+      const target = rootOf(model);
+      expect(target.rows.get("reuse")!.slot).toBe(original.slot);
+      expect(target.rows.get("grow")!.slot).toBe(held.slotCapacity);
+      expect(walk.mock.calls.length).toBe(0);
+      // At one unit per slice, even the publication slice may write at
+      // most one slot. The first source unit ran before installing the spy.
+      let previous = 0;
+      let maxWrites = 0;
+      drain(() => {
+        const count = writes.mock.calls.length;
+        maxWrites = Math.max(maxWrites, count - previous);
+        previous = count;
+      });
+      await transition.finished;
+      expect(maxWrites).toBe(lane === "identity" ? 0 : 1);
+      if (lane !== "identity") expect(previous).toBeGreaterThan(held.rows.size);
+      const published = rootOf(model);
+      expect(published.recordsBySlot.chunks).toHaveLength(3);
+      expect(slotVectorGet(published.recordsBySlot, original.slot)).toBe(
+        published.rows.get("reuse"),
+      );
+      expect(
+        slotVectorGet(published.recordsBySlot, held.rows.get("3")!.slot),
+      ).toBeUndefined();
+      expect(slotVectorGet(held.recordsBySlot, original.slot)).toBe(original);
+      expect(
+        slotVectorGet(removed.recordsBySlot, original.slot),
+      ).toBeUndefined();
+      if (lane !== "grouped") {
+        expect(testMembershipBit(published.visibleSlots, original.slot)).toBe(
+          true,
+        );
+        expect(
+          testMembershipBit(published.visibleSlots, held.rows.get("3")!.slot),
+        ).toBe(false);
+      }
+      if (lane === "identity") {
+        expect(published.rows === target.rows).toBe(true);
+        expect(published.recordsBySlot === target.recordsBySlot).toBe(true);
+      }
+      expectSlotInvariant(published);
+    } finally {
+      walk.mockRestore();
+      writes.mockRestore();
+      model.dispose();
+    }
+  },
+);
+
+test.each(["identity", "evaluate", "grouped"] as const)(
+  "cancelling %s discards partial work and preserves the live and held bindings",
+  async (lane) => {
+    const { model, transition, held, drain } = startReplay(lane);
+    model.applyTransaction({ remove: ["1"] });
+    model.applyTransaction({ add: [{ id: "reuse", value: 1 }] });
+    const target = rootOf(model);
+    transition.cancel();
+    drain();
+    await expect(transition.finished).rejects.toMatchObject({
+      reason: "cancelled",
+    });
+    expect(rootOf(model)).toBe(target);
+    const slot = held.rows.get("1")!.slot;
+    expect(slotVectorGet(target.recordsBySlot, slot)).toBe(
+      target.rows.get("reuse"),
+    );
+    expect(slotVectorGet(held.recordsBySlot, slot)).toBe(held.rows.get("1"));
+    model.dispose();
+  },
+);

@@ -184,6 +184,7 @@ export function prepareRemoteQuery<TColumns>(
   capabilities: PretableRemoteCapabilities,
 ): PretableRemotePreparedQuery {
   try {
+    if ("quickFilterText" in query) unsupported();
     validateCapabilities(capabilities);
     // Validate serializability before recursively visiting filters.
     const queryKey = canonical(query);

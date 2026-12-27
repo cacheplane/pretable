@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   createColumnHelper,
@@ -11,6 +11,7 @@ import { getLocalRowModelSlotInternalsForTesting } from "../create-local-row-mod
 import type { PretableRowId } from "../column-types";
 import type { RevisionRoot } from "../internal-types";
 import { testMembershipBit } from "../membership-bitset";
+import { createInstrumentedLocalRowModel } from "../diagnostics";
 
 interface Row {
   id: string;
@@ -295,7 +296,7 @@ describe("flat cooperative candidate — identity-carry and evaluate lanes", () 
     },
   );
 
-  test("a mid-flight transaction upgrades the candidate and the settled root reflects it", async () => {
+  test("the settled root reflects a mid-flight transaction", async () => {
     const { model, scheduler } = createFixture();
     const before = rootOf(model);
     const transition = model.setQuery(COMBINED_QUERY);
@@ -311,7 +312,7 @@ describe("flat cooperative candidate — identity-carry and evaluate lanes", () 
     //
     // Non-vacuity guard: the transition must NOT have settled when the
     // transaction lands, or `append` never runs and this pin proves nothing
-    // about the upgrade path. A future unit-granularity change that settles
+    // about the replay path. A future unit-granularity change that settles
     // this fixture synchronously fails HERE instead of re-vacuating the pin.
     expect(model.getState().status).toMatchObject({ kind: "rebuilding" });
     expect(
@@ -339,8 +340,7 @@ describe("flat cooperative candidate — identity-carry and evaluate lanes", () 
     ];
     expectSettledEqualsCold(model, finalRows, COMBINED_QUERY);
 
-    // The upgraded candidate rebuilt keyed/slot structures — the settled
-    // root must NOT be identity-carried from the captured one.
+    // Replay carries the delta target's indexes instead of the captured ones.
     const after = rootOf(model);
     expect(Object.is(after.rows, before.rows)).toBe(false);
     expect(Object.is(after.recordsBySlot, before.recordsBySlot)).toBe(false);
@@ -585,7 +585,7 @@ describe("flat cooperative candidate — identity-carry and evaluate lanes", () 
       removed: 1_024,
     });
     // An evaluate-lane transition (comparator change on the ACTIVE sort
-    // column) republishes the slot vector via `slotVectorFromEntries`.
+    // column) builds a fresh slot vector from live records.
     const replacement = derivationsWithDescendingNote();
     const rebuild = model.setDerivations(replacement);
     scheduler.flushAll();
@@ -625,12 +625,12 @@ describe("flat cooperative candidate — identity-carry and evaluate lanes", () 
     model.dispose();
   });
 
-  test("a mid-flight delta on a >1-chunk identity sweep still upgrades and settles equal to cold (M2 amendment)", async () => {
+  test("a mid-flight delta on a >1-chunk identity sweep settles equal to cold (M2 amendment)", async () => {
     // The chunk unit shrank the mid-build window (the 8-row M1 fixtures now
     // finish their sweep in the synchronous first slice), so THIS pin owns
-    // the identity lane's upgrade path under chunk units: the delta lands
-    // after chunk 0 but before the partial chunk, forcing `upgradeForReplay`
-    // plus per-row replay units mid-sweep. The 40-row add also grows the
+    // the identity lane's replay path under chunk units. The delta lands
+    // after chunk 0 but before the partial chunk, so source indexes must
+    // wait until replay to advance. The 40-row add also grows the
     // slot space past the captured bitset's word coverage (1_100 slots pad
     // to 1_120 bits), keeping the `append`-time `cloneMembership` widening
     // under live mid-flight coverage now that the M1 widening pin's window
@@ -714,4 +714,142 @@ describe("flat cooperative candidate — identity-carry and evaluate lanes", () 
     expect(candidate.completedRows).toBe(candidate.totalRows);
     model.dispose();
   });
+});
+
+const rankDescending = [{ columnId: "rank", direction: "desc" }] as const;
+const byRank = { filters: [], sort: rankDescending, rowGroups: [] } as const;
+
+function startFlatTextReplay(changedSort = false, summaries = true) {
+  const rows = [
+    Object.preventExtensions({ ...FIXTURE_ROWS[0], rank: 1, note: "yes" }),
+    { ...FIXTURE_ROWS[1], rank: 2, note: "yes" },
+    { ...FIXTURE_ROWS[2], rank: 3, note: "no" },
+  ];
+  const columns = createColumns();
+  const trace = helper.accessor("trace", (row) => row.id, {
+    type: "text",
+    aggregate: {
+      init: () => "",
+      accumulate: (a: string, v: string) => a + v,
+      merge: (a: string, b: string) => a + b,
+      finalize: (a: string) => a,
+    },
+  });
+  const scheduler = new ManualScheduler();
+  const { model, diagnostics } = createInstrumentedLocalRowModel({
+    rows,
+    columns: summaries ? ([...columns, trace] as const) : columns,
+    getRowId: (row: Row) => row.id,
+    query: changedSort
+      ? { ...byRank, sort: [{ columnId: "rank", direction: "asc" }] }
+      : byRank,
+    quickFilter: {
+      coverage: "complete",
+      generation: 0,
+      columns: [{ id: "note", source: "display" }],
+    },
+    transitionScheduler: scheduler,
+    transitionMaxUnitsPerSlice: 1,
+  });
+  const read = vi.fn((row: Row) => row.note);
+  model.ɵquickFilter!.bind(
+    {},
+    {
+      scope: {},
+      locale: "en-US",
+      columns: [{ id: "note", accessor: columns[2].accessor, read }],
+    },
+  );
+  if (summaries) {
+    model.acquireSummaryScopes!(["all", "filtered"]);
+    scheduler.flushAll();
+  }
+  diagnostics.resetWork();
+  const pending = model.setQuery({ ...byRank, quickFilterText: "yes" });
+  expect(read).toHaveBeenCalledTimes(1);
+  return { model, scheduler, rows, read, pending, diagnostics };
+}
+
+test.each([
+  { changedSort: false, summaries: false },
+  { changedSort: false, summaries: true },
+  { changedSort: true, summaries: false },
+  { changedSort: true, summaries: true },
+])(
+  "flat replay refreshes in-place rank changes through the next filter (changedSort=$changedSort, summaries=$summaries)",
+  async ({ changedSort, summaries }) => {
+    const { model, scheduler, rows, read, pending } = startFlatTextReplay(
+      changedSort,
+      summaries,
+    );
+    rows[0].rank = 9;
+    model.setRows(rows);
+    const latest = rootOf(model);
+    scheduler.flushAll();
+    await pending.finished;
+    expect(rootOf(model).rows).toBe(latest.rows);
+    expect(read).toHaveBeenCalledTimes(4);
+    for (const text of ["yes", "ye", ""]) {
+      if (text !== "yes") {
+        const next = model.setQuery({ ...byRank, quickFilterText: text });
+        scheduler.flushAll();
+        await next.finished;
+      }
+      expect(snapshotIds(model)).toEqual(text ? ["a", "b"] : ["a", "c", "b"]);
+      if (summaries) {
+        const result = model.getState().snapshot;
+        expect(result.getSummary!("all")?.values.trace).toBe("acb");
+        expect(result.getSummary!("filtered")?.values.trace).toBe(
+          text ? "ab" : "acb",
+        );
+      }
+    }
+    expect(read).toHaveBeenCalledTimes(7);
+    model.dispose();
+  },
+);
+
+test.each([false, true])(
+  "retired flat rows need no keys from a new cache, already summarized %s",
+  async (summarized) => {
+    const { model, scheduler, rows, pending, diagnostics } =
+      startFlatTextReplay();
+    if (summarized) {
+      // Three all-input contributions and two filtered contributions.
+      while (
+        scheduler.entries.length &&
+        diagnostics.read().work.summaryRowsVisited < 5
+      )
+        scheduler.flushOne();
+      expect(model.getState().status.kind).toBe("rebuilding");
+    }
+    model.applyTransaction({ remove: ["b"] });
+    rows[0].rank = 9;
+    model.setRows([rows[0], rows[2]]);
+    scheduler.flushAll();
+    await pending.finished;
+    const result = model.getState().snapshot;
+    expect(result.getSummary!("all")?.values.trace).toBe("ac");
+    expect(result.getSummary!("filtered")?.values.trace).toBe("a");
+    model.dispose();
+  },
+);
+
+test("a changed sort drops stale keys even when the edited row is excluded until Clear", async () => {
+  const { model, scheduler, rows, read, pending } = startFlatTextReplay(
+    true,
+    false,
+  );
+  rows[0].rank = 9;
+  rows[0].note = "no";
+  model.setRows(rows);
+  scheduler.flushAll();
+  await pending.finished;
+  expect(snapshotIds(model)).toEqual(["b"]);
+  const clear = model.setQuery(byRank);
+  scheduler.flushAll();
+  await clear.finished;
+  expect(snapshotIds(model)).toEqual(["a", "c", "b"]);
+  expect(read).toHaveBeenCalledTimes(4);
+  model.dispose();
 });

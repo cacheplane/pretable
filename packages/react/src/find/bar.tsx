@@ -38,6 +38,9 @@ export function FindBar({
   decimal,
   labelForColumn,
   disabled,
+  disabledReason,
+  showFind = true,
+  quickFilter,
   onHeightChange,
   onOpen,
   onClose,
@@ -48,6 +51,9 @@ export function FindBar({
   decimal: Intl.NumberFormat;
   labelForColumn: (id: string) => string;
   disabled: boolean;
+  disabledReason?: string;
+  showFind?: boolean;
+  quickFilter?: (trigger: ReactNode) => ReactNode;
   onHeightChange: (height: number) => void;
   onOpen: () => void;
   onClose: () => void;
@@ -118,25 +124,31 @@ export function FindBar({
     onFocus: () => setStepFocused(true),
     onBlur: () => setStepFocused(false),
   };
+  const trigger =
+    !isOpen && showFind ? (
+      <button
+        type="button"
+        data-pretable-find-open=""
+        disabled={disabled}
+        title={disabledReason}
+        aria-description={disabledReason}
+        onPointerDownCapture={
+          disabled ? (event) => event.preventDefault() : undefined
+        }
+        onClick={onOpen}
+      >
+        <Lens />
+        {label("open")}
+      </button>
+    ) : null;
   return (
     <div
       ref={root}
       data-pretable-find=""
-      onPointerDownCapture={
-        disabled && !isOpen ? (event) => event.preventDefault() : undefined
-      }
+      data-pretable-shared-dock={quickFilter ? "" : undefined}
     >
-      {!isOpen ? (
-        <button
-          type="button"
-          data-pretable-find-open=""
-          disabled={disabled}
-          onClick={onOpen}
-        >
-          <Lens />
-          {label("open")}
-        </button>
-      ) : (
+      {quickFilter ? quickFilter(trigger) : trigger}
+      {isOpen && (
         <div
           role="search"
           aria-label={label("region")}

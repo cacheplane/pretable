@@ -29,6 +29,7 @@ export const docsNav: DocsNavSection[] = [
         href: "/docs/grid/pretable-surface",
       },
       { title: "Selection", href: "/docs/grid/selection" },
+      { title: "Quick Filter", href: "/docs/grid/quick-filter" },
       { title: "Find", href: "/docs/grid/find" },
       { title: "Keyboard", href: "/docs/grid/keyboard" },
       { title: "Clipboard", href: "/docs/grid/clipboard" },
