@@ -145,7 +145,6 @@ function fixture({ cells, grouped }) {
         ),
       };
       ɵsetLocalRowModelQuickFilter(model, owner, grant);
-      bind("en-US");
     },
   };
 }
@@ -300,6 +299,7 @@ globalThis.profile = async (input) => {
         collapsed = false,
         typedQuery = false,
         launch,
+        afterCommit,
         expectedReads,
         delta = 1,
       } = {},
@@ -341,8 +341,14 @@ globalThis.profile = async (input) => {
       if (launch) await launch(set);
       else await set(text).finished;
       await ready;
-      sample.elapsedMs = performance.now() - start;
       unsubscribe();
+      // A new binding wakes subscribers without publishing a query revision.
+      // Measure it separately from the single ready notification for Clear.
+      if (afterCommit) {
+        await nextEvent();
+        afterCommit();
+      }
+      sample.elapsedMs = performance.now() - start;
       const result = sample;
       sample = undefined;
       check(commits, 1, "ready notifications");
@@ -431,6 +437,9 @@ globalThis.profile = async (input) => {
         reset();
         timed("replaceGrant", replaceGrant);
         check(model.ɵquickFilter.grant.generation, 2, "new grant");
+        check(model.getState().status.kind, "rebuilding", "pending Clear");
+        check(current().matchingRowCount, undefined, "withheld membership");
+        check(current().getSummary("filtered"), undefined, "withheld summary");
         check(
           retired.requestedQuery.quickFilterText,
           undefined,
@@ -443,6 +452,17 @@ globalThis.profile = async (input) => {
         );
         check(current().query.quickFilterText, undefined, "inherited result");
         await superseded(pending);
+      },
+      afterCommit() {
+        // Only a committed schema can certify readers for a different grant.
+        check(reads.count, 0, "reads before binding the replacement");
+        check(current().query.quickFilterText, undefined, "Clear result");
+        timed("bind", () => bind("en-US"));
+        check(
+          model.ɵquickFilter.requestedQuery.quickFilterText,
+          undefined,
+          "text after rebinding",
+        );
       },
       expectedReads: 0,
     });
