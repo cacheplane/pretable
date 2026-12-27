@@ -187,6 +187,7 @@ export interface PretableBaseProps<
     TRowId,
     TColumns
   >["onGridReady"];
+  find?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["find"];
   selectionStatistics?: PretableSurfaceSharedProps<
     TRow,
     TRowId,
@@ -247,14 +248,24 @@ export function Pretable<
         "viewportHeight" | "viewportStyle"
       > & {
         readonly history?: never;
-        readonly selectionStatistics: NonNullable<
-          PretableSurfaceSharedProps<
-            TRow,
-            TRowId,
-            TColumns
-          >["selectionStatistics"]
-        >;
-      }),
+      } & (
+          | {
+              readonly selectionStatistics: NonNullable<
+                PretableSurfaceSharedProps<
+                  TRow,
+                  TRowId,
+                  TColumns
+                >["selectionStatistics"]
+              >;
+            }
+          | {
+              readonly find: PretableSurfaceSharedProps<
+                TRow,
+                TRowId,
+                TColumns
+              >["find"];
+            }
+        )),
 ): ReactElement;
 /** Drop-in grid with application-owned rows. @public */
 export function Pretable<

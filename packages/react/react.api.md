@@ -339,8 +339,11 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
     readonly id: string;
 }[] = readonly PretableColumn<TRow>[]>(props: PretableModelProps<TRow, TRowId, TColumns> | (Omit<PretableSurfaceModelProps<TRow, TRowId, TColumns>, "viewportHeight" | "viewportStyle"> & {
     readonly history?: never;
+} & ({
     readonly selectionStatistics: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"]>;
-})): ReactElement;
+} | {
+    readonly find: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["find"];
+}))): ReactElement;
 
 // @public
 export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends PretableRowId = TRow extends {
@@ -423,6 +426,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     defaultCollapsedColumnGroupIds?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["defaultCollapsedColumnGroupIds"];
     // (undocumented)
     excelExport?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["excelExport"];
+    // (undocumented)
+    find?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["find"];
     getRowId?: (row: TRow) => TRowId;
     // (undocumented)
     locale?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["locale"];
@@ -1257,6 +1262,30 @@ export type PretableFilterNodeFor<TColumns> = PretableFilterFor<TColumns> | Pret
 
 // @public
 export type PretableFilterOperandFor<TValue, TType extends PretableColumnType> = TType extends "text" ? string : TType extends "number" ? number : TType extends "date" ? string : TType extends "boolean" ? boolean : [Extract<NonNullable<TValue>, string>] extends [never] ? string : Extract<NonNullable<TValue>, string>;
+
+// @public
+export interface PretableFind<Row extends object, RowId extends PretableRowId = PretableRowId, ColumnId extends string = string> {
+    // (undocumented)
+    readonly columns: readonly PretableFindColumn<Row, RowId, ColumnId>[];
+    // (undocumented)
+    readonly coverage: "complete";
+    readonly generation: number;
+}
+
+// @public
+export type PretableFindColumn<Row extends object, RowId extends PretableRowId = PretableRowId, ColumnId extends string = string> = {
+    readonly id: ColumnId;
+} & ({
+    readonly source: "display";
+    readonly getText?: never;
+} | {
+    readonly source?: never;
+    readonly getText: (input: {
+        readonly row: Row;
+        readonly rowId: RowId;
+        readonly columnId: ColumnId;
+    }) => string | null;
+});
 
 // @public
 export type PretableFocusDirection = "up" | "down" | "left" | "right";
@@ -3001,6 +3030,7 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly query?: never;
     readonly onQueryChange?: never;
     readonly history?: never;
+    readonly find?: never;
     readonly selectionStatistics?: never;
     readonly pivot?: never;
     readonly excelExport?: never;
@@ -3682,6 +3712,28 @@ export interface PretableSurfaceMessages {
     }) => string;
     exportFailedAnnouncement?: () => string;
     // (undocumented)
+    findAnnouncement?: (input: {
+        position: string;
+        row: number;
+        formattedRow: string;
+        column: string;
+        wrapped: "start" | "end" | null;
+    }) => string;
+    findLabel?: (input: {
+        part: "open" | "region" | "placeholder" | "clear" | "previous" | "next" | "close";
+        table: string;
+    }) => string;
+    findPosition?: (input: {
+        ordinal: number;
+        total: number | null;
+        formattedOrdinal: string;
+        formattedTotal: string | null;
+    }) => string;
+    // (undocumented)
+    findState?: (input: {
+        state: "searching" | "no-columns" | "unavailable" | "empty";
+    }) => string;
+    // (undocumented)
     groupChildCountLabel?: (args: {
         childCount: number;
         scope: "all" | "loaded";
@@ -3956,6 +4008,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     dataState?: PretableDataState;
     defaultCollapsedColumnGroupIds?: readonly string[];
     excelExport?: PretableExcelExport;
+    find?: PretableFind<TRow, TRowId, PretableSurfaceColumnId<TColumns>>;
     // (undocumented)
     getBodyCellClassName?: (input: PretableSurfaceBodyCellInput<TRow, TRowId, TColumns>) => string | undefined;
     // (undocumented)

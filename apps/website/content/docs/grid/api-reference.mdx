@@ -91,6 +91,12 @@ Rows with a conventional string or number `id` do not require `getRowId`. Otherw
 
 The two local modes share props including `ariaLabel`, `viewportHeight`, `overscan`, `locale`, `state`, `onSelectionChange`, `onRowSelectionChange`, `onFocusChange`, `onPaste`, `onCopy`, `copyToClipboard`, `csvOptions`, `onExport`, `saveFile`, `groupPanel`, `groupColumn`, `hideGroupedColumns`, `summaries`, and cell/header/row render hooks. Rows mode alone accepts the exact controlled `query`/`onQueryChange` pair, `onRowChange`, `initialExpansion`, and `aggregateFilteredRows`. Explicit-model mode alone accepts `beforeRowChange`.
 
+Both local grids accept [`find`](/docs/grid/find) with rows or an explicit model.
+`PretableFind<Row, RowId, ColumnId>` declares complete coverage, a generation
+and a list of `PretableFindColumn<Row, RowId, ColumnId>` rules. Each rule names
+one authorized column and supplies either `source: "display"` or a synchronous
+`getText` provider.
+
 Both grids accept [`history`](/docs/grid/undo-redo) for local edits and pastes.
 With application-owned rows it replaces `onRowChange` and `onPaste`.
 

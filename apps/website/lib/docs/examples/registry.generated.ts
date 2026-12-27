@@ -30,6 +30,7 @@ import editorText from "../../../content/examples/editor-text/example";
 import exportCsv from "../../../content/examples/export-csv/example";
 import exportExcel from "../../../content/examples/export-excel/example";
 import exportPreview from "../../../content/examples/export-preview/example";
+import find from "../../../content/examples/find/example";
 import firstGrid from "../../../content/examples/first-grid/example";
 import gridLevelRenderers from "../../../content/examples/grid-level-renderers/example";
 import groupExpansionControl from "../../../content/examples/group-expansion-control/example";
@@ -186,6 +187,10 @@ export const exampleRegistry = {
   },
   "export-preview": {
     meta: exportPreview,
+    hasDemo: true,
+  },
+  find: {
+    meta: find,
     hasDemo: true,
   },
   "first-grid": {

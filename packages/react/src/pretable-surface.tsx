@@ -68,6 +68,9 @@ import {
 } from "./components/context";
 import type { PretablePivotOptions } from "./pivot/messages";
 import { usePivotView } from "./pivot/use-pivot-view";
+import type { PretableFind } from "./find/source";
+import { useFind } from "./find/use-find";
+import { FindBar, FindText } from "./find/bar";
 import { SelectionStatisticsStrip } from "./selection-statistics/strip";
 import { SummaryRows } from "./summary-rows";
 import { useSummary } from "./use-summary";
@@ -627,6 +630,35 @@ export interface PretableSurfaceMessages {
   ) => string;
   /** Button for explicitly discarding both stacks after a conflict. */
   historyClearLabel?: () => string;
+  /** Find controls, the search landmark and its field. */
+  findLabel?: (input: {
+    part:
+      | "open"
+      | "region"
+      | "placeholder"
+      | "clear"
+      | "previous"
+      | "next"
+      | "close";
+    table: string;
+  }) => string;
+  findState?: (input: {
+    state: "searching" | "no-columns" | "unavailable" | "empty";
+  }) => string;
+  /** A null total indicates that more cells are being checked. */
+  findPosition?: (input: {
+    ordinal: number;
+    total: number | null;
+    formattedOrdinal: string;
+    formattedTotal: string | null;
+  }) => string;
+  findAnnouncement?: (input: {
+    position: string;
+    row: number;
+    formattedRow: string;
+    column: string;
+    wrapped: "start" | "end" | null;
+  }) => string;
   /** Names of the statistics region, overflow area and visible labels. */
   selectionStatisticsLabel?: (input: {
     part:
@@ -1295,6 +1327,8 @@ export interface PretableSurfaceSharedProps<
   onCollapsedColumnGroupIdsChange?: (next: readonly string[]) => void;
   /** Fixed read-only totals, independently configured for matching and all input rows. */
   summaries?: PretableSummaries;
+  /** Enable Find for explicitly authorized columns of the complete local table. */
+  find?: PretableFind<TRow, TRowId, PretableSurfaceColumnId<TColumns>>;
   /** Reserve a strip below report totals for selected local cells. */
   selectionStatistics?: PretableSelectionStatistics<
     PretableSurfaceColumnId<TColumns>
@@ -2022,6 +2056,7 @@ function LocalSurface<
   processing,
   resultMeta,
   summaries,
+  find,
   selectionStatistics,
   dataState,
   renderBodyState,
@@ -2240,6 +2275,11 @@ function LocalSurface<
   // nothing and be silently undefined at the first call site that wanted it.
   const effectiveMessages = useMemo<Required<PretableSurfaceMessages>>(
     () => ({
+      findLabel: messages?.findLabel ?? defaultMessages.findLabel,
+      findState: messages?.findState ?? defaultMessages.findState,
+      findPosition: messages?.findPosition ?? defaultMessages.findPosition,
+      findAnnouncement:
+        messages?.findAnnouncement ?? defaultMessages.findAnnouncement,
       selectionStatisticsLabel:
         messages?.selectionStatisticsLabel ??
         defaultMessages.selectionStatisticsLabel,
@@ -2703,13 +2743,18 @@ function LocalSurface<
     },
     [summaryCount],
   );
+  const [findHeight, setFindHeight] = useState(0);
   const [statisticsHeight, setStatisticsHeight] = useState(0);
   const groupHeight = Math.max(24, leafHeaderHeight - 12);
   const groupOffset = columnGroupDepth * groupHeight;
   const headerHeight = leafHeaderHeight + groupOffset;
   const scrollViewportHeight = Math.max(
-    viewportHeight - groupPanelHeight - summaryHeight - statisticsHeight,
-    statisticsHeight ? headerHeight + rowHeightFloor : 0,
+    viewportHeight -
+      groupPanelHeight -
+      summaryHeight -
+      statisticsHeight -
+      findHeight,
+    statisticsHeight || findHeight ? headerHeight + rowHeightFloor : 0,
   );
   const bodyViewportHeight = Math.max(scrollViewportHeight - headerHeight, 0);
   // Depend on the primitive fields, not the rowSelectionColumn object: callers
@@ -5847,8 +5892,8 @@ function LocalSurface<
     return { dataColumns, idxById, rangeColumnIds };
   }, [columnsInVisualOrder]);
 
-  const showStatistics =
-    selectionStatistics !== undefined &&
+  const completeLocalTable =
+    (selectionStatistics !== undefined || find !== undefined) &&
     !pivotView.visible &&
     resultMeta?.window === undefined &&
     (resultMeta?.total === undefined ||
@@ -5865,6 +5910,41 @@ function LocalSurface<
       summaries.filtered.completeness === "partial"
     ) &&
     indexed.rowModel.canPivot?.() === true;
+  const showStatistics =
+    selectionStatistics !== undefined && completeLocalTable;
+  const showFind = find !== undefined && completeLocalTable;
+  const rejectedWrites = indexed.rejectedWrites;
+  const localPhase =
+    rejectedWrites.rows ||
+    rejectedWrites.derivations ||
+    rejectedWrites.query ||
+    indexed.status.kind === "error" ||
+    indexed.status.kind === "disposed"
+      ? "unavailable"
+      : indexed.status.kind === "rebuilding" ||
+          summarySnapshot !== rowModelSnapshot
+        ? "rebuilding"
+        : "ready";
+  const finder = useFind(
+    showFind
+      ? {
+          model: indexed.rowModel,
+          snapshot: rowModelSnapshot,
+          schema: authoritativeColumns,
+          columns: columnsInVisualOrder,
+          // The internal indexed facade widens the public row ID to string | number.
+          grant: find as PretableFind<
+            TRow,
+            PretableRowId,
+            PretableSurfaceColumnId<TColumns>
+          >,
+          valueFormatters,
+          locale,
+          customBody: !!renderBodyCell,
+          phase: localPhase,
+        }
+      : undefined,
+  );
 
   // Read the engine after the host's layout write-back and column group
   // reconciliation. A declined or deferred callback leaves this slice intact,
@@ -6105,7 +6185,6 @@ function LocalSurface<
     onTelemetryChange?.(telemetry);
   }, [onTelemetryChange, telemetry]);
 
-  const rejectedWrites = indexed.rejectedWrites;
   /*
    * Identity compare against the last DELIVERED record, seeded with the mount
    * value: the record's identity only moves when a slot's fault changes (see
@@ -6150,6 +6229,20 @@ function LocalSurface<
       request.intent.target === "chip" ? { preventScroll: true } : undefined,
     );
   });
+
+  // An immediate controlled response to Close has already written the new
+  // address in layout. Wait for that snapshot before focusing or revealing:
+  // focusing the old node would dispatch a second request via keyboard entry.
+  const controlledFind = showFind && state?.focus !== undefined;
+  const staleFindFocus = useCallback(
+    () =>
+      controlledFind &&
+      surfaceFocusChanged(indexedGrid.getState().focus, {
+        ref: snapshot.focus.ref,
+        columnId: focusedColumnId,
+      }),
+    [controlledFind, indexedGrid, snapshot.focus.ref, focusedColumnId],
+  );
 
   // Programmatic focus follow: when the engine's focus address changes, move
   // browser focus to the corresponding cell DOM node so keyboard handlers
@@ -6197,6 +6290,7 @@ function LocalSurface<
       }
     }
 
+    if (staleFindFocus()) return;
     const focusedRef = snapshot.focus.ref;
     if (focusedRef === null || focusedColumnId === null) {
       focusFollowAddressRef.current = null;
@@ -6206,6 +6300,13 @@ function LocalSurface<
 
     const address = `${visibleRowRefKey(focusedRef)}::${focusedColumnId}`;
 
+    if (finder.isOpen) {
+      // A host focus update is authoritative, but it does not schedule a
+      // delayed transfer on outside blur. Explicit Close re-arms the cursor.
+      focusFollowAddressRef.current = address;
+      pendingFocusFollowRef.current = null;
+      return;
+    }
     if (focusFollowAddressRef.current !== address) {
       focusFollowAddressRef.current = address;
       pendingFocusFollowRef.current = address;
@@ -6282,6 +6383,8 @@ function LocalSurface<
     // node here to scroll to at all.
     cellNode.focus({ preventScroll: true });
   }, [
+    staleFindFocus,
+    finder.isOpen,
     focusedColumnId,
     focusedRowId,
     // The rendered set. Both arrays are rebuilt whenever the virtualization
@@ -6320,13 +6423,59 @@ function LocalSurface<
   } | null>(null);
   const scrollRevealColumnIdRef = useRef<string | null>(null);
 
+  // Find borrows the two-axis reveal, never the engine cursor. Each new
+  // request gets a fresh convergence budget, even on a repeated column.
+  const findRevealRef = useRef<typeof scrollRevealRef.current>(null);
+  const findColumnIdRef = useRef<string | null>(null);
+  const measuredFindReveal = useRef<typeof finder.reveal>(null);
+  const lastFindReveal = useRef<typeof finder.reveal>(null);
+  // Keep only the visited identity through a same-query recheck. The scan
+  // can replace both the address object and its rank without another reveal.
+  const visitedFindCell = useRef<{
+    rowId: PretableRowId;
+    columnId: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    visitedFindCell.current = null;
+  }, [finder.isOpen, finder.query]);
+  const findScroll = useRef<{ top: number; left: number } | null>(null);
   useLayoutEffect(() => {
     const el = viewportRef.current;
-    const revealRef = snapshot.focus.ref;
+    const hit = finder.reveal;
+    const revealState = hit ? findRevealRef : scrollRevealRef;
+    const revealedColumn = hit ? findColumnIdRef : scrollRevealColumnIdRef;
+    if (hit !== lastFindReveal.current) {
+      lastFindReveal.current = hit;
+      if (hit)
+        visitedFindCell.current = { rowId: hit.rowId, columnId: hit.columnId };
+      findScroll.current = null;
+      findRevealRef.current = null;
+      findColumnIdRef.current = null;
+    }
+    if (!finder.isOpen && staleFindFocus()) return;
+    if (finder.isOpen) {
+      // Consume engine changes without scrolling to them after outside blur.
+      // An explicit Close resets both latches for the accepted return address.
+      scrollRevealColumnIdRef.current = focusedColumnId;
+      scrollRevealRef.current =
+        snapshot.focus.ref && focusedColumnId !== null
+          ? {
+              refKey: visibleRowRefKey(snapshot.focus.ref),
+              columnId: focusedColumnId,
+              writes: 0,
+              settled: true,
+            }
+          : null;
+      if (!hit) return;
+    }
+    const revealRef = hit
+      ? { kind: "data" as const, rowId: hit.rowId }
+      : snapshot.focus.ref;
+    const targetColumn = hit?.columnId ?? focusedColumnId;
 
-    if (!el || revealRef === null || focusedColumnId === null) {
-      scrollRevealRef.current = null;
-      scrollRevealColumnIdRef.current = null;
+    if (!el || revealRef === null || targetColumn === null) {
+      revealState.current = null;
+      revealedColumn.current = null;
       return;
     }
     const revealRefKey = visibleRowRefKey(revealRef);
@@ -6337,19 +6486,19 @@ function LocalSurface<
     // over across those passes: once an address is satisfied it is marked
     // settled and never scrolls again, so a user who scrolls the focused cell
     // out of view is not yanked back on the next measurement or row update.
-    const previous = scrollRevealRef.current;
+    const previous = revealState.current;
     const pending =
       previous !== null &&
       previous.refKey === revealRefKey &&
-      previous.columnId === focusedColumnId
+      previous.columnId === targetColumn
         ? previous
         : {
             refKey: revealRefKey,
-            columnId: focusedColumnId,
+            columnId: targetColumn,
             writes: 0,
             settled: false,
           };
-    scrollRevealRef.current = pending;
+    revealState.current = pending;
 
     // Horizontal, only when the focused COLUMN changed — or when no earlier
     // pass managed to resolve it. Column geometry does not depend on row
@@ -6363,10 +6512,10 @@ function LocalSurface<
     // "Resolved" is doing real work in that first sentence: the ref is the
     // latch, so it may only be consumed by a pass that actually decided
     // something. See the `undefined` branch below.
-    if (scrollRevealColumnIdRef.current !== focusedColumnId) {
+    if (revealedColumn.current !== targetColumn) {
       const nextScrollLeft = scrollLeftToReveal({
         plan: columnLayout,
-        targetColumnId: focusedColumnId,
+        targetColumnId: targetColumn,
         scrollLeft: el.scrollLeft,
         // 0 before the scrollport is measured (SSR, the first commit, a grid
         // inside a `display: none` tab or a collapsed accordion). That is a
@@ -6384,10 +6533,12 @@ function LocalSurface<
       // while the grid is in a hidden tab, the user opens the tab, and the
       // vertical reveal works while `scrollLeft` stays parked at 0.
       if (nextScrollLeft !== undefined) {
-        scrollRevealColumnIdRef.current = focusedColumnId;
+        revealedColumn.current = targetColumn;
 
         if (nextScrollLeft !== null) {
           el.scrollLeft = nextScrollLeft;
+          if (hit)
+            findScroll.current = { top: el.scrollTop, left: el.scrollLeft };
         }
       }
     }
@@ -6450,7 +6601,13 @@ function LocalSurface<
     }
 
     if (nextScrollTop === null) {
-      pending.settled = true;
+      // An estimated jump can fit exactly on the first render of a new
+      // window. Wait for measurement and for the controller to accept the
+      // final offset, since a row anchor correction can still move it.
+      pending.settled =
+        !hit ||
+        (measuredFindReveal.current === hit &&
+          snapshot.viewport.scrollTop === el.scrollTop);
       return;
     }
 
@@ -6459,7 +6616,12 @@ function LocalSurface<
       nextScrollTop,
       renderSnapshot.leadingHeight,
     );
+    if (hit) findScroll.current = { top: el.scrollTop, left: el.scrollLeft };
   }, [
+    staleFindFocus,
+    finder.isOpen,
+    finder.reveal,
+    snapshot.viewport.scrollTop,
     bodyViewportHeight,
     columnLayout,
     focusedColumnId,
@@ -6510,6 +6672,14 @@ function LocalSurface<
     }
 
     measuredRowKeysRef.current = nextKeys;
+    const hit = finder.reveal;
+    measuredFindReveal.current =
+      hit &&
+      renderSnapshot.rows.some(
+        (row) => row.ref.kind === "data" && row.ref.rowId === hit.rowId,
+      )
+        ? hit
+        : null;
     // Runs after every render: row heights depend on the full rendered output
     // (row/cell classes from getRowClassName, cell content, etc.), not just the
     // grid snapshot — and a render-prop change can alter height without changing
@@ -6585,6 +6755,75 @@ function LocalSurface<
   // on `click` because a pointerdown does not always produce one.
   const pointerFocusRef = useRef(false);
 
+  const openingFocus = useRef<typeof snapshot.focus | null>(null);
+  function closeFind() {
+    const start = openingFocus.current;
+    const visited = visitedFindCell.current;
+    const hit =
+      visited &&
+      finder.current?.rowId === visited.rowId &&
+      finder.current.columnId === visited.columnId
+        ? finder.current
+        : null;
+    const firstColumn = renderSnapshot.columns.find(
+      (c) => c.id !== ROW_SELECT_COLUMN_ID,
+    );
+    const target = hit
+      ? {
+          ref: { kind: "data" as const, rowId: hit.rowId },
+          columnId: hit.columnId,
+        }
+      : start?.ref &&
+          start.columnId !== null &&
+          (start.ref.kind === "header" ||
+            rowModelSnapshot.indexOf(start.ref) >= 0) &&
+          drawnColumns.some((column) => column.id === start.columnId)
+        ? start
+        : { ref: renderSnapshot.rows[0]?.ref, columnId: firstColumn?.id };
+    finder.dismiss();
+    // Park inside the grid until the committed focus address is mounted.
+    // Re-arm even when closing on the cell that held focus at open.
+    viewportRef.current?.focus({ preventScroll: true });
+    focusFollowAddressRef.current = null;
+    scrollRevealRef.current = null;
+    scrollRevealColumnIdRef.current = null;
+    if (!target.ref || target.columnId == null) return;
+    if (state?.focus === undefined)
+      indexedGrid.setFocus({ ref: target.ref, columnId: target.columnId });
+    emitFocusChange(target.ref, target.columnId);
+  }
+  const [excelReviewOpen, setExcelReviewOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!showFind || !excelExport) return;
+    const session = excelSlot.current.session;
+    if (!session) return;
+    const update = () =>
+      setExcelReviewOpen(session.getSnapshot().phase !== "closed");
+    update();
+    return session.subscribe(update);
+  }, [showFind, excelExport]);
+  const findBar = showFind ? (
+    <FindBar
+      finder={finder}
+      table={ariaLabel}
+      messages={effectiveMessages}
+      locale={locale}
+      labelForColumn={labelForColumn}
+      disabled={
+        !!snapshot.editing ||
+        !!filterOpenState ||
+        pivotView.drawer ||
+        (!!excelExport && excelReviewOpen)
+      }
+      onHeightChange={setFindHeight}
+      onOpen={() => {
+        openingFocus.current = snapshot.focus;
+        finder.open();
+      }}
+      onClose={closeFind}
+    />
+  ) : null;
+
   const liveRegion = (
     <div
       aria-atomic="true"
@@ -6606,6 +6845,9 @@ function LocalSurface<
       data-pretable-data-phase={dataState?.phase}
       data-pretable-hydrated={hydrated ? "true" : "false"}
       data-pretable-scroll-viewport=""
+      data-pretable-find-enabled={showFind ? "" : undefined}
+      onWheel={finder.isOpen ? finder.manualScroll : undefined}
+      onTouchMove={finder.isOpen ? finder.manualScroll : undefined}
       data-pretable-scrolled={scrolled ? "" : undefined}
       ref={viewportRef}
       // A grouped grid IS a tree, and the role is what makes Left/Right
@@ -7056,6 +7298,14 @@ function LocalSurface<
       onScroll={(event) => {
         if (pivotView.visible) return;
         const el = event.currentTarget;
+        const expected = findScroll.current;
+        if (
+          finder.isOpen &&
+          (expected?.top !== el.scrollTop || expected.left !== el.scrollLeft) &&
+          (snapshot.viewport.scrollTop !== el.scrollTop ||
+            snapshot.viewport.scrollLeft !== el.scrollLeft)
+        )
+          finder.manualScroll();
         setScrolled(el.scrollTop > 0);
         grid.setViewport({
           scrollTop: el.scrollTop,
@@ -7085,6 +7335,9 @@ function LocalSurface<
       }
       style={{
         ...getViewportStyle(scrollViewportHeight),
+        // WebKit can skip the whole scrollport after a distant jump evicts
+        // a controlled cursor. Keep Find's destination painted while open.
+        ...(finder.isOpen ? { contentVisibility: "visible" } : {}),
         ...viewportStyle,
         ...getSeamStyle(
           renderSnapshot.pinnedLeftWidth,
@@ -8050,6 +8303,10 @@ function LocalSurface<
                   valueFormatters,
                   fallback: formatCellValue,
                 });
+                const match =
+                  finder.isOpen && !cellEdit
+                    ? finder.decorate(row, rowId, column.id, formattedValue)
+                    : null;
                 const bodyInput = {
                   columnId: column.id,
                   column,
@@ -8084,6 +8341,14 @@ function LocalSurface<
                 return (
                   <div
                     {...bodyProps}
+                    aria-label={
+                      bodyProps["aria-label"] ??
+                      (match?.spans ? formattedValue : undefined)
+                    }
+                    data-pretable-find-match={
+                      match ? (match.spans ? "text" : "custom") : undefined
+                    }
+                    data-pretable-find-current={match?.current ? "" : undefined}
                     aria-colindex={plannedCol.index + 1}
                     aria-selected={cellIsSelected ? "true" : undefined}
                     className={getBodyCellClassName?.(bodyInput)}
@@ -8518,6 +8783,8 @@ function LocalSurface<
                         // engines.
                         tabIndex={-1}
                       />
+                    ) : match?.spans ? (
+                      <FindText text={formattedValue} spans={match.spans} />
                     ) : (
                       <MemoizedCellContent
                         rowId={rowId}
@@ -8705,17 +8972,7 @@ function LocalSurface<
         schema: authoritativeColumns,
         columns: columnsInVisualOrder,
         grant: selectionStatistics,
-        phase:
-          rejectedWrites.rows ||
-          rejectedWrites.derivations ||
-          rejectedWrites.query ||
-          indexed.status.kind === "error" ||
-          indexed.status.kind === "disposed"
-            ? "unavailable"
-            : indexed.status.kind === "rebuilding" ||
-                summarySnapshot !== rowModelSnapshot
-              ? "rebuilding"
-              : "ready",
+        phase: localPhase,
       }}
       viewportRef={viewportRef}
       numberFormats={valueFormatters.numbers}
@@ -8731,6 +8988,7 @@ function LocalSurface<
     <div
       data-pretable-group-panel-wrapper={groupPanelEnabled ? "" : undefined}
       data-pretable-summary-wrapper={summaryCount > 0 ? "" : undefined}
+      data-pretable-find-wrapper={showFind ? "" : undefined}
       data-pretable-statistics-wrapper={showStatistics ? "" : undefined}
       style={getGroupPanelWrapperStyle(viewportHeight)}
     >
@@ -8748,6 +9006,7 @@ function LocalSurface<
           rowGroups={snapshot.rowGroups}
         />
       ) : null}
+      {findBar}
       {viewportWithDataState}
       {summaryCount > 0 && summaries ? (
         <SummaryRows
@@ -8835,6 +9094,7 @@ function LocalSurface<
       <PretableComponentsProvider value={resolvedComponents}>
         {controls}
         {review}
+        {bare && findBar}
         {pivotView.area(verticalStack, history ? liveRegion : null)}
         {bare && statisticsStrip}
       </PretableComponentsProvider>
@@ -8861,7 +9121,7 @@ function LocalSurface<
         <div
           data-pretable-tool-grid-area=""
           style={
-            showStatistics && bare && !pivot
+            (showStatistics || showFind) && bare && !pivot
               ? {
                   ...getToolPanelGridAreaStyle(),
                   maxHeight: viewportHeight,
@@ -8870,6 +9130,7 @@ function LocalSurface<
               : getToolPanelGridAreaStyle()
           }
         >
+          {bare && findBar}
           {pivotView.area(verticalStack, history ? liveRegion : null)}
           {bare && statisticsStrip}
         </div>

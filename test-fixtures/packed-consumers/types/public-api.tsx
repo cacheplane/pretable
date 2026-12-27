@@ -49,6 +49,11 @@ export function WorkbookGrid() {
         columns={columns}
         rows={rows}
         viewportHeight={200}
+        find={{
+          coverage: "complete",
+          columns: [{ id: "name", source: "display" }],
+          generation: 1,
+        }}
         selectionStatistics={{
           coverage: "complete",
           columns: ["name"],

@@ -1,0 +1,98 @@
+---
+title: Find
+description: "Visit matching cells in a local grid while keeping your selection, filters and totals intact."
+nav: Grid
+---
+
+**Find** takes you to a cell by its displayed text, even when you’ve scrolled it out of view. Try it with the five West orders below. All five Amount cells are selected, including the blank one.
+
+<Example id="find" />
+
+Three amounts match `$20`. The first is in order **0002**. At **2 of 3**, the outline moves to **0003**. [Selection statistics](/docs/grid/selection#selection-statistics) still shows five cells, four numbers, a **$160** sum and a **$40** average. The [Matching rows summary](/docs/grid/grouping#grand-totals-and-summary-rows) stays at **$160**.
+
+## Visit a match
+
+| Action                                   | Result                                                                                                                        |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Choose **Find** above the headers        | Open an empty field labelled with the grid’s accessible name.                                                                 |
+| Type in the field                        | Reveal the first match after a short pause.                                                                                   |
+| **Enter** in the field or **Next match** | Advance one cell and wrap from the last match to the first.                                                                   |
+| **Shift+Enter** or **Previous match**    | Go back one cell and wrap at the beginning.                                                                                   |
+| **Clear search**                         | Remove the text, highlights and count. Keep typing in the field.                                                              |
+| **Escape** or **Close Find**             | Clear the search and move focus to the revealed cell. With no target, return to the previous grid address if it still exists. |
+| Tab out of Find or click elsewhere       | Dismiss Find and continue at the new destination.                                                                             |
+
+**Cmd/Ctrl+F** still opens browser search. Finish an edit or close a blocking dialog before opening Find. With [controlled focus](/docs/grid/selection), your app decides whether to accept the requested focus change.
+
+## Enable Find
+
+Pass `find` to `<Pretable>` or `<PretableSurface>` with local `rows` or an explicit local `model`. Omit it to leave the bar out of the layout.
+
+```tsx
+<PretableSurface
+  ariaLabel="Orders"
+  columns={columns}
+  rows={orders}
+  viewportHeight={480}
+  getRowId={(order) => order.id}
+  find={{
+    coverage: "complete",
+    columns: [
+      { id: "id", source: "display" },
+      { id: "amount", source: "display" },
+    ],
+    generation: 0,
+  }}
+/>
+```
+
+- **`coverage`** declares that the grid has the complete authorized input. Enforce row access before you load the data.
+- **`columns`** grants access to each listed data column. Use unique schema IDs and one text source per ID. Find skips omitted columns. Approve search independently of statistics, clipboard and export permissions.
+- **`generation`** is a nonnegative safe integer. Increment it when access, masking or values captured by callbacks change. Publish the generation, immutable rules and updated data together. Changing permissions or replacing the model ends the session and clears its results.
+
+On narrower screens, this example removes Region and then Date from its schema and approved columns. Each change to the approved list closes Find. Reopen it to search the remaining fields.
+
+Find stays hidden for manual windows (including offset zero), partial input, unknown or estimated totals, exact totals that disagree with the loaded count, external sorting or filtering, managed remote data, pivot output and drill-through. It never fetches rows.
+
+### Custom and masked cells
+
+Use `source: "display"` only when the standard formatted text is safe to search for every supplied row. For a [custom renderer](/docs/grid/cell-renderers), custom body or application mask, provide `getText` for each searchable custom field. Share the same display logic with the renderer. For example, if the grid shows only an approved account suffix, the rule can use that suffix directly.
+
+```ts
+import type { PretableFindColumn } from "@pretable/react";
+
+type Account = { id: string; visibleSuffix: string | null };
+
+// Define the rule at module scope so the provider keeps its identity.
+const accountRule: PretableFindColumn<Account, string, "account"> = {
+  id: "account",
+  getText: ({ row }) => row.visibleSuffix,
+};
+```
+
+Pass `columns: [accountRule]` inside `find`. Increment `generation` whenever the mask or access changes.
+
+`getText({ row, rowId, columnId })` returns a string or `null` to skip the cell. Find marks the cell boundary and leaves custom content intact. Keep accessors, formatters and providers synchronous, pure, fast and bounded. A scan yields between batches, but a single callback runs to completion. Navigation can read a cell again. Keep provider references stable across renders.
+
+## What matches
+
+Find visits committed data rows in the current sort, filter and expansion order. It checks displayed columns in reading order, including pinned and virtualized cells. It skips group rows, collapsed descendants, placeholders, hidden or folded columns, boolean checkboxes, controls, headers, totals and selection statistics.
+
+- A cell counts once. Every non-overlapping occurrence lights up in ordinary text. Try `0005` for a single order or `q2` for four orders in the second quarter.
+- Match the full display text before clipping. Spaces, punctuation and leading zeros count. Search for `12.5%` when the grid formats `0.125` as a percentage. Blanks contribute nothing. Zero can match.
+- Find normalizes both strings to Unicode NFC and lowercases them with the grid locale. Accents matter. It treats the query as a literal substring.
+- Highlights preserve whole characters, including emoji and combining marks. On ES2018 hosts without `Intl.Segmenter`, a matching value containing non-ASCII text or a CRLF line break is highlighted in full. The result count is the same.
+
+Each surface keeps its own temporary search. A committed edit, sort, filter or layout change that affects the searchable cells refreshes the results. Find keeps the current match when possible. It leaves ranges, checked rows, expansion, history, clipboard and export scope unchanged.
+
+## Results and recovery
+
+**Searching…** can appear during longer scans. **1 of …** means you can see the first match while counting continues. Step buttons become available with two or more confirmed results after the scan finishes. A polite status announces the position, column and visible row, including any wrap.
+
+| Message                   | What to do                                                                                                                                                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **No matches**            | Check punctuation, accents and the displayed format, then try a different query.                                                                                                                           |
+| **No searchable columns** | Show an approved text-bearing data column or review the column rules.                                                                                                                                      |
+| **Find unavailable**      | Check for invalid rules, a rejected model update, inconsistent grid and model readers, or a provider that threw or returned an invalid value. Find discards partial results. Correct the source and retry. |
+
+Use `messages.findLabel`, `findPosition`, `findState` and `findAnnouncement` to localize the controls and feedback.

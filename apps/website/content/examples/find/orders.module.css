@@ -1,0 +1,65 @@
+.orders {
+  container-type: inline-size;
+  position: relative;
+  --pretable-radius-frame: 14px;
+}
+
+.orders [data-pretable-scroll-viewport] {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.title {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 16px;
+  min-block-size: 52px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--pretable-text-header);
+  font: 12px/1.4 var(--pretable-font-sans);
+  pointer-events: none;
+}
+
+.title svg {
+  color: var(--pretable-focus-ring);
+}
+
+.title strong {
+  color: var(--pretable-text-cell);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+@media (pointer: coarse) {
+  .title {
+    min-block-size: 64px;
+  }
+}
+
+@container (width < 680px) and (width >= 560px) {
+  .title span {
+    display: none;
+  }
+}
+
+@container (width < 560px) {
+  .title {
+    position: static;
+    min-block-size: 36px;
+    padding-inline: 12px;
+  }
+}
+
+/* Override the shell's inline height only for this active preview.
+   Both bands wrap independently. Firefox ignores min-height: min-content
+   on the fixed-height block. Code still uses the shell's expansion logic. */
+[data-example-pane]:has([role="tabpanel"][aria-hidden="false"] > .orders) {
+  height: auto !important;
+}
+
+[role="tabpanel"]:has(> .orders) {
+  position: relative;
+}
