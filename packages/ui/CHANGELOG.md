@@ -1,5 +1,13 @@
 # @pretable/ui
 
+## 0.30.0
+
+### Minor Changes
+
+- Add Find to complete local tables. Opt in with an explicit list of searchable columns, then move between matching cells without changing filters, selection or totals. Custom cells can supply safe display text. ([#686](https://github.com/cacheplane/pretable/pull/686))
+
+  All three themes provide four new CSS variables for styling matches and the current result.
+
 ## 0.29.0
 
 No changes in this release.
