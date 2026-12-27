@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.29.0
+
+### Minor Changes
+
+- Add opt-in selection statistics to local tables. Readers can check counts, sum, average, minimum and maximum across overlapping cell ranges without changing report totals. The host declares complete data, authorized columns and an access generation. ([#683](https://github.com/cacheplane/pretable/pull/683))
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @pretable/core@0.29.0
+  - @pretable/ui@0.29.0
+
 ## 0.28.0
 
 ### Minor Changes
