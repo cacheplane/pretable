@@ -1,5 +1,3 @@
-import type { PretableLocale } from "../locale";
-
 /** Offsets into the original UTF-16 display text. The end is exclusive. */
 export interface FindSpan {
   readonly start: number;
@@ -20,10 +18,8 @@ const ascii = /^[\u0000-\u007f]*$/;
 
 export function createFindMatcher(
   query: string,
-  locale?: PretableLocale,
+  resolved?: string,
 ): FindMatcher {
-  const locales = typeof locale === "object" ? [...locale] : locale;
-  const resolved = new Intl.NumberFormat(locales).resolvedOptions().locale;
   const simpleAscii = "I".toLocaleLowerCase(resolved) === "i";
 
   function fold(text: string) {
@@ -59,7 +55,7 @@ export function createFindMatcher(
       // On older hosts, mark the complete value to preserve all clusters.
       const { Segmenter } = Intl as typeof Intl & {
         Segmenter?: new (
-          locale: string,
+          locale: string | undefined,
           options: { granularity: "grapheme" },
         ) => GraphemeSegmenter;
       };

@@ -51,8 +51,24 @@ describe("literal Find", () => {
     },
   );
 
+  test("prepares queries without constructing a number formatter", () => {
+    const Original = Intl.NumberFormat;
+    const formatter = vi
+      .spyOn(Intl, "NumberFormat")
+      .mockImplementation(function (...args) {
+        return new Original(...args);
+      });
+    try {
+      expect(createFindMatcher("q2").matches("Q2")).toBe(true);
+      expect(createFindMatcher("i", "en-US").matches("I")).toBe(true);
+      expect(formatter).not.toHaveBeenCalled();
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+
   test("uses the resolved locale even for plain ASCII", () => {
-    const matcher = createFindMatcher("I", ["tr-TR"]);
+    const matcher = createFindMatcher("I", "tr-TR");
     expect(matcher.matches("i")).toBe(false);
     expect(matcher.spans("ıIİi")).toEqual([
       { start: 0, end: 1 },

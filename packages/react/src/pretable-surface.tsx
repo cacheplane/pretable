@@ -5913,6 +5913,11 @@ function LocalSurface<
   const showStatistics =
     selectionStatistics !== undefined && completeLocalTable;
   const showFind = find !== undefined && completeLocalTable;
+  const findFormat = useMemo(() => {
+    if (!showFind) return;
+    const decimal = new Intl.NumberFormat(locale);
+    return { decimal, locale: decimal.resolvedOptions().locale };
+  }, [showFind, locale]);
   const rejectedWrites = indexed.rejectedWrites;
   const localPhase =
     rejectedWrites.rows ||
@@ -5926,7 +5931,7 @@ function LocalSurface<
         ? "rebuilding"
         : "ready";
   const finder = useFind(
-    showFind
+    findFormat
       ? {
           model: indexed.rowModel,
           snapshot: rowModelSnapshot,
@@ -5939,7 +5944,8 @@ function LocalSurface<
             PretableSurfaceColumnId<TColumns>
           >,
           valueFormatters,
-          locale,
+          locale: findFormat.locale,
+          displayLocale: locale,
           customBody: !!renderBodyCell,
           phase: localPhase,
         }
@@ -6802,12 +6808,12 @@ function LocalSurface<
     update();
     return session.subscribe(update);
   }, [showFind, excelExport]);
-  const findBar = showFind ? (
+  const findBar = findFormat ? (
     <FindBar
       finder={finder}
       table={ariaLabel}
       messages={effectiveMessages}
-      locale={locale}
+      decimal={findFormat.decimal}
       labelForColumn={labelForColumn}
       disabled={
         !!snapshot.editing ||

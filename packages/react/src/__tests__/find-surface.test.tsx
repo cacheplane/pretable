@@ -112,6 +112,51 @@ const schema = [
 ] as const;
 const surface = { ...props, viewportHeight: 320 };
 
+it.each([
+  { locale: ["zz-ZZ", "tr-TR"], query: "ı" },
+  { locale: "zz-ZZ", query: "I".toLocaleLowerCase() },
+])(
+  "uses the Find counter's resolved locale for $locale",
+  async ({ locale, query }) => {
+    const view = render(
+      <PretableSurface
+        {...surface}
+        rows={[{ ...rows[0], region: "I" }]}
+        find={{ ...grant, columns: [{ id: "region", source: "display" }] }}
+        locale={locale}
+      />,
+    );
+    launch(view, query);
+    await waitFor(() =>
+      expect(view.getByRole("grid").querySelector("mark")).toHaveTextContent(
+        "I",
+      ),
+    );
+  },
+);
+
+it("rescans when the calendar changes without changing the counter locale", async () => {
+  const dates = {
+    ...surface,
+    columns: [
+      {
+        id: "date",
+        header: "Date",
+        type: "date",
+        dateFormat: { year: "numeric" },
+      },
+    ],
+    rows: [{ id: "1", date: "2026-12-27" }],
+    find: { ...grant, columns: [{ id: "date", source: "display" }] },
+  } as const;
+  const view = render(<PretableSurface {...dates} locale="en-US" />);
+  launch(view, "2026");
+  const search = within(view.getByRole("search"));
+  await search.findByText("1 of 1");
+  view.rerender(<PretableSurface {...dates} locale="en-US-u-ca-buddhist" />);
+  await search.findByText("No matches");
+});
+
 it("keeps form submission, composition, button focus, wrapping and Clear independent", async () => {
   const submit = vi.fn();
   const view = render(

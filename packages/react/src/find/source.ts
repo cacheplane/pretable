@@ -69,7 +69,10 @@ export interface FindRequest<
   columns: readonly Column<Row>[];
   grant: PretableFind<Row, RowId, Id>;
   valueFormatters: ValueFormatterRegistry;
-  locale?: PretableLocale;
+  /** Resolved once by the Find counter, including locale list fallback. */
+  locale?: string;
+  /** Preserve display options (e.g. calendar) omitted from the counter locale. */
+  displayLocale?: PretableLocale;
   customBody?: boolean;
   phase: "ready" | "rebuilding" | "unavailable";
 }
@@ -154,6 +157,7 @@ export function sameView<
     a.snapshot === b.snapshot &&
     a.phase === b.phase &&
     a.locale === b.locale &&
+    a.displayLocale === b.displayLocale &&
     a.customBody === b.customBody &&
     sameColumns(a.schema, b.schema) &&
     sameColumns(a.columns, b.columns)

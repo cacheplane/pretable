@@ -1,13 +1,11 @@
 import {
   createElement,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { ChevronDownIcon, CloseIcon } from "../icons";
-import type { PretableLocale } from "../locale";
 import type { PretableSurfaceMessages } from "../pretable-surface";
 import type { FindSpan } from "./match";
 import type { useFind } from "./use-find";
@@ -37,7 +35,7 @@ export function FindBar({
   finder,
   table,
   messages,
-  locale,
+  decimal,
   labelForColumn,
   disabled,
   onHeightChange,
@@ -47,7 +45,7 @@ export function FindBar({
   finder: Finder;
   table: string;
   messages: Messages;
-  locale?: PretableLocale;
+  decimal: Intl.NumberFormat;
   labelForColumn: (id: string) => string;
   disabled: boolean;
   onHeightChange: (height: number) => void;
@@ -74,7 +72,6 @@ export function FindBar({
   useLayoutEffect(() => {
     if (isOpen) field.current?.focus({ preventScroll: true });
   }, [isOpen]);
-  const decimal = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const label = (part: Parameters<Messages["findLabel"]>[0]["part"]) =>
     messages.findLabel({ part, table });
   const position = current
