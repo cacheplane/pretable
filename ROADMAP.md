@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed on 2026-12-26 (UTC)
+Last reviewed on 2026-12-27 (UTC)
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -20,7 +20,7 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.28.0`. The shipped grid includes local
+The aligned public-package baseline is `0.29.0`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
@@ -28,7 +28,8 @@ streaming transactions. It also includes native number and canonical calendar-da
 formatting, a configurable tool panel and replaceable UI components.
 Local grids support undo and redo, summaries, and pivot tables with up to four
 measures and drill-through for each value and total. Complete local tables
-and applied pivots can be exported to a single typed Excel worksheet.
+can show selection statistics independently of report totals. Both complete
+tables and applied pivots can be exported to a single typed Excel worksheet.
 For server data, applications can supply a flat window of rows or use a
 managed remote model for read-only grouped browsing with optional live values.
 
@@ -108,6 +109,17 @@ See the current [core changelog](packages/core/CHANGELOG.md),
   opened the grouped table and all four pivots without repair prompts.
   Spot checks confirmed the $160 matching total, $1,159 all-input total,
   $40 average and early-1900 date boundaries.
+- **0.29.0** added [selection statistics](https://pretable.ai/docs/grid/selection#selection-statistics)
+  in [#683](https://github.com/cacheplane/pretable/pull/683).
+  Complete local tables can opt in with an explicit column allowlist and
+  access generation. Overlapping ranges count each cell once. A single
+  numeric column can show Sum, Average, Min and Max. In the Orders example,
+  replacing a blank with zero changes the average from $40 to $32 while the
+  sum stays $160. [#684](https://github.com/cacheplane/pretable/pull/684)
+  released all four packages. The [isolated Chromium run][statistics-bench]
+  kept both processing measures under 8 ms across seven workloads. Starting
+  or replacing a request took at most 0.080 ms at p95. The longest slice took
+  5.980 ms. One million cells took 1.33 seconds overall, excluding rendering.
 
 ## Grouped remote browsing
 
@@ -161,45 +173,50 @@ overall rate together. The grouped orders example still uses manual Refresh.
 
 ## Recommended next feature
 
-**Show statistics for selected cells in local tables.** Select the five Amount
-cells in the [orders example](https://pretable.ai/docs/grid/excel-export)
-after adding a missing amount. The proposed readout would show five cells,
-four numbers, a $160 sum and a $40 average. Readers could check a subtotal
-without changing filters, building a pivot or exporting a file.
+**Build Find for complete local tables.** In the [Orders example](https://pretable.ai/docs/grid/selection#selection-statistics),
+select all five amounts and search for `$20`. The reader should be able to
+step through three matches while the selection still shows a $160 sum and a
+$40 average. On a larger table, browser search can miss cells that the grid
+has yet to render.
 
-Pretable already supports [discontiguous ranges](https://pretable.ai/docs/grid/selection).
-The indexed selection summary reports row count and verification state.
-Calculating statistics builds on those ranges without adding a write path
-or requiring a server protocol.
+[AG Grid Find][find] highlights matches and moves between them on the
+client-side row model. Its [Quick Filter][quick-filter] changes which rows
+qualify. Find fits Pretable's existing keyboard navigation and virtualized
+layout. It leaves groups, summaries and export scope intact and needs no
+write path or new server protocol.
 
 ### Proposed scope for design review
 
-1. Add a compact, keyboard-accessible selection readout alongside the existing
-   summary area. Keep checkbox selection and report totals independent. Show
-   selected cell count and numeric count. Offer Sum, Average, Min and Max
-   for a single eligible numeric column. Keep mixed columns count-only to
-   avoid combining incompatible units.
-2. Use committed values from authorized local record rows, including offscreen
-   cells. Count overlapping cells once. Skip hidden columns, collapsed
-   descendants, group headers and totals. Include zero, ignore blanks in
-   arithmetic and never parse numeric-looking text.
-3. Recheck when selection, data, visibility or access changes. Cancel obsolete
-   work and never display a partial result as final. Test large drags, keyboard
-   extension, overlap, filtering and edits under the existing 8 ms processing
-   limits. Leave partial windows, managed remote data and pivot cells out of
-   the first design. A selection must never trigger a fetch.
+1. **Search the current view.** Look for literal text in authorized data cells
+   in filtered, sorted and expanded order, including offscreen cells. Use the
+   displayed number and date formats. Skip hidden and folded columns, collapsed
+   descendants, group headers and totals. Require an explicit safe text source
+   for custom or masked cells. Never fall back to a concealed value.
+2. **Keep navigation independent of selection.** Offer a grid-local Find
+   action, match highlights, a position such as “2 of 3” and Previous and Next.
+   In Find, Enter and Shift+Enter reveal matches and Escape returns focus to
+   the grid. Preserve browser search, editing shortcuts, cell ranges and
+   checkbox state. Announce the final count, including zero matches.
+3. **Prove it at scale.** Cancel outdated searches on new input, data,
+   formatting, layout or access changes. Clear revoked matches immediately.
+   Bound memory for common matches and measure time to first match separately
+   from the final count. Test a million cells, no matches, repeated values,
+   pinned columns and rapid reversals against the existing 8 ms processing
+   limits. Exclude manual windows, managed remote data and pivots from the
+   first design. Find must never fetch records.
 
-### What follows selection statistics
+### What follows Find
 
-- **Design Find before Quick Filter.** Find can navigate matches without
-  changing the report. Quick Filter changes membership, so its effects on
-  groups, totals, pivots and exports need separate tests.
-- **Follow with range editing and fill.** Reuse paste validation and undo
-  history. Decide how to handle read-only cells and failed writes before
-  adding a drag gesture that can change thousands of values.
-- **Keep remote work on a separate track.** Profile live updates first.
-  Selecting unloaded groups needs explicit selection rules and exceptions.
-  Structural updates and server pivots each need a server contract.
+1. **Quick Filter.** Reuse safe text extraction where appropriate. Define
+   how a cross-column query combines with typed filters and affects counts,
+   summaries, pivots and exports before implementing it.
+2. **Range editing and fill.** Support one validated edit across a range,
+   then add drag fill. Build on paste validation and undo. Specify read-only
+   cells, partial failures and a single undo step before expanding the gesture.
+3. **Remote selection and updates.** In parallel with local analysis, profile
+   larger live responses. Define selection across unloaded groups, exceptions
+   and refresh boundaries before adding server-wide actions. Structural
+   updates and server pivots each need a separate provider contract.
 
 ## Validation still open
 
@@ -210,6 +227,9 @@ or requiring a server protocol.
   and [live controls](status/remote-datasets/live-validation.md#human-checks-still-open)
   in NVDA with Firefox and VoiceOver with Safari. Check pivot group and
   measure announcements, drill-through, the Excel dialog and focus return.
+  For [selection statistics][statistics-review], verify that dragging stays
+  quiet until release, superseded answers stay silent and revocation clears
+  the live region. Automated tests cover its content, timing and focus.
 - **Profile larger live responses before expanding remote updates.** In
   [single observations of the mounted grid](status/remote-datasets/live-validation.md#mounted-grid),
   a visible update took about 80 ms for 100-row blocks and about one second
@@ -237,28 +257,30 @@ view management are outside this sequence.
 
 ## Capability gaps to track
 
-The comparison spans AG Grid Community and Enterprise. AG Grid offers
-[server-side transactions][transactions], [advanced filtering][advanced-filter]
-and [Excel export][excel] in Enterprise. The links document AG Grid behavior.
-The remaining work reflects Pretable's own priorities.
+This comparison covers AG Grid Community and Enterprise. Links in the last
+column describe AG Grid capabilities. The order below groups related gaps.
+The [recommended sequence](#recommended-next-feature) sets the priorities.
 
-| Area                           | Pretable 0.28.0                                                                                                 | Remaining gap                                                                                                                                                   |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates                             | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result                                     |
-| Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection.                | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                                                    |
-| Analytics                      | One local row dimension, one column dimension and one to four measures with totals and drill-through            | Multiple [pivot dimensions][pivot], [custom pivot aggregations][custom-aggregation], [server pivots][remote-pivot] and version-bound server drill-through       |
-| Selection statistics           | Cell ranges, indexed row counts and separate filtered and all-input report totals                               | [Selection aggregates][status] across [cell ranges][cells], with overlap and unit handling                                                                      |
-| Editing                        | Typed async editing, multi-range selection, validated paste and local undo/redo                                 | [Fill handle][fill], [staged batch edits][batch], range editing, cut, HTML paste and [row reordering][row-drag]                                                 |
-| Export                         | Local and remote CSV, plus a typed single-sheet workbook for complete local tables and applied pivots           | [Multiple worksheets][excel-sheets], [Excel tables][excel-tables] and [PDF export][pdf]. Server-generated workbooks would require a separate provider contract. |
-| Filtering                      | Column menus, a visual builder for nested AND/OR groups and pivot filter descriptions                           | [Quick filtering across columns][quick-filter], [expression autocomplete][advanced-filter] and controls limited to server-supported operators                   |
-| Layout                         | [Grouped headers][column-groups] on record grids, column pinning, resizing, reordering and variable row heights | [Row pinning][row-pinning], spanning [rows][row-spanning] or [columns][spanning] and grouped headers in managed remote grids                                    |
-| Hierarchy                      | Grouping by field values and pivot record inspection                                                            | [Parent-child trees][tree] and [embedded detail grids][detail]                                                                                                  |
-| Navigation and actions         | Keyboard navigation to unloaded targets, header menus and tool panels                                           | [Find][find] with match navigation, [toolbar actions][toolbar], [server pagination][pagination] and [cell context menus][context]                               |
-| Localization and accessibility | Locale formatting, customizable messages and keyboard tests                                                     | [Packaged translations][locales] and broader assistive-technology evidence                                                                                      |
+| Area                           | Pretable 0.29.0                                                                                                | Remaining gap                                                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Find                           | Keyboard navigation by row and column, including offscreen targets                                             | [Find][find] with highlighted matches, result counts and next or previous navigation                                                                                      |
+| Filtering                      | Column menus, a nested AND/OR builder and pivot filter descriptions                                            | [Quick Filter][quick-filter] across columns, [type-ahead expressions][advanced-filter] and provider-specific operator controls                                            |
+| Selection statistics           | Distinct cell and numeric counts across authorized local ranges, plus four metrics for a single numeric column | [Configurable aggregate lists and custom status panels][status]. Remote and pivot statistics need separate scope and access rules.                                        |
+| Editing                        | Typed async edits, multi-range selection, validated paste with tiling and local undo/redo                      | [Apply one edit across a range][cells], [drag fill][fill], [staged batch edits][batch], cut, HTML paste and [row reordering][row-drag]                                    |
+| Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection.               | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                                                              |
+| Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates                            | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result                                               |
+| Analytics                      | One local row dimension, one column dimension and one to four measures with totals and drill-through           | Multiple [pivot dimensions][pivot], [custom pivot aggregations][custom-aggregation], [server pivots][remote-pivot] and version-bound server drill-through                 |
+| Export                         | Local and remote CSV, plus a typed single-sheet workbook for complete local tables and applied pivots          | [Multiple worksheets][excel-sheets], [Excel tables][excel-tables] and [PDF export][pdf]. Server-generated workbooks need a separate provider contract.                    |
+| Layout                         | Grouped headers on record grids, column pinning, resizing, reordering and variable row heights                 | [Row numbers][row-numbers], [row pinning][row-pinning], spanning [rows][row-spanning] or [columns][spanning] and [grouped headers][column-groups] in managed remote grids |
+| Hierarchy                      | Grouping by field values and pivot record inspection                                                           | [Parent-child trees][tree] and [embedded detail grids][detail]                                                                                                            |
+| Controls                       | Header menus, tool panels, cell renderers and keyboard navigation to unloaded targets                          | [Toolbar actions][toolbar], [cell context menus][context], [cell and header tooltips][tooltips] and [server pagination][pagination]                                       |
+| Localization and accessibility | Locale formatting, customizable messages and keyboard tests                                                    | [Packaged translations][locales] and broader assistive-technology evidence                                                                                                |
 
 Integrated charts and formula engines remain outside the current product
 scope. Additional framework renderers require a separate product decision.
 
+[statistics-bench]: status/milestones/2026-12-26-selection-statistics/README.md#isolated-chromium-measurements
+[statistics-review]: status/milestones/2026-12-26-selection-statistics/README.md#visual-and-browser-review
 [refresh]: https://www.ag-grid.com/react-data-grid/server-side-model-updating-refresh/
 [transactions]: https://www.ag-grid.com/react-data-grid/server-side-model-updating-transactions/
 [remote-selection]: https://www.ag-grid.com/react-data-grid/server-side-model-selection/
@@ -268,7 +290,6 @@ scope. Additional framework renderers require a separate product decision.
 [fill]: https://www.ag-grid.com/react-data-grid/cell-selection-fill-handle/
 [batch]: https://www.ag-grid.com/react-data-grid/cell-editing-batch/
 [row-drag]: https://www.ag-grid.com/react-data-grid/row-dragging/
-[excel]: https://www.ag-grid.com/react-data-grid/excel-export/
 [excel-sheets]: https://www.ag-grid.com/react-data-grid/excel-export-multiple-sheets/
 [excel-tables]: https://www.ag-grid.com/react-data-grid/excel-export-tables/
 [pdf]: https://www.ag-grid.com/react-data-grid/pdf-export/
@@ -281,10 +302,12 @@ scope. Additional framework renderers require a separate product decision.
 [column-groups]: https://www.ag-grid.com/react-data-grid/column-groups/
 [spanning]: https://www.ag-grid.com/react-data-grid/column-spanning/
 [row-spanning]: https://www.ag-grid.com/react-data-grid/row-spanning/
+[row-numbers]: https://www.ag-grid.com/react-data-grid/row-numbers/
 [row-pinning]: https://www.ag-grid.com/react-data-grid/row-pinning/
 [tree]: https://www.ag-grid.com/react-data-grid/tree-data/
 [detail]: https://www.ag-grid.com/react-data-grid/master-detail/
 [pagination]: https://www.ag-grid.com/react-data-grid/server-side-model-pagination/
+[tooltips]: https://www.ag-grid.com/react-data-grid/tooltips/
 [context]: https://www.ag-grid.com/react-data-grid/context-menu/
 [locales]: https://www.ag-grid.com/react-data-grid/localisation/
 
