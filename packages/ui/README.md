@@ -33,17 +33,17 @@ Tailwind v4 users import the same two files, plus the opt-in bridge:
 
 ## CSS API (v1 contract)
 
-`@pretable/ui` ships six CSS entrypoints. The `[data-pretable-*]` selectors `grid.css` targets and the 50 `--pretable-*` tokens the theme files define are the v1 styling contract — pretable's React components (`<Pretable>`, `<PretableSurface>`, `<LabeledGridSurface>`) emit the data attributes these stylesheets target.
+`@pretable/ui` ships six CSS entrypoints. The `[data-pretable-*]` selectors `grid.css` targets and the 58 `--pretable-*` tokens the theme files define are the v1 styling contract — pretable's React components (`<Pretable>`, `<PretableSurface>`, `<LabeledGridSurface>`) emit the data attributes these stylesheets target.
 
 ### Entrypoints
 
 Nothing here imports anything else; you compose them yourself, in this order.
 
 - `@pretable/ui/grid.css` — the grid rules, and the only file in the package that styles a grid element. Its selectors target the `[data-pretable-*]` attributes; every themeable value reads a `--pretable-*` token, so it needs a theme underneath it. Ships inside the `pretable` cascade layer.
-- `@pretable/ui/themes/pretable.css` — the house theme, and the default. Defines all 50 tokens at `:root`, with dark-mode and per-density-tier overrides.
-- `@pretable/ui/themes/excel.css` — Excel compatibility skin. Same 50 tokens; light only, with density tiers.
-- `@pretable/ui/themes/material.css` — Material compatibility skin. Same 50 tokens, with dark mode and density tiers.
-- `@pretable/ui/tailwind.css` — opt-in Tailwind v4 bridge: an `@theme inline` block that re-exports 17 of the 50 tokens as `--color-pt-*` / `--font-pt-*` utility shortcuts (`bg-pt-bg-grid`, `text-pt-accent`, `font-pt-mono`). It contains **no grid rules** — importing it instead of `grid.css` leaves the grid unstyled.
+- `@pretable/ui/themes/pretable.css` — the house theme, and the default. Defines all tokens at `:root`, with dark-mode and per-density-tier overrides.
+- `@pretable/ui/themes/excel.css` — Excel compatibility skin. Light only, with density tiers.
+- `@pretable/ui/themes/material.css` — Material compatibility skin. Supports dark mode and density tiers.
+- `@pretable/ui/tailwind.css` — opt-in Tailwind v4 bridge: an `@theme inline` block that re-exports 17 theme tokens as `--color-pt-*` / `--font-pt-*` utility shortcuts (`bg-pt-bg-grid`, `text-pt-accent`, `font-pt-mono`). It contains **no grid rules** — importing it instead of `grid.css` leaves the grid unstyled.
 - `@pretable/ui/tokens.css` — **not part of the grid contract.** A legacy `--pt-*` palette that predates this package's `--pretable-*` namespace; it defines no `--pretable-*` token and styles no grid element. Only pretable's own website consumes it. Consumer apps want a theme file, not this.
 
 Pick exactly one theme file. The theme files are unlayered and all declare at `:root`, so loading two resolves by source order token by token — and the two do not necessarily ship the same blocks (Excel has no dark mode), so the result is not "the second theme" either.
@@ -59,9 +59,9 @@ The two variables `getDensityHeights` reads:
 
 The fallbacks are hard-coded in [`src/density.ts`](./src/density.ts) and apply only when a variable is unset or is not a `<number>px` value — they are not a theme's values. Every shipped theme sets both at every density tier: `pretable` is `48px` / `52px` at standard, Excel `20px` / `24px` at its compact default.
 
-`@pretable/react` reads a third token in JS, `--pretable-group-panel-height`, and only while the drag-to-group panel is enabled. `getDensityHeights` does not cover it; the remaining 47 tokens never enter JavaScript at all.
+`@pretable/react` reads a third token in JS, `--pretable-group-panel-height`, and only while the drag-to-group panel is enabled. `getDensityHeights` does not read it. All remaining tokens are CSS-only.
 
-The full 50-token set is defined by the package-root theme files in [`themes/`](./themes/); the [token reference](https://pretable.ai/docs/theming/token-reference) lists every name with its per-theme value. Override any token at `:root` or on a scoped element to change the look.
+The theme files in [`themes/`](./themes/) define the full set. The [token reference](https://pretable.ai/docs/theming/token-reference) lists every name with its per-theme value. Override any token at `:root` or on a scoped element to change the look.
 
 ### Data-attribute hooks
 

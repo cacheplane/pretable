@@ -32,6 +32,10 @@
   --pretable-bg-selected: #d7ede2; /* [!focus] */
   --pretable-text-selected: #0b2119;
   --pretable-focus-ring: #0f7a52; /* [!focus] */
+  --pretable-find-outline: #995805;
+  --pretable-find-match: #ffedb2;
+  --pretable-find-current: #ffc85c;
+  --pretable-find-current-text: #251803;
   --pretable-text-error: #b3261e;
 
   /* --- Accent ---------------------------------------------------------------*/
@@ -148,6 +152,10 @@
   --pretable-bg-selected: #14392c;
   --pretable-text-selected: #d9f2e5;
   --pretable-focus-ring: #4fd8a5;
+  --pretable-find-outline: #ffce75;
+  --pretable-find-match: #614815;
+  --pretable-find-current: #ffc85c;
+  --pretable-find-current-text: #251803;
   --pretable-text-error: #ff8f85;
 
   --pretable-accent: #4fd8a5;
@@ -191,7 +199,7 @@
  * to a class keeps the theme contained to the wrapper div in
  * CustomThemeGrid.tsx without changing a single token's value.
  *
- * All 54 --pretable-* tokens are defined in this file, so it works as a
+ * All 58 --pretable-* tokens are defined in this file, so it works as a
  * starting point on its own — nothing here depends on a shipped theme
  * being imported first.
  */

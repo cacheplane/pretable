@@ -2038,7 +2038,7 @@ describe("grid.css cascade contract", () => {
     });
 
     test("tool-panel rules read only tokens the theme contract declares", () => {
-      // The panel must not smuggle a new --pretable-* name past the 50-token
+      // The panel must not smuggle a new --pretable-* name past the theme
       // contract: a var() that no theme declares resolves to nothing, and the
       // contract test only proves that names RESOLVE — an element-scoped
       // invention (`--pretable-tool-width: 264px` declared and read in the

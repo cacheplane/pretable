@@ -137,7 +137,7 @@ For row virtualization, the engine needs heights as numbers — to compute row `
 
 `--pretable-group-panel-height` is read only while the group panel is enabled. With the panel off the engine skips the lookup and the strip contributes zero height, so every other height is bit-for-bit what it would be without the feature.
 
-The other 47 tokens in [the theming contract](/docs/theming/token-reference) are CSS-only — they style the data-attribute selectors but don't enter JavaScript.
+The other tokens in [the theming contract](/docs/theming/token-reference) are CSS-only — they style the data-attribute selectors but don't enter JavaScript.
 
 `getDensityHeights` from `@pretable/ui` reads the first two of the three into your own code — row and header height, not the group panel. See [Density helpers](/docs/grid/density-helpers) for its fallbacks and SSR behaviour.
 

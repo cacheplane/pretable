@@ -26,6 +26,10 @@ const TOKENS = [
   "pretable-bg-selected",
   "pretable-text-selected",
   "pretable-focus-ring",
+  "pretable-find-outline",
+  "pretable-find-match",
+  "pretable-find-current",
+  "pretable-find-current-text",
   "pretable-accent",
   "pretable-row-height",
   "pretable-header-height",
@@ -299,6 +303,32 @@ describe("token contract", () => {
 
   for (const themeFile of THEME_FILES) {
     for (const mode of ["light", "dark"] as const) {
+      test(`${themeFile}: Find highlights keep text and outlines legible (${mode})`, () => {
+        const cleanup = loadCSS(path.join(THEMES_DIR, themeFile));
+        if (mode === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+        try {
+          const match = resolveToken("--pretable-find-match");
+          const outline = resolveToken("--pretable-find-outline");
+          expect(
+            contrastRatio(resolveToken("--pretable-text-cell"), match),
+          ).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(outline, match)).toBeGreaterThanOrEqual(3);
+          expect(
+            contrastRatio(outline, resolveToken("--pretable-bg-grid")),
+          ).toBeGreaterThanOrEqual(3);
+          expect(
+            contrastRatio(
+              resolveToken("--pretable-find-current-text"),
+              resolveToken("--pretable-find-current"),
+            ),
+          ).toBeGreaterThanOrEqual(4.5);
+        } finally {
+          cleanup();
+        }
+      });
+
       test(`${themeFile}: the checkbox mark is legible on its own fill (${mode})`, () => {
         // WCAG 1.4.11 puts a 3:1 floor on graphical objects, and the check mark
         // is the entire signal that a row is selected — at 1.7:1 a user sees a
