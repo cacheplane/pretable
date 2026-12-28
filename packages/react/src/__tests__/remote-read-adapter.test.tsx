@@ -10,6 +10,7 @@ import * as React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createRemoteModel } from "@pretable/core";
+import * as geometry from "../remote/remote-geometry";
 import { useRemoteReadAdapter } from "../remote/remote-read-adapter";
 import { fixture } from "./remote-fixture";
 
@@ -49,6 +50,7 @@ function Grid({
       style={{ height }}
       tabIndex={0}
       data-testid="viewport"
+      data-current={state?.snapshot === snapshot}
       data-logical={state?.scrollTop}
       data-capacity={capacity}
     >
@@ -231,12 +233,27 @@ it("restores the pending offset when the minimum viewport can fit after resize",
 it("drops retained measurements on a range revocation within the same session", async () => {
   const { model, query, read } = fixture(false, 100, 10);
   await model.setQuery(query);
+  // Exercise the gap between the first measurement and the publication
+  // of the viewport it requested, even on a fast machine.
+  const advance = geometry.advanceLayout;
+  let yielded = false;
+  vi.spyOn(geometry, "advanceLayout").mockImplementation((candidate) => {
+    if (!yielded && model.getDiagnostics().measurements > 0) {
+      yielded = true;
+      return false;
+    }
+    return advance(candidate);
+  });
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(40);
   const view = render(<Grid model={model} height={30} />);
   const viewport = view.getByTestId("viewport");
-  await waitFor(() =>
-    expect(model.getDiagnostics().measurements).toBeGreaterThan(0),
-  );
+  // During preparation the adapter ignores native scroll echoes from
+  // the old mapping. Send the user scroll only once the new one is live.
+  await waitFor(() => {
+    expect(yielded).toBe(true);
+    expect(viewport.dataset.current).toBe("true");
+    expect(model.getDiagnostics().measurements).toBeGreaterThan(0);
+  });
   read.mockResolvedValueOnce({
     ok: false,
     error: { code: "unauthorized", scope: "range" },
