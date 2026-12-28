@@ -12,18 +12,6 @@ import {
 import { columns, orders, type Order } from "./orders";
 import styles from "./orders.module.css";
 
-const initialSelection: PretableSelectionFor<typeof columns> = {
-  anchor: { rowId: "0002", columnId: "status" },
-  ranges: [
-    {
-      startRowId: "0002",
-      startColumnId: "status",
-      endRowId: "0004",
-      endColumnId: "status",
-    },
-  ],
-};
-
 // [!focus:start]
 const rangeEdit = {
   coverage: "complete",
@@ -52,6 +40,18 @@ function createOrders(locked: boolean) {
   return { model, history };
 }
 // [!focus:end]
+
+const initialSelection: PretableSelectionFor<typeof columns> = {
+  anchor: { rowId: "0002", columnId: "status" },
+  ranges: [
+    {
+      startRowId: "0002",
+      startColumnId: "status",
+      endRowId: "0004",
+      endColumnId: "status",
+    },
+  ],
+};
 
 type Grid = PretableSurfaceGrid<Order, string, typeof columns>;
 
