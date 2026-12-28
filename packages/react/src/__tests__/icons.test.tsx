@@ -15,6 +15,9 @@ import {
   OverflowIcon,
   SortAscIcon,
   SortDescIcon,
+  UndoIcon,
+  RedoIcon,
+  RangeEditIcon,
 } from "../icons";
 
 const ICONS = [
@@ -32,6 +35,9 @@ const ICONS = [
   ["OverflowIcon", OverflowIcon],
   ["SortAscIcon", SortAscIcon],
   ["SortDescIcon", SortDescIcon],
+  ["UndoIcon", UndoIcon],
+  ["RedoIcon", RedoIcon],
+  ["RangeEditIcon", RangeEditIcon],
 ] as const;
 
 describe("icon set", () => {

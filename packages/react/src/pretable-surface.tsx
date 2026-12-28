@@ -459,6 +459,13 @@ import {
 import { useCompositionGuard } from "./editors/editor-keyboard";
 import { parseDraftForType } from "./editors/type-parsing";
 import { waitForLease } from "./history/wait";
+import {
+  assertRangeEdit,
+  type PretableRangeEdit,
+  type RangeEditRequest,
+} from "./range-edit";
+import { useRangeEdit } from "./range-edit/use-range-edit";
+import { RangeEditAction } from "./range-edit/range-edit-action";
 import { HistoryControls } from "./history/history-controls";
 import { useHistory, historyShortcut } from "./history/use-history";
 import { pasteWithHistory } from "./history/paste";
@@ -624,6 +631,36 @@ export interface RowSelectionColumnConfig {
  * @public
  */
 export interface PretableSurfaceMessages {
+  /** Range review controls, explanations and feedback. IDs only accompany authorized targets. */
+  rangeEditLabel?: (args: {
+    /** The built-in text for this part, so callers can override just one label. */
+    defaultLabel?: string;
+    part:
+      | "action"
+      | "unavailable"
+      | "targets"
+      | "mixed"
+      | "true"
+      | "false"
+      | "cancel"
+      | "apply"
+      | "close"
+      | "checking"
+      | "hint"
+      | "invalid"
+      | "locked"
+      | "stale"
+      | "limit"
+      | "changed"
+      | "unchanged";
+    column?: string;
+    count?: number;
+    /** Only supplied for the hint after a deliberate change. */
+    draft?: string | boolean;
+    firstId?: PretableRowId;
+    lastId?: PretableRowId;
+    rowId?: PretableRowId;
+  }) => string;
   /** Name of the history action, including its next gesture when available. */
   historyAction?: (args: {
     direction: "undo" | "redo";
@@ -1632,9 +1669,11 @@ export interface PretableSurfaceSharedProps<
 
 /** The application owns either legacy callbacks or one confirmed local writer. @public */
 export type PretableRowsWriter<Row extends object, Id extends PretableRowId> =
-  | { readonly history?: never }
+  | { readonly rangeEdit?: never; readonly history?: never }
   | {
       readonly history: PretableHistoryController<Row, Id, "rows">;
+      /** Allow reviewed, atomic edits of one displayed local column. */
+      readonly rangeEdit?: PretableRangeEdit;
       readonly model?: never;
       readonly beforeRowChange?: never;
       readonly onRowChange?: never;
@@ -1729,10 +1768,12 @@ export type PretableSurfaceModelProps<
     changes: readonly PretableSurfaceRowChange<TRow, TRowId, TColumns>[],
   ) => void | Promise<void>;
 } & (
-    | { readonly history?: never }
+    | { readonly rangeEdit?: never; readonly history?: never }
     | {
         /** Bind the grid to the controller for this local model. */
         readonly history: PretableModelHistoryController<TRow, TRowId>;
+        /** Allow reviewed, atomic edits of one displayed local column. */
+        readonly rangeEdit?: PretableRangeEdit;
         readonly resultMeta?: never;
         readonly processing?: { filter?: "engine"; sort?: "engine" };
       }
@@ -2029,6 +2070,7 @@ function selectedRowIdsKey(
 
 const EMPTY_COLUMNS: never[] = [];
 const EMPTY_ROWS: never[] = [];
+const EMPTY_RANGES: never[] = [];
 
 /**
  * Read-only grid surface for a managed provider or an external remote model.
@@ -2114,6 +2156,7 @@ function LocalSurface<
   onCollapsedColumnGroupIdsChange,
   model,
   history,
+  rangeEdit,
   beforeRowChange,
   onRowChange,
   query,
@@ -2368,6 +2411,13 @@ function LocalSurface<
       exportFailedAnnouncement:
         messages?.exportFailedAnnouncement ??
         defaultMessages.exportFailedAnnouncement,
+      rangeEditLabel: messages?.rangeEditLabel
+        ? (args) =>
+            messages.rangeEditLabel!({
+              ...args,
+              defaultLabel: defaultMessages.rangeEditLabel(args),
+            })
+        : defaultMessages.rangeEditLabel,
       historyAction: messages?.historyAction ?? defaultMessages.historyAction,
       historyAnnouncement:
         messages?.historyAnnouncement ?? defaultMessages.historyAnnouncement,
@@ -2872,6 +2922,8 @@ function LocalSurface<
       } as PretableColumn<TRow>;
     });
   }, [columns, model, beginReaders]);
+  if (rangeEdit !== undefined)
+    assertRangeEdit(rangeEdit, authoritativeColumns, history);
   const [valueFormatterCache] = useState(createValueFormatterCache);
   const valueFormatters = useMemo(
     () => valueFormatterCache.resolve(authoritativeColumns, locale),
@@ -3464,6 +3516,7 @@ function LocalSurface<
   // Event handlers and retained handles must see the last committed gate,
   // even when a model notification has not yet reached React.
   const commandsAllowed = useRef<() => boolean>(() => false);
+  const staleCells = useRef(false);
   const emitSelectionChange = (next: PretableSelectionState) => {
     if (!commandsAllowed.current()) return;
     onSelectionChange?.(
@@ -4171,7 +4224,7 @@ function LocalSurface<
       if (commandsAllowed.current()) indexedGrid.clearSelection();
     };
     facade.beginEdit = (input: Parameters<typeof indexedGrid.beginEdit>[0]) => {
-      if (!commandsAllowed.current()) return;
+      if (!commandsAllowed.current() || staleCells.current) return;
       cancelControllerEdit();
       beginEditWithSession(input, false);
     };
@@ -5336,7 +5389,8 @@ function LocalSurface<
     rowId: PretableRowId,
     column: PretableColumn<TRow>,
   ) => {
-    if (!column.editable || !commandsAllowed.current()) return;
+    if (!column.editable || staleCells.current || !commandsAllowed.current())
+      return;
     const editing = grid.getSnapshot().editing;
     if (editing) {
       // A FAILED edit on this same cell (validate reject leaves status
@@ -5396,7 +5450,7 @@ function LocalSurface<
 
   const handlePaste = useCallback(
     (event: ClipboardEvent) => {
-      if (!commandsAllowed.current()) return;
+      if (!commandsAllowed.current() || staleCells.current) return;
       const onPasteFn = onPasteRef.current;
       const ownsExplicitWrites = model !== undefined;
       if (!onPasteFn && !ownsExplicitWrites && !history) return;
@@ -6092,7 +6146,8 @@ function LocalSurface<
 
   const capability = indexed.rowModel.ɵquickFilter;
   const completeLocalTable =
-    (selectionStatistics !== undefined ||
+    (rangeEdit !== undefined ||
+      selectionStatistics !== undefined ||
       find !== undefined ||
       capability !== undefined) &&
     !pivotView.visible &&
@@ -6127,7 +6182,9 @@ function LocalSurface<
       ? "unavailable"
       : indexed.status.kind === "rebuilding" ||
           (summarySnapshot !== rowModelSnapshot &&
-            (!capability ||
+            // Releasing the final summary can leave the renderer holding
+            // the previous object for exactly the same data revision.
+            ((!capability && !(rangeEdit && !summaryCount)) ||
               summarySnapshot.revision !== rowModelSnapshot.revision))
         ? "rebuilding"
         : "ready";
@@ -6138,7 +6195,7 @@ function LocalSurface<
   // Layout writes are committed just before binding. Include newly folded
   // leaves in the exclusion set even on that first render.
   const folded =
-    showQuick && groupHeaders.collapsed.size
+    (showQuick || rangeEdit) && groupHeaders.collapsed.size
       ? groupMask(
           groupHeaders.tree.groups,
           groupHeaders.collapsed,
@@ -6190,17 +6247,121 @@ function LocalSurface<
     (summarySnapshot !== rowModelSnapshot &&
       (!!summarySnapshot.ɵquickFilterScope ||
         !!rowModelSnapshot.ɵquickFilterScope));
-  const commandsBlocked = suppressResults || quick.blocked;
-  const resultPhase =
+  const basePhase =
     suppressResults || (quick.blocked && !quick.busy)
       ? "unavailable"
       : quick.busy
         ? "rebuilding"
         : localPhase;
+  const scrollRevealRef = useRef<{
+    /**
+     * `visibleRowRefKey(focus.ref)`, not the flat `rowId`.
+     *
+     * A header cursor HAS no `rowId` — see the facade snapshot's derivation —
+     * so keying this on one would take the `null` bail below and skip the
+     * HORIZONTAL reveal, which the header needs just as much as the body:
+     * arrowing right along the header must bring the column into view.
+     */
+    refKey: string;
+    columnId: string;
+    /** `scrollTop` writes made for this address; see MAX_SCROLL_REVEAL_WRITES. */
+    writes: number;
+    /** Vertically resolved — nothing this effect can usefully do any more. */
+    settled: boolean;
+  } | null>(null);
+  const scrollRevealColumnIdRef = useRef<string | null>(null);
+
+  const showRange = rangeEdit !== undefined && completeLocalTable;
+  const selectedRange =
+    rangeEdit && hostSelection
+      ? {
+          ranges: hostSelection.ranges.map(inflateIndexedRange),
+          anchor: hostSelection.anchor,
+        }
+      : indexedSnapshot.selection;
+  const range = useRangeEdit<TRow>({
+    grant: rangeEdit,
+    model: indexed.rowModel,
+    snapshot: rowModelSnapshot,
+    displayed: columnsInVisualOrder,
+    folded,
+    completeLocalTable: showRange,
+    ready:
+      basePhase === "ready" &&
+      (!summaryCount || summarySnapshot === rowModelSnapshot) &&
+      !snapshot.editing &&
+      !pivotView.drawer &&
+      (!dataState || dataState.phase === "idle"),
+    history: history as
+      PretableHistoryController<TRow, PretableRowId> | undefined,
+    actions: historyActions as Parameters<
+      typeof useRangeEdit<TRow>
+    >[0]["actions"],
+    status: historySnapshot,
+    beforeRowChange: beforeRowChange as RangeEditRequest<
+      TRow,
+      PretableRowId
+    >["beforeRowChange"],
+    rows,
+    selected: selectedRange,
+    controlled: !!hostSelection,
+    readSelection: () =>
+      hostSelection ? selectedRange : indexedGrid.getState().selection,
+    current:
+      snapshot.focus.ref?.kind === "data" && snapshot.focus.columnId !== null
+        ? { rowId: snapshot.focus.ref.rowId, columnId: snapshot.focus.columnId }
+        : null,
+    isCurrent: () => {
+      const state = indexed.rowModel.getState();
+      const layout = indexedGrid.getState();
+      return (
+        state.status.kind === "ready" &&
+        state.snapshot === rowModelSnapshot &&
+        !layout.editing &&
+        layout.columnLayout === indexedSnapshot.columnLayout &&
+        layout.hideGroupedColumns === indexedSnapshot.hideGroupedColumns
+      );
+    },
+    publish: (next) => {
+      if (!hostSelection)
+        indexedGrid.setSelection({
+          ...next,
+          rows: indexedGrid.getState().selection.rows,
+        });
+      onSelectionChange?.({
+        ranges: next.ranges.map(flattenIndexedRange),
+        anchor: next.anchor,
+      } as PretableSelectionFor<TColumns, TRowId>);
+    },
+    returnFocus: (target, park) => {
+      if (park) {
+        viewportRef.current?.focus({ preventScroll: true });
+        focusFollowAddressRef.current = null;
+        scrollRevealRef.current = null;
+        scrollRevealColumnIdRef.current = null;
+      }
+      if (
+        !target ||
+        rowModelSnapshot.dataIndexOf({ kind: "data", rowId: target.rowId }) < 0
+      )
+        return;
+      const ref = { kind: "data" as const, rowId: target.rowId };
+      if (state?.focus === undefined)
+        indexedGrid.setFocus({ ref, columnId: target.columnId });
+      emitFocusChange(ref, target.columnId);
+    },
+    announce: announceHistory,
+    label: effectiveMessages.rangeEditLabel,
+    formatHistory: effectiveMessages.historyAnnouncement,
+    track: trackApplicationWrite,
+  });
+  const commandsBlocked = suppressResults || quick.blocked || range.busy;
+  const resultPhase = range.pending ? "rebuilding" : basePhase;
   useInsertionEffect(() => {
     const currentModel = indexed.rowModel;
+    staleCells.current = range.staleSelection;
     commandsAllowed.current = () => {
-      if (commandsBlocked) return false;
+      if (commandsBlocked || range.blocked()) return false;
       if (!capability) return true;
       const current = currentModel.getState();
       const layout = indexedGrid.getState();
@@ -6272,7 +6433,8 @@ function LocalSurface<
   // Read the engine after the host's layout write-back and column group
   // reconciliation. A declined or deferred callback leaves this slice intact,
   // without replacing the anchor the engine needs for the next drag event.
-  const controlledSelection = showStatistics ? hostSelection : undefined;
+  const controlledSelection =
+    showStatistics || showRange ? hostSelection : undefined;
   const fold = controlledSelection ? groupHeaders.collapsed : undefined;
   const priorFold = useRef(fold);
   const acceptedRanges = useSyncExternalStore(
@@ -6286,18 +6448,25 @@ function LocalSurface<
     if (fold && fold !== priorFold.current) writeHostSelection();
     priorFold.current = fold;
     acceptedCells.set(
-      controlledSelection ? indexedGrid.getState().selection.ranges : undefined,
+      range.staleSelection
+        ? EMPTY_RANGES
+        : controlledSelection
+          ? indexedGrid.getState().selection.ranges
+          : undefined,
     );
   }, [
     acceptedCells,
+    range.staleSelection,
     controlledSelection,
     indexedGrid,
     rowModelSnapshot,
     fold,
     writeHostSelection,
   ]);
-  const paintRanges =
-    (controlledSelection && acceptedRanges) ?? indexedSnapshot.selection.ranges;
+  const paintRanges = range.staleSelection
+    ? EMPTY_RANGES
+    : ((controlledSelection && acceptedRanges) ??
+      indexedSnapshot.selection.ranges);
   const { fullySelectedRowIds, indeterminateRowIds } = useMemo<{
     fullySelectedRowIds: Set<PretableRowId>;
     indeterminateRowIds: Set<PretableRowId>;
@@ -6473,13 +6642,9 @@ function LocalSurface<
   // Per-cell selection check. Materializing a 27k-key Set on Cmd+A was the
   // bottleneck — instead, scan the (typically ≤3) ranges per visible cell,
   // and only the ~18 actually-rendered cells call this.
-  const isCellSelected = useCallback(
+  const inCellRange = useCallback(
     (rowId: PretableRowId, columnId: string): boolean => {
       const ranges = paintRanges;
-      // The SEPARATE sparse row-selection program the checkbox column drives.
-      // It never depended on a range's endpoints resolving and is untouched by
-      // eviction; it stays exactly where it was, ahead of everything below.
-      if (indexedGrid.isRowSelected(rowId)) return true;
       if (ranges.length === 0) return false;
       // The synthetic row-select cell is never painted as part of a cell
       // range, only as a checkbox — the guard the old `idxById` lookup did.
@@ -6505,13 +6670,7 @@ function LocalSurface<
       }
       return false;
     },
-    [
-      dataColumnIndex,
-      indexedGrid,
-      rowModelSnapshot,
-      selectionWindow,
-      paintRanges,
-    ],
+    [dataColumnIndex, rowModelSnapshot, selectionWindow, paintRanges],
   );
 
   useLayoutEffect(() => {
@@ -6592,7 +6751,7 @@ function LocalSurface<
   // An immediate controlled response to Close has already written the new
   // address in layout. Wait for that snapshot before focusing or revealing:
   // focusing the old node would dispatch a second request via keyboard entry.
-  const controlledFind = showFind && state?.focus !== undefined;
+  const controlledFind = (showFind || showRange) && state?.focus !== undefined;
   const staleFindFocus = useCallback(
     () =>
       controlledFind &&
@@ -6743,6 +6902,7 @@ function LocalSurface<
     cellNode.focus({ preventScroll: true });
   }, [
     staleFindFocus,
+    range.focusSequence,
     finder.isOpen,
     focusedColumnId,
     focusedRowId,
@@ -6764,24 +6924,6 @@ function LocalSurface<
   // Deliberately does NOT call `grid.setViewport`: assigning scroll fires a
   // native `scroll` event, and the existing `onScroll` handler already feeds
   // the engine. Reporting it here as well would double-report.
-  const scrollRevealRef = useRef<{
-    /**
-     * `visibleRowRefKey(focus.ref)`, not the flat `rowId`.
-     *
-     * A header cursor HAS no `rowId` — see the facade snapshot's derivation —
-     * so keying this on one would take the `null` bail below and skip the
-     * HORIZONTAL reveal, which the header needs just as much as the body:
-     * arrowing right along the header must bring the column into view.
-     */
-    refKey: string;
-    columnId: string;
-    /** `scrollTop` writes made for this address; see MAX_SCROLL_REVEAL_WRITES. */
-    writes: number;
-    /** Vertically resolved — nothing this effect can usefully do any more. */
-    settled: boolean;
-  } | null>(null);
-  const scrollRevealColumnIdRef = useRef<string | null>(null);
-
   // Find borrows the two-axis reveal, never the engine cursor. Each new
   // request gets a fresh convergence budget, even on a repeated column.
   const findRevealRef = useRef<typeof scrollRevealRef.current>(null);
@@ -6978,6 +7120,7 @@ function LocalSurface<
     if (hit) findScroll.current = { top: el.scrollTop, left: el.scrollLeft };
   }, [
     staleFindFocus,
+    range.focusSequence,
     finder.isOpen,
     finder.reveal,
     snapshot.viewport.scrollTop,
@@ -7215,6 +7358,7 @@ function LocalSurface<
       decimal={findFormat.decimal}
       labelForColumn={labelForColumn}
       disabled={
+        range.busy ||
         quick.blocked ||
         !!snapshot.editing ||
         !!filterOpenState ||
@@ -7244,7 +7388,7 @@ function LocalSurface<
   const scrollViewport = (
     <div
       aria-colcount={drawnColumns.length}
-      aria-busy={quick.busy || undefined}
+      aria-busy={quick.busy || range.pending || undefined}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       aria-multiselectable="true"
@@ -7315,6 +7459,10 @@ function LocalSurface<
       onCompositionStartCapture={composition.onCompositionStart}
       onCompositionEndCapture={composition.onCompositionEnd}
       onKeyDown={(event) => {
+        if (range.blocked()) {
+          event.preventDefault();
+          return;
+        }
         if (pivotView.visible || composition.isComposing(event)) return;
         if (
           event.key === "ArrowUp" &&
@@ -7447,7 +7595,7 @@ function LocalSurface<
         ) {
           event.preventDefault();
           const authorized = commandsAllowed.current;
-          if (!authorized()) return;
+          if (!authorized() || range.staleSelection) return;
           const currentSelection = indexedGrid.getState().selection;
           const copyColumns = columnsInVisualOrder.filter(
             (column) => column.id !== ROW_SELECT_COLUMN_ID,
@@ -7579,7 +7727,11 @@ function LocalSurface<
           event.preventDefault();
           return;
         }
-        if (!snapshot.editing && commandsAllowed.current()) {
+        if (
+          !snapshot.editing &&
+          commandsAllowed.current() &&
+          !range.staleSelection
+        ) {
           // Editing entry (Enter / F2 / type-to-replace). A HEADER cursor is
           // `-1` — there is no cell under it to edit — so `focusAddr` stays
           // null and every begin-edit trigger below declines. That is what
@@ -8732,7 +8884,15 @@ function LocalSurface<
                   (keyboardEntryTabStop !== null &&
                     keyboardEntryTabStop.renderId === id &&
                     keyboardEntryTabStop.columnId === column.id);
-                const cellIsSelected = isCellSelected(rowId, column.id);
+                // Checked rows share the selection fill, never the range outline.
+                const checked = indexedGrid.isRowSelected(rowId);
+                const outline =
+                  range.outline?.column.id === column.id
+                    ? range.outline
+                    : undefined;
+                const inRange =
+                  (!checked || !!outline) && inCellRange(rowId, column.id);
+                const cellIsSelected = checked || inRange;
                 const cellEdit =
                   snapshot.editing &&
                   snapshot.editing.rowId === rowId &&
@@ -8813,6 +8973,15 @@ function LocalSurface<
                       isRowSelectCell ? "true" : undefined
                     }
                     data-pretable-selected={cellIsSelected ? "true" : "false"}
+                    data-pretable-range-edge={
+                      inRange && outline
+                        ? rowId === outline.firstId
+                          ? "start"
+                          : rowId === outline.lastId
+                            ? "end"
+                            : "middle"
+                        : undefined
+                    }
                     data-pretable-edit-status={cellEdit?.status}
                     key={`${id}:${column.id}`}
                     onClick={(event) => {
@@ -8852,7 +9021,11 @@ function LocalSurface<
                       // click toggles (a hidden begin() here would strand an
                       // active edit with no editor rendered).
                       if (column.type === "boolean") return;
-                      if (column.editable && commandsAllowed.current()) {
+                      if (
+                        column.editable &&
+                        !range.staleSelection &&
+                        commandsAllowed.current()
+                      ) {
                         void editController.begin({
                           rowId: rowId as unknown as string,
                           columnId: column.id,
@@ -9452,7 +9625,7 @@ function LocalSurface<
       {viewportWithDataState}
       {summaryCount > 0 && summaries ? (
         <SummaryRows
-          summaries={suppressResults ? {} : resolvedSummaries}
+          summaries={suppressResults || range.pending ? {} : resolvedSummaries}
           descriptors={summaries}
           columnCount={drawnColumns.length}
           columns={renderSnapshot.columns}
@@ -9531,6 +9704,8 @@ function LocalSurface<
   const controls =
     !pivotView.visible && historyActions && historySnapshot ? (
       <HistoryControls
+        rangeAction={showRange ? <RangeEditAction state={range} /> : undefined}
+        rangeRefusal={range.refused}
         snapshot={
           commandsBlocked
             ? { ...historySnapshot, canUndo: false, canRedo: false }

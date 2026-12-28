@@ -91,3 +91,32 @@ createModelHistory(model, writer);
 const mixed = { ...options, write: () => undefined };
 // @ts-expect-error the synchronous app confirmation hook also conflicts
 createModelHistory(model, mixed);
+
+const guard: import("@pretable/core").PretableHistoryRangeEdit<number> = {
+  columnId: "amount",
+  key: "amount",
+  isCurrent: () => true,
+  validate: ({ fields }) => fields.length === 2,
+};
+history.begin("edit", guard);
+createRowsHistory<Holding, number>({
+  ...writer,
+  compareAndSwapRange(batch) {
+    const all: import("@pretable/core").PretableHistoryRangeBatch<
+      Holding,
+      number
+    > = batch;
+    // @ts-expect-error Captured versions and IDs cannot be changed.
+    all.targets[0].rowId = 3;
+    return (
+      all.isCurrent() &&
+      all.targets.every((t) => rows.get(t.rowId) === t.version) &&
+      this.compareAndSwap(batch)
+    );
+  },
+});
+createRowsHistory({
+  ...writer,
+  // @ts-expect-error The range swap must be synchronous.
+  compareAndSwapRange: async () => true,
+});

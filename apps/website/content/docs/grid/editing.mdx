@@ -12,6 +12,106 @@ This example uses `onRowChange` and keeps the draft open while the save runs.
 
 <Example id="async-cell-editing" />
 
+## Apply to selection
+
+Orders 0002–0004 already have their **Status** cells selected. Choose
+**Apply to selection**, pick **Ready** and choose **Apply**. The Pending
+filter leaves orders 0001 and 0005 in view. Order 0005 has a blank amount,
+so **Matching rows** falls from $160 to $100 while **All rows** stays at $160.
+
+<Example id="range-editing" />
+
+Choose **Undo edit** to bring back the three orders and their selection.
+**Redo edit** moves them out of view again. The filter stays in place.
+To make your own range, click a Status cell and hold Shift while pressing
+the up or down arrow.
+
+Check **Lock 0003** and try applying **Ready** again. The grid refuses the
+whole change and all five orders remain Pending. Choose **Close**, then
+**Reset** to try again. Changing the lock or resetting starts a fresh
+example with an empty history.
+
+### Enable range editing
+
+Pass `rangeEdit` and a matching [history controller](/docs/grid/undo-redo)
+to `Pretable` or `PretableSurface`. The example uses `createModelHistory`
+with a local row model. Open **Code** for the column definitions and setup.
+
+```tsx
+<PretableSurface
+  ariaLabel="Orders"
+  model={model}
+  history={history}
+  rangeEdit={{ coverage: "complete", columnIds: ["status"], generation: 0 }}
+  viewportHeight={380}
+/>
+```
+
+- Set `coverage: "complete"` only when all records are available locally and
+  the grid processes them locally. Manual windows, managed remote data,
+  external processing, pivot output and drill-through are unsupported.
+- List each permitted column once in `columnIds`. Only include fields the
+  user may read and edit. Keep masked values out of the list. Selection,
+  search and export permissions grant no edit access.
+- Start `generation` at a nonnegative integer and increase it whenever
+  permissions or value semantics change. Replace and dispose of the old
+  controller when the access scope changes. Use the history policy to
+  authorize edits and replay, including changes to filtered-out records.
+
+Use a direct, editable field created with `column.accessor("status", …)`.
+The built-in text, number, date, enum and boolean editors support one
+nonempty scalar value. Use the same permitted enum choices for every
+target. For booleans choose true or false explicitly. Identity fields,
+computed setters and columns with `renderEditor` or `formatEditValue`
+are excluded.
+
+### Review and recovery
+
+Select one contiguous range of 2–16 data cells in one visible column.
+The grid includes offscreen records in display order and skips group
+headings and filtered or collapsed records. Checked rows, whole rows,
+Select All and separate ranges do not qualify. If only one data column
+is visible, selecting every row in it counts as Select All.
+In controlled mode, pass
+the accepted selection back through `state.selection`. The 1 MiB
+preparation limit can reject a smaller range. Select fewer cells and retry.
+
+Only **Apply** submits the draft. **Cancel** or Escape stops the request
+until confirmation, including during validation. Correct invalid input in
+the dialog. If an order is locked, a record changes or the selection goes
+stale, the entire edit fails. Close the dialog, resolve the conflict and
+review the current selection again. The grid checks every target, even
+one that already has the new value. Only changed fields enter history.
+An ordinary [paste](/docs/grid/paste) can still accept some cells and reject others.
+
+### Application-owned rows
+
+With `createRowsHistory`, supply `compareAndSwapRange` alongside the
+[ordinary store callbacks](/docs/grid/undo-redo#application-owned-rows).
+The following example uses a private `Map` of immutable orders and the
+default version token, which is the row object itself.
+
+```ts
+compareAndSwapRange(batch) {
+  if (!batch.isCurrent()) return false;
+  for (const { rowId, version } of batch.targets) {
+    if (ordersById.get(rowId) !== version) return false;
+  }
+  for (const { rowId, row } of batch.rows) {
+    ordersById.set(rowId, row);
+  }
+  return true;
+}
+```
+
+Call `batch.isCurrent()` once, then check every version in `batch.targets`,
+including unchanged rows. If you supply `getVersion`, compare the corresponding
+stored tokens instead. Replace all changed `batch.rows` in the same synchronous
+operation. Run no callbacks between the guard, the version checks and the
+atomic swap. Return `false` without writing if any check fails. Notify
+subscribers only after `confirm()` succeeds. Undo and Redo use the ordinary
+`compareAndSwap` path.
+
 ## The controlled model
 
 Set editable columns and publish the proposed row through your state. Return a

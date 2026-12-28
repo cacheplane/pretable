@@ -1,0 +1,121 @@
+.orders {
+  container: orders / inline-size;
+  position: relative;
+  --pretable-radius-frame: 14px;
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: var(--pretable-radius-frame);
+  background: var(--pretable-bg-grid);
+}
+
+.toolbar,
+.hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-inline: 16px;
+  color: var(--pretable-text-header);
+  font: 12px/1.4 var(--pretable-font-sans);
+}
+
+.toolbar {
+  justify-content: space-between;
+  padding-block: 8px 0;
+}
+
+.title,
+.actions,
+.actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.actions label,
+.actions button {
+  min-block-size: 34px;
+  cursor: pointer;
+}
+
+.actions input {
+  margin: 0;
+  inline-size: 16px;
+  block-size: 16px;
+  accent-color: var(--pretable-accent);
+}
+
+.actions button {
+  padding-inline: 12px;
+  border: 1px solid var(--pretable-rule-strong);
+  border-radius: var(--pretable-radius-control);
+  color: var(--pretable-text-cell);
+  background: var(--pretable-bg-grid);
+  font: inherit;
+}
+
+.actions button:hover {
+  background: var(--pretable-bg-header);
+}
+
+@media (pointer: coarse) {
+  .actions label,
+  .actions button {
+    min-block-size: 44px;
+  }
+}
+
+.title svg {
+  color: var(--pretable-focus-ring);
+}
+
+.title strong {
+  color: var(--pretable-text-cell);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.hint {
+  justify-content: space-between;
+  padding-block: 12px;
+}
+
+.orders [data-pretable-history] {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  font-size: 13px;
+}
+
+.orders [data-pretable-scroll-viewport] {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.orders [data-pretable-header-cell][data-pretable-column-id="status"] {
+  padding-right: 26px;
+}
+
+.pending:not([data-pretable-edit-status])::before {
+  content: "";
+  flex: none;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: var(--pretable-warning);
+}
+
+@container orders (width < 380px) {
+  .orders [data-pretable-summary-wrapper],
+  .orders [data-pretable-scroll-viewport] {
+    --pretable-cell-padding-x: 8px;
+  }
+}
+
+[data-example-pane]:has([role="tabpanel"][aria-hidden="false"] > .orders) {
+  height: auto !important;
+}
+
+[role="tabpanel"]:has(> .orders) {
+  position: relative;
+}

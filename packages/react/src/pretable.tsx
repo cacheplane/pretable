@@ -254,6 +254,7 @@ export function Pretable<
         PretableSurfaceModelProps<TRow, TRowId, TColumns>,
         "viewportHeight" | "viewportStyle"
       > & {
+        readonly rangeEdit?: never;
         readonly history?: never;
       } & (
           | { readonly quickFilter: true }
@@ -303,7 +304,7 @@ export function Pretable<
     | (Omit<
         PretableSurfaceModelProps<TRow, TRowId, TColumns>,
         "viewportHeight" | "viewportStyle"
-      > & { readonly history?: never }),
+      > & { readonly rangeEdit?: never; readonly history?: never }),
 ): ReactElement {
   const viewport = {
     viewportStyle: BENCHMARK_VIEWPORT_STYLE,

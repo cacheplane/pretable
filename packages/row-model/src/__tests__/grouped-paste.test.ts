@@ -166,3 +166,108 @@ test.each([false, true])(
     model.dispose();
   },
 );
+
+for (const method of ["applyTransaction", "setRows"] as const) {
+  test.each([false, true])(
+    method + " batches sorted filter exits across nested groups (all=%s)",
+    (aggregateFilteredRows) => {
+      const rows = Array.from({ length: 320 }, (_, id) => ({
+        id,
+        region: id < 128 ? "east" : "west",
+        team: String(Math.floor(id / 64)),
+        score: 1 + (id % 13),
+      }));
+      const options = {
+        transitionClock: () => 0,
+        transitionMaxUnitsPerSlice: 10_000,
+        columns,
+        aggregateFilteredRows,
+        initialExpansion: { kind: "expanded" },
+        query: {
+          rowGroups: [{ columnId: "region" }, { columnId: "team" }],
+          sort: [{ columnId: "score", direction: "desc" }],
+          filters: [{ columnId: "score", operator: "gt", value: 0 }],
+        },
+      } as const;
+      const { model, diagnostics } = createInstrumentedLocalRowModel({
+        rows,
+        ...options,
+      });
+      const collapsed = model
+        .getState()
+        .snapshot.range(0, 400)
+        .find((entry) => entry.kind === "group" && entry.value === "2");
+      if (collapsed?.kind !== "group") throw new Error("expected group");
+      model.setGroupExpanded(collapsed.groupId, false);
+      model.acquireSummaryScopes!(["all", "filtered"]);
+      const before = model.getState().snapshot;
+      const priorRows = before.range(0, before.visibleRowCount);
+      // Drain the east subtree, partially drain both a collapsed and an
+      // expanded leaf, and leave the last sibling untouched.
+      const nextRows = rows.map((row) =>
+        row.id < 128 || (row.id < 256 && row.id % 2)
+          ? { ...row, score: -row.score }
+          : row,
+      );
+      const update = nextRows
+        .filter((row) => row !== rows[row.id])
+        .map(({ id, score }) => ({ id, changes: { score } }))
+        .reverse();
+      diagnostics.resetWork();
+      if (method === "applyTransaction") model.applyTransaction({ update });
+      else model.setRows(nextRows);
+      const work = diagnostics.read().work;
+      const next = model.getState().snapshot;
+      const rebuilt = createInstrumentedLocalRowModel({
+        rows: nextRows,
+        ...options,
+      }).model;
+      rebuilt.setGroupExpanded(collapsed.groupId, false);
+      rebuilt.acquireSummaryScopes!(["all", "filtered"]);
+      const expected = rebuilt.getState().snapshot;
+      const expectedRows = expected.range(0, expected.visibleRowCount);
+      expect(next.range(0, next.visibleRowCount)).toEqual(expectedRows);
+      expect(next.visibleDataRowCount).toBe(expected.visibleDataRowCount);
+      for (let i = 0; i < expected.visibleDataRowCount; i++) {
+        const data = expected.dataRowAt(i)!;
+        expect(next.dataRowAt(i)).toEqual(data);
+        expect(next.dataIndexOf({ kind: "data", rowId: data.rowId })).toBe(i);
+      }
+      for (const scope of ["all", "filtered"] as const) {
+        const summary = expected.getSummary!(scope);
+        expect(summary).toBeDefined();
+        expect(next.getSummary!(scope)?.values).toEqual(summary!.values);
+      }
+      expect(before.range(0, before.visibleRowCount)).toEqual(priorRows);
+      if (method === "applyTransaction") {
+        const changes = model.changesSince(before.revision);
+        if (changes.kind !== "changes")
+          throw new Error("expected incremental changes");
+        const replay = [...priorRows];
+        for (const op of changes.changes[0]!.operations) {
+          if (op.kind === "remove") {
+            expect(before.indexOf(op.ref)).toBe(op.previousIndex);
+            replay.splice(op.previousIndex, 1);
+          } else if (op.kind === "update") {
+            expect(next.indexOf(op.ref)).toBe(op.index);
+            replay[op.index] = next.rowAt(op.index)!;
+          } else throw new Error("unexpected structural change");
+        }
+        expect(replay).toEqual(expectedRows);
+      }
+      // Six touched groups, including measured tree paths. No per-row
+      // replacement of the group nodes or their ancestors.
+      expect(work.groupNodesCopied).toBeLessThanOrEqual(6 * 10);
+      // A shared transient per leaf copies each resident node at most once.
+      expect(work.orderNodesCopied).toBeLessThanOrEqual(4 * 64);
+      expect(work.rowsEvaluated).toBe(update.length);
+      // Retained group state must also work after the drained groups return.
+      model.setRows(rows);
+      const restored = model.getState().snapshot;
+      expect(restored.range(0, restored.visibleRowCount)).toEqual(priorRows);
+      expect(next.range(0, next.visibleRowCount)).toEqual(expectedRows);
+      model.dispose();
+      rebuilt.dispose();
+    },
+  );
+}
