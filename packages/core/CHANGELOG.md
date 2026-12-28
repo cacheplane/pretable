@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.32.0
+
+### Minor Changes
+
+- Apply one value to a selection in a single editable column on a complete local grid. Opt in with `rangeEdit` and history to review the selection, validate every target and undo or redo the whole change in one step. ([#692](https://github.com/cacheplane/pretable/pull/692))
+
 ## 0.31.0
 
 ### Minor Changes

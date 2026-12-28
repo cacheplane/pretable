@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.32.0
+
+### Minor Changes
+
+- Apply one value to a selection in a single editable column on a complete local grid. Opt in with `rangeEdit` and history to review the selection, validate every target and undo or redo the whole change in one step. ([#692](https://github.com/cacheplane/pretable/pull/692))
+
+### Patch Changes
+
+- Updated dependencies [[`71f67a4`](https://github.com/cacheplane/pretable/commit/71f67a4ba8400210850572bbeb23f47b3757b78f)]:
+  - @pretable/core@0.32.0
+  - @pretable/ui@0.32.0
+
 ## 0.31.0
 
 ### Minor Changes
