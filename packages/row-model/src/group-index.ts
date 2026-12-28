@@ -2011,12 +2011,11 @@ export function createGroupIndex<
 }
 
 /**
- * Apply a batch of scalar aggregate deltas without editing membership.
- * Callers have proved identical group paths, filter verdicts and sort keys.
- * Leaf entries carry order only here: snapshots resolve the current records
- * from their own revision's row map, as for a display-only update.
+ * Update scalar totals once per group path. Rows either retain membership
+ * and order, or all exit the filter. An exit removes only the visible leaf:
+ * the source row, parent mapping, allCount and expansion overrides survive.
  */
-export function updateStableGroupAggregates<
+export function updateScalarGroups<
   TRow extends object,
   TRowId extends PretableRowId,
   TColumns,
@@ -2024,7 +2023,12 @@ export function updateStableGroupAggregates<
   previous: GroupIndexRoot<TRow, TRowId, TColumns>,
   before: readonly RowRecord<TRow, TRowId, TColumns>[],
   after: readonly RowRecord<TRow, TRowId, TColumns>[],
-  passes: (row: RowRecord<TRow, TRowId, TColumns>) => boolean,
+  batch:
+    | {
+        kind: "stable";
+        passes: (row: RowRecord<TRow, TRowId, TColumns>) => boolean;
+      }
+    | { kind: "exits"; operation: "set-rows" | "apply-transaction" },
   instrumentation = groupIndexInstrumentation.get(previous),
 ): GroupIndexRoot<TRow, TRowId, TColumns> {
   type Group = GroupNode<TRow, TRowId, TColumns>;
@@ -2034,6 +2038,8 @@ export function updateStableGroupAggregates<
     aggregateRoots: AggregateRoots;
     childrenByKey: Group["childrenByKey"];
     children: Group["children"];
+    filteredCount: number;
+    leaves?: ReturnType<Group["leaves"]["asTransient"]>;
   };
   const levels = Array.from(
     { length: previous.levelCount },
@@ -2044,14 +2050,15 @@ export function updateStableGroupAggregates<
     levelCount: previous.levelCount,
     aggregateFilteredRows: previous.aggregateFilteredRows,
     reusable: previous.groups,
-    operation: "apply-transaction",
+    operation: batch.kind === "exits" ? batch.operation : "apply-transaction",
     instrumentation,
   };
 
   for (let i = 0; i < after.length; i++) {
     const record = after[i]!;
-    const pass = passes(record);
-    if (!pass && !previous.aggregateFilteredRows) continue;
+    const pass = batch.kind === "stable" && batch.passes(record);
+    const wasMember = batch.kind === "exits" || pass;
+    if (!wasMember && !previous.aggregateFilteredRows) continue;
     let id = previous.rowParents.get(record.rowId);
     for (let depth = levels.length - 1; depth >= 0; depth--) {
       const level = levels[depth]!;
@@ -2060,6 +2067,7 @@ export function updateStableGroupAggregates<
         const group = previous.groups.get(id!)!;
         draft = {
           group,
+          filteredCount: group.filteredCount,
           rowId: record.rowId,
           aggregateRoots: group.aggregateRoots,
           childrenByKey: instrumentPersistentMap(
@@ -2073,12 +2081,22 @@ export function updateStableGroupAggregates<
         };
         level.set(group.groupId, draft);
       }
+      if (batch.kind === "exits") {
+        draft.filteredCount--;
+        if (depth === levels.length - 1) {
+          draft.leaves ??= instrumentOrderStatisticTree(
+            draft.group.leaves,
+            instrumentation,
+          ).asTransient();
+          draft.leaves.remove(record.rowId);
+        }
+      }
       const removed = updateAggregateRoots(
         draft.aggregateRoots,
         previous.queryPlan,
         before[i]!,
         "remove",
-        pass,
+        wasMember,
         previous.aggregateFilteredRows,
         context.operation,
         instrumentation,
@@ -2111,24 +2129,37 @@ export function updateStableGroupAggregates<
       children,
       childrenByKey,
       aggregateRoots,
+      filteredCount,
+      leaves,
       rowId,
     } of levels[depth]!.values()) {
       const next = finishNode(
-        { ...group, children, childrenByKey, aggregateRoots },
+        {
+          ...group,
+          children,
+          childrenByKey,
+          aggregateRoots,
+          filteredCount,
+          leaves: leaves?.freeze() ?? group.leaves,
+        },
         context,
         rowId,
-        group.counts,
+        batch.kind === "stable" ? group.counts : undefined,
       );
       state.groups = state.groups.set(group.groupId, next);
+      const updateMeasured = (tree: Group["children"]) => {
+        if (!filteredCount) return tree.remove(group.groupId);
+        return batch.kind === "stable"
+          ? tree.replaceAggregates(next)
+          : tree.insertOrReplace(next);
+      };
       if (group.parentGroupId === undefined) {
         state.rootsByKey = state.rootsByKey.set(group.key, next);
-        if (group.filteredCount)
-          state.roots = state.roots.replaceAggregates(next);
+        state.roots = updateMeasured(state.roots);
       } else {
         const parent = levels[depth - 1]!.get(group.parentGroupId)!;
         parent.childrenByKey = parent.childrenByKey.set(group.key, next);
-        if (group.filteredCount)
-          parent.children = parent.children.replaceAggregates(next);
+        parent.children = updateMeasured(parent.children);
       }
     }
   }

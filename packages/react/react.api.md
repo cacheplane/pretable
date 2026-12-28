@@ -343,6 +343,7 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
 } ? TId : PretableRowId, const TColumns extends readonly {
     readonly id: string;
 }[] = readonly PretableColumn<TRow>[]>(props: PretableModelProps<TRow, TRowId, TColumns> | (Omit<PretableSurfaceModelProps<TRow, TRowId, TColumns>, "viewportHeight" | "viewportStyle"> & {
+    readonly rangeEdit?: never;
     readonly history?: never;
 } & ({
     readonly quickFilter: true;
@@ -1485,7 +1486,7 @@ export interface PretableHeaderRowRef {
 // @public
 export interface PretableHistoryController<Row extends object, Id extends PretableRowId, Kind extends "rows" | "model" = "rows" | "model"> {
     barrier(): void;
-    begin(gesture: "edit" | "paste"): PretableHistoryLease<Row, Id> | undefined;
+    begin(gesture: "edit" | "paste", range?: PretableHistoryRangeEdit<Id>): PretableHistoryLease<Row, Id> | undefined;
     cancelPending(): boolean;
     clear(): void;
     dispose(): void;
@@ -1500,11 +1501,26 @@ export interface PretableHistoryController<Row extends object, Id extends Pretab
     redo(): Promise<PretableHistoryResult>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    readonly supportsRangeEdit?: boolean;
     undo(): Promise<PretableHistoryResult>;
 }
 
 // @public
 export type PretableHistoryDirection = "edit" | "paste" | "undo" | "redo";
+
+// @public
+export interface PretableHistoryField<Id extends PretableRowId> {
+    // (undocumented)
+    readonly after: PretableHistoryState;
+    // (undocumented)
+    readonly before: PretableHistoryState;
+    // (undocumented)
+    readonly columnIds: readonly string[];
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly rowId: Id;
+}
 
 // @public
 export interface PretableHistoryLabel {
@@ -1538,11 +1554,34 @@ export interface PretableHistoryLease<Row extends object, Id extends PretableRow
 }
 
 // @public
+export interface PretableHistoryProposal<Id extends PretableRowId> extends PretableHistoryLabel {
+    readonly commandId: number;
+    // (undocumented)
+    readonly direction: PretableHistoryDirection;
+    // (undocumented)
+    readonly fields: readonly PretableHistoryField<Id>[];
+    // (undocumented)
+    readonly owner: string | number;
+    readonly requestId: number;
+}
+
+// @public
+export interface PretableHistoryRangeEdit<Id extends PretableRowId> {
+    // (undocumented)
+    readonly columnId: string;
+    readonly isCurrent: () => boolean;
+    // (undocumented)
+    readonly key: string;
+    readonly validate: (proposal: PretableHistoryProposal<Id>) => boolean | Promise<boolean>;
+}
+
+// @public
 export type PretableHistoryRefusal = "busy" | "empty" | "conflict" | "refused" | "cancelled" | "disposed" | "unsupported" | "missing" | "stale" | "limit" | "error";
 
 // @public
 export type PretableHistoryResult = (PretableHistoryLabel & {
     readonly status: "committed" | "noop";
+    readonly commandId?: number;
     readonly direction: PretableHistoryDirection;
     readonly changedFields: number;
 }) | (Partial<PretableHistoryLabel> & {
@@ -1579,6 +1618,14 @@ export interface PretableHistorySnapshot {
     // (undocumented)
     readonly undoCount: number;
 }
+
+// @public
+export type PretableHistoryState = {
+    readonly present: false;
+} | {
+    readonly present: true;
+    readonly value: string | number | bigint | boolean | undefined | null;
+};
 
 // @public
 export const PretableIconButton: ForwardRefExoticComponent<PretableIconButtonProps & RefAttributes<HTMLButtonElement>>;
@@ -2270,6 +2317,15 @@ export type PretableQuickFilterColumn<Row extends object, RowId extends Pretable
         readonly columnId: ColumnId;
     }): string | null;
 });
+
+// @public
+export interface PretableRangeEdit {
+    // (undocumented)
+    readonly columnIds: readonly string[];
+    // (undocumented)
+    readonly coverage: "complete";
+    readonly generation: number;
+}
 
 // @public
 export interface PretableReactColumnContext<TRow extends object, TId extends string, TValue, TType extends PretableColumnType, TAggregate> {
@@ -3063,6 +3119,7 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly processing?: never;
     readonly query?: never;
     readonly onQueryChange?: never;
+    readonly rangeEdit?: never;
     readonly history?: never;
     readonly find?: never;
     readonly quickFilter?: never;
@@ -3459,9 +3516,11 @@ export interface PretableRowsModeBaseOptions<TRow extends object, TRowId extends
 
 // @public
 export type PretableRowsWriter<Row extends object, Id extends PretableRowId> = {
+    readonly rangeEdit?: never;
     readonly history?: never;
 } | {
     readonly history: PretableHistoryController<Row, Id, "rows">;
+    readonly rangeEdit?: PretableRangeEdit;
     readonly model?: never;
     readonly beforeRowChange?: never;
     readonly onRowChange?: never;
@@ -3825,6 +3884,15 @@ export interface PretableSurfaceMessages {
     quickFilterState?: (input: {
         state: "pending" | "previous" | "error" | "rejected" | "no-columns" | "limit" | "empty" | "no-rows" | "applied" | "unfiltered";
     }) => string;
+    rangeEditLabel?: (args: {
+        part: "action" | "unavailable" | "targets" | "mixed" | "true" | "false" | "cancel" | "apply" | "close" | "checking" | "hint" | "invalid" | "locked" | "stale" | "limit" | "changed" | "unchanged";
+        column?: string;
+        count?: number;
+        draft?: string | boolean;
+        firstId?: PretableRowId;
+        lastId?: PretableRowId;
+        rowId?: PretableRowId;
+    }) => string;
     // (undocumented)
     selectAllAnnouncement?: (args: {
         rowCount: number;
@@ -3987,9 +4055,11 @@ export type PretableSurfaceModelProps<TRow extends PretableRow, TRowId extends P
     readonly onRowChange?: never;
     readonly beforeRowChange?: (changes: readonly PretableSurfaceRowChange<TRow, TRowId, TColumns>[]) => void | Promise<void>;
 } & ({
+    readonly rangeEdit?: never;
     readonly history?: never;
 } | {
     readonly history: PretableModelHistoryController<TRow, TRowId>;
+    readonly rangeEdit?: PretableRangeEdit;
     readonly resultMeta?: never;
     readonly processing?: {
         filter?: "engine";

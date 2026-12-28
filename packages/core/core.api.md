@@ -872,7 +872,7 @@ export interface PretableHistoryBatch<Row extends object, Id extends PretableRow
 // @public
 export interface PretableHistoryController<Row extends object, Id extends PretableRowId, Kind extends "rows" | "model" = "rows" | "model"> {
     barrier(): void;
-    begin(gesture: "edit" | "paste"): PretableHistoryLease<Row, Id> | undefined;
+    begin(gesture: "edit" | "paste", range?: PretableHistoryRangeEdit<Id>): PretableHistoryLease<Row, Id> | undefined;
     cancelPending(): boolean;
     clear(): void;
     dispose(): void;
@@ -887,6 +887,7 @@ export interface PretableHistoryController<Row extends object, Id extends Pretab
     redo(): Promise<PretableHistoryResult>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    readonly supportsRangeEdit?: boolean;
     undo(): Promise<PretableHistoryResult>;
 }
 
@@ -951,11 +952,31 @@ export interface PretableHistoryProposal<Id extends PretableRowId> extends Preta
 }
 
 // @public
+export interface PretableHistoryRangeBatch<Row extends object, Id extends PretableRowId> extends PretableHistoryBatch<Row, Id> {
+    readonly isCurrent: () => boolean;
+    readonly targets: readonly {
+        readonly rowId: Id;
+        readonly version: unknown;
+    }[];
+}
+
+// @public
+export interface PretableHistoryRangeEdit<Id extends PretableRowId> {
+    // (undocumented)
+    readonly columnId: string;
+    readonly isCurrent: () => boolean;
+    // (undocumented)
+    readonly key: string;
+    readonly validate: (proposal: PretableHistoryProposal<Id>) => boolean | Promise<boolean>;
+}
+
+// @public
 export type PretableHistoryRefusal = "busy" | "empty" | "conflict" | "refused" | "cancelled" | "disposed" | "unsupported" | "missing" | "stale" | "limit" | "error";
 
 // @public
 export type PretableHistoryResult = (PretableHistoryLabel & {
     readonly status: "committed" | "noop";
+    readonly commandId?: number;
     readonly direction: PretableHistoryDirection;
     readonly changedFields: number;
 }) | (Partial<PretableHistoryLabel> & {
@@ -1138,6 +1159,7 @@ export type PretableModelHistoryOptions<Id extends PretableRowId> = Pick<Pretabl
     readonly getRowId?: never;
     readonly getVersion?: never;
     readonly compareAndSwap?: never;
+    readonly compareAndSwapRange?: never;
     readonly write?: never;
 };
 
@@ -2378,6 +2400,7 @@ export type PretableRowSelectionState<TRowId extends PretableRowId> = {
 // @public
 export interface PretableRowsHistoryOptions<Row extends object, Id extends PretableRowId> {
     readonly compareAndSwap: (batch: PretableHistoryBatch<Row, Id>) => boolean;
+    readonly compareAndSwapRange?: (batch: PretableHistoryRangeBatch<Row, Id>) => boolean;
     readonly getRow: (id: Id) => Row | undefined;
     readonly getRowId: (row: Row) => Id;
     readonly getVersion?: (row: Row, id: Id) => unknown;

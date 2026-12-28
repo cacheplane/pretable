@@ -72,6 +72,7 @@ export type PretableRemoteSurfaceProps<
   readonly processing?: never;
   readonly query?: never;
   readonly onQueryChange?: never;
+  readonly rangeEdit?: never;
   readonly history?: never;
   readonly find?: never;
   readonly quickFilter?: never;

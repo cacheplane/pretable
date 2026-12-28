@@ -22,6 +22,8 @@ export {
   type PretableHistoryLabel,
   type PretableHistoryLease,
   type PretableHistoryProposal,
+  type PretableHistoryRangeBatch,
+  type PretableHistoryRangeEdit,
   type PretableHistoryRefusal,
   type PretableHistoryResult,
   type PretableHistorySnapshot,

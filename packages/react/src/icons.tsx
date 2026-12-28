@@ -40,6 +40,31 @@ function Glyph({ children, ...props }: IconProps) {
   );
 }
 
+export function UndoIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" />
+    </Glyph>
+  );
+}
+
+export function RedoIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M10 3 13.5 6.5 10 10M13 6.5H6.5a3.5 3.5 0 0 0 0 7H9" />
+    </Glyph>
+  );
+}
+
+export function RangeEditIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3" y="1.75" width="10" height="12.5" rx="1.8" />
+      <path d="M3 6h10M3 10h10" />
+    </Glyph>
+  );
+}
+
 export function ChevronDownIcon(props: IconProps) {
   return (
     <Glyph {...props}>

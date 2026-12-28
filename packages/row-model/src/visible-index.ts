@@ -169,6 +169,10 @@ export function createFlatSnapshot<
 >(
   root: RevisionRoot<TRow, TRowId, TColumns>,
 ): PretableRowModelSnapshot<TRow, TRowId, TColumns> {
+  // Identity only, including filtered and collapsed rows. A range acknowledgement
+  // must never need to enumerate the input or expose hidden row content.
+  const ɵmatchesSourceRow = (id: TRowId, expected: TRow) =>
+    root.rows.get(id)?.row === expected;
   const grouped = getGroupIndex(root.visible);
   if (grouped !== undefined) {
     const policy = root.expansion.default;
@@ -220,6 +224,7 @@ export function createFlatSnapshot<
       // Dense reads answer `undefined` wholesale on grouped roots: group rows
       // carry no slot, and the seam's contract is all-or-nothing — the caller
       // falls back to string identities.
+      ɵmatchesSourceRow,
       ɵvisibleSlotRange: () => undefined,
       ɵslotOfRowId: () => undefined,
       ɵslotCapacity: () => undefined,
@@ -277,6 +282,7 @@ export function createFlatSnapshot<
     // entry is a data row, and a record's slot is carried across updates, so
     // `entry.record.slot` IS the current binding — no row-store resolution
     // per row (see `membershipFromFlatTree` for the same read).
+    ɵmatchesSourceRow,
     ɵvisibleSlotRange: (start: number, end: number) =>
       Object.freeze(
         visible.range(start, end).map((entry) => entry.record.slot),

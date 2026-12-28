@@ -2,6 +2,7 @@ import type { PretableRowId } from "../column-types";
 import type {
   PretableHistoryField,
   PretableHistoryLabel,
+  PretableHistoryRangeEdit,
   PretableHistoryState,
 } from "./types";
 import { Refusal, type Budget } from "./budget";
@@ -43,6 +44,57 @@ export function state(row: object, key: string): PretableHistoryState {
   return descriptor
     ? Object.freeze({ present: true, value: descriptor.value })
     : Object.freeze({ present: false });
+}
+
+export interface RangeCapture<
+  Id extends PretableRowId,
+> extends PretableHistoryRangeEdit<Id> {
+  readonly before: Map<Id, PretableHistoryState>;
+  count?: number;
+}
+
+export function rangeFields<Row extends object, Id extends PretableRowId>(
+  budget: Budget,
+  range: RangeCapture<Id>,
+  cells: readonly { rowId: Id; columnId: string; changes: Partial<Row> }[],
+) {
+  const { key, columnId } = range;
+  if (
+    cells.length < 2 ||
+    cells.length !== range.before.size ||
+    (range.count !== undefined && cells.length !== range.count)
+  )
+    throw new Refusal("unsupported");
+  const columnIds = Object.freeze([columnId]);
+  const fields: PretableHistoryField<Id>[] = [];
+  for (const [rowId, before] of range.before) {
+    const cell = cells[fields.length]!;
+    if (!Object.is(rowId, cell.rowId) || cell.columnId !== columnId)
+      throw new Refusal("unsupported");
+    const { changes } = cell;
+    checkRecord(changes);
+    const keys = Reflect.ownKeys(changes);
+    budget.keys(keys.length);
+    if (keys.length !== 1 || keys[0] !== key) throw new Refusal("unsupported");
+    const after = state(changes, key);
+    budget.patch(rowId, key, columnId, before, after, false);
+    fields.push(Object.freeze({ rowId, key, columnIds, before, after }));
+  }
+  return Object.freeze(fields);
+}
+
+export function checkRangeValue<Id extends PretableRowId>(
+  fields: readonly PretableHistoryField<Id>[],
+) {
+  const first = fields[0]!.after;
+  if (
+    !first.present ||
+    first.value == null ||
+    (typeof first.value === "string" && !first.value.trim()) ||
+    (typeof first.value === "number" && !Number.isFinite(first.value)) ||
+    fields.some(({ after }) => !equal(first, after))
+  )
+    throw new Refusal("refused");
 }
 
 export function coalesce<Row extends object, Id extends PretableRowId>(
@@ -94,20 +146,39 @@ function denyMutation(): never {
 
 // A getter supplied by the owner must neither modify a staged record nor
 // retain a mutable reference to it. Preserve the real record's descriptors.
-function checkIdentity<Row extends object, Id extends PretableRowId>(
+export function checkIdentity<Row extends object, Id extends PretableRowId>(
   row: Row,
   rowId: Id,
   getRowId: (row: Row) => Id,
+  rangeKey?: string,
 ) {
-  const view = Proxy.revocable(row, {
+  let consulted = false;
+  const handler: ProxyHandler<Row> = {
     set: denyMutation,
     deleteProperty: denyMutation,
     defineProperty: denyMutation,
     preventExtensions: denyMutation,
     setPrototypeOf: denyMutation,
-  });
+  };
+  if (rangeKey !== undefined) {
+    // Discover identity dependencies before revealing a range. The owner
+    // can derive an ID from a value, a descriptor or the key's presence.
+    handler.get = (target, key, receiver) => {
+      if (key === rangeKey) consulted = true;
+      return Reflect.get(target, key, receiver);
+    };
+    handler.getOwnPropertyDescriptor = (target, key) => {
+      if (key === rangeKey) consulted = true;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    };
+    handler.has = (target, key) => {
+      if (key === rangeKey) consulted = true;
+      return Reflect.has(target, key);
+    };
+  }
+  const view = Proxy.revocable(row, handler);
   try {
-    if (!Object.is(getRowId(view.proxy), rowId))
+    if (!Object.is(getRowId(view.proxy), rowId) || consulted)
       throw new Refusal("unsupported");
   } finally {
     view.revoke();
@@ -190,12 +261,22 @@ export function normalized<Id extends PretableRowId>(
   budget: Budget,
   requested: readonly PretableHistoryField<Id>[],
   actual: readonly PretableHistoryField<Id>[] | false,
+  range = false,
 ) {
   if (!Array.isArray(actual) || actual.length !== requested.length)
     throw new Refusal("refused");
   return Object.freeze(
     requested.map((field, index) => {
       const candidate = data(actual, String(index));
+      if (range) {
+        const ids = data(candidate, "columnIds");
+        if (
+          !Array.isArray(ids) ||
+          ids.length !== 1 ||
+          data(ids, "0") !== field.columnIds[0]
+        )
+          throw new Refusal("refused");
+      }
       if (
         !Object.is(data(candidate, "rowId"), field.rowId) ||
         data(candidate, "key") !== field.key ||

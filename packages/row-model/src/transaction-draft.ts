@@ -30,7 +30,7 @@ import {
   type GroupIndexRoot,
   makeGroupId,
   updateGroupIndex,
-  updateStableGroupAggregates,
+  updateScalarGroups,
   visibleIndexOf,
   visibleRange,
 } from "./group-index";
@@ -609,6 +609,61 @@ function stableGroupUpdates<
   return attachChangeOperationDiagnosticsForTesting(
     Object.freeze(updates.sort((a, b) => a.index - b.index)),
     { touchedRefs: after.length + offsets.size, visibleRowReads: 0 },
+  );
+}
+
+/** Both writers supply aligned replacement records when no IDs changed.
+ * A departing row can change its sort keys: it has no final leaf rank.
+ * Never reuse an old index's membership across a plan recompile.
+ */
+function updateChangedGroups<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  previous: GroupIndexRoot<TRow, TRowId, TColumns>,
+  before: readonly RowRecord<TRow, TRowId, TColumns>[],
+  after: readonly RowRecord<TRow, TRowId, TColumns>[],
+  input: Pick<
+    TransactionDraftInput<TRow, TRowId, TColumns>,
+    "root" | "queryPlan" | "instrumentation"
+  >,
+  passesNext: (record: RowRecord<TRow, TRowId, TColumns>) => boolean,
+  operation: "apply-transaction" | "set-rows",
+) {
+  if (
+    input.queryPlan === input.root.queryPlan &&
+    before.length === after.length &&
+    after.every((record, i) => {
+      const old = before[i]!;
+      return (
+        !passesNext(record) &&
+        old.rowId === record.rowId &&
+        old.sourceOrder === record.sourceOrder &&
+        sameKeyValues(old.metadata.groupPath, record.metadata.groupPath) &&
+        record.metadata.groupPath.every((key) => key.value != null) &&
+        record.metadata.aggregateLeaves.every((leaf) =>
+          isScalarBuiltinAggregator(leaf.aggregate),
+        ) &&
+        rowPassesFilter(input.root, record.rowId)
+      );
+    })
+  ) {
+    return updateScalarGroups(
+      previous,
+      before,
+      after,
+      { kind: "exits", operation },
+      input.instrumentation,
+    );
+  }
+  return updateGroupIndex(
+    previous,
+    before,
+    after,
+    input.root.expansion.overrides,
+    operation,
+    input.instrumentation,
   );
 }
 
@@ -1326,20 +1381,20 @@ export function applyFlatTransactionDraft<
       (groupedRemovals.length || groupedInsertions.length)
     ) {
       grouped = scalarOnly
-        ? updateStableGroupAggregates(
+        ? updateScalarGroups(
             previousGroups,
             groupedRemovals,
             groupedInsertions,
-            passesNext,
+            { kind: "stable", passes: passesNext },
             input.instrumentation,
           )
-        : updateGroupIndex(
+        : updateChangedGroups(
             previousGroups,
             groupedRemovals,
             groupedInsertions,
-            input.root.expansion.overrides,
+            input,
+            passesNext,
             "apply-transaction",
-            input.instrumentation,
           );
     }
     const visible =
@@ -1579,8 +1634,12 @@ export function replaceFlatRowsDraft<
     else updated += 1;
   }
   const removedRecords: RowRecord<TRow, TRowId, TColumns>[] = [];
-  for (const [rowId, record] of input.root.rows.entries()) {
-    if (!seen.has(rowId)) removedRecords.push(record);
+  // IDs are unique, so the number of retained IDs proves whether any
+  // old rows are missing without walking the entire committed map.
+  if (captured.length - added !== input.root.rows.size) {
+    for (const [rowId, record] of input.root.rows.entries()) {
+      if (!seen.has(rowId)) removedRecords.push(record);
+    }
   }
   const removed = removedRecords.length;
   const effective = added > 0 || updated > 0 || removed > 0;
@@ -1816,7 +1875,7 @@ export function replaceFlatRowsDraft<
           : Object.freeze({ rows: visibleDraft.freeze() })
         : attachGroupIndex(
             input.root.visible.rows,
-            updateGroupIndex(
+            updateChangedGroups(
               previousGroups,
               [
                 ...removedRecords,
@@ -1826,9 +1885,9 @@ export function replaceFlatRowsDraft<
                 }),
               ],
               changedRecords,
-              input.root.expansion.overrides,
+              input,
+              passesNext,
               "set-rows",
-              input.instrumentation,
             ),
           );
     // Set-rows is O(n) already, so the flat bitset is simply rebuilt from the

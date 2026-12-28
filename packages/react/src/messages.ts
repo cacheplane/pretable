@@ -22,6 +22,28 @@
 import type { PretableSurfaceMessages } from "./pretable-surface";
 
 export const defaultMessages: Required<PretableSurfaceMessages> = {
+  rangeEditLabel: ({ part, column, count, rowId }) =>
+    ({
+      action: "Apply to selection",
+      unavailable:
+        "Select two or more cells in one editable column when the table is ready.",
+      targets: `${count} ${column} cells`,
+      mixed: "Mixed values",
+      true: "True",
+      false: "False",
+      cancel: "Cancel",
+      apply: "Apply",
+      close: "Close",
+      checking: "Checking selection…",
+      hint: "One Undo restores the original values.",
+      invalid: "Enter a valid value for every selected cell.",
+      locked: `Row ${rowId} is locked. No cells changed.`,
+      stale:
+        "The selection or data changed. Close and try again. No cells changed.",
+      limit: "Select a smaller range of up to 100 cells. No cells changed.",
+      changed: `${count} ${count === 1 ? "cell" : "cells"} changed`,
+      unchanged: "No cells changed",
+    })[part],
   historyAction: ({ direction, next }) => {
     const verb = direction === "undo" ? "Undo" : "Redo";
     if (!next) return verb;
