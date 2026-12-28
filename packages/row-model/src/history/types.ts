@@ -57,6 +57,32 @@ export interface PretableHistoryBatch<
   }[];
 }
 
+/** One direct field in one displayed column, captured in review order. @public */
+export interface PretableHistoryRangeEdit<Id extends PretableRowId> {
+  readonly columnId: string;
+  readonly key: string;
+  /** Pure, synchronous check of the originating surface, selection and report. */
+  readonly isCurrent: () => boolean;
+  /** Approve the complete normalized proposal, including unchanged targets. */
+  readonly validate: (
+    proposal: PretableHistoryProposal<Id>,
+  ) => boolean | Promise<boolean>;
+}
+
+/** Changed replacements and the complete range to verify atomically. @public */
+export interface PretableHistoryRangeBatch<
+  Row extends object,
+  Id extends PretableRowId,
+> extends PretableHistoryBatch<Row, Id> {
+  /** Includes unchanged targets, in capture order. */
+  readonly targets: readonly {
+    readonly rowId: Id;
+    readonly version: unknown;
+  }[];
+  /** Call exactly once before the final callback-free version checks and swap. Return false without writing if this fails. */
+  readonly isCurrent: () => boolean;
+}
+
 /** Authoritative local store callbacks for one dataset generation. @public */
 export interface PretableRowsHistoryOptions<
   Row extends object,
@@ -98,6 +124,15 @@ export interface PretableRowsHistoryOptions<
   ) => undefined;
   /** Synchronously verify every previous row and swap all or none. Notify subscribers only after confirmation. */
   readonly compareAndSwap: (batch: PretableHistoryBatch<Row, Id>) => boolean;
+  /**
+   * Opt in to range edits. In one synchronous operation check batch.isCurrent(),
+   * verify all target versions and swap all changed rows or none. Invoke no
+   * callbacks between the guard, final version checks and the swap.
+   * Replay uses compareAndSwap. Notify subscribers only after confirmation.
+   */
+  readonly compareAndSwapRange?: (
+    batch: PretableHistoryRangeBatch<Row, Id>,
+  ) => boolean;
 }
 
 /** Reason a request completed without applying its proposed write. @public */
@@ -118,6 +153,8 @@ export type PretableHistoryRefusal =
 export type PretableHistoryResult =
   | (PretableHistoryLabel & {
       readonly status: "committed" | "noop";
+      /** Supplied on commit. Stable across the original gesture and its replays. */
+      readonly commandId?: number;
       readonly direction: PretableHistoryDirection;
       readonly changedFields: number;
     })
@@ -191,6 +228,8 @@ export interface PretableHistoryController<
   readonly kind: Kind;
   /** True when the owner supplies an authorization callback. */
   readonly hasPolicy: boolean;
+  /** True only for an owner capable of guarded atomic range edits. */
+  readonly supportsRangeEdit?: boolean;
   subscribe(listener: () => void): () => void;
   /** Return true if a pending request was cancelled before the synchronous write. */
   cancelPending(): boolean;
@@ -206,8 +245,15 @@ export interface PretableHistoryController<
   dispose(): void;
   /** Read the current immutable status without any stored row or field values. */
   getSnapshot(): PretableHistorySnapshot;
-  /** Claim a forward gesture. Returns undefined when busy or disposed. */
-  begin(gesture: "edit" | "paste"): PretableHistoryLease<Row, Id> | undefined;
+  /**
+   * Claim a forward gesture. Returns undefined when busy, disposed or
+   * unsupported. For an edit with range checks, capture every target in order
+   * before validation and submit one cell per target in the same order.
+   */
+  begin(
+    gesture: "edit" | "paste",
+    range?: PretableHistoryRangeEdit<Id>,
+  ): PretableHistoryLease<Row, Id> | undefined;
   /** Apply the inverse of the latest command if all expected fields still match. */
   undo(): Promise<PretableHistoryResult>;
   /** Reapply the latest undone command without repeating normalization. */

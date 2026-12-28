@@ -54,3 +54,32 @@ const veto = { ...controlled, beforeRowChange: () => {} };
 const withModel = { ...controlled, model };
 // @ts-expect-error A duplicate authority must be rejected even in a spread.
 <Pretable {...withModel} />;
+
+const rangeEdit = {
+  coverage: "complete",
+  columnIds: ["name"],
+  generation: 1,
+} as const satisfies import("@pretable/react").PretableRangeEdit;
+const guarded = createRowsHistory<Row, number>({
+  ...config,
+  getRowId: (row) => row.id,
+  getRow: () => rows[0],
+  compareAndSwap: () => false,
+  compareAndSwapRange: () => false,
+});
+const rangeRows = { ...controlled, history: guarded, rangeEdit };
+<PretableSurface {...rangeRows} />;
+<Pretable {...rangeRows} />;
+<PretableSurface {...local} rangeEdit={rangeEdit} />;
+<Pretable {...local} rangeEdit={rangeEdit} />;
+const noWriter = { ...common, columns, rows, rangeEdit };
+// @ts-expect-error Range edits require an atomic history writer.
+<Pretable {...noWriter} />;
+// @ts-expect-error A model alone cannot provide range history.
+<PretableSurface {...common} model={model} rangeEdit={rangeEdit} />;
+const missingGeneration = {
+  coverage: "complete",
+  columnIds: ["name"],
+} as const;
+// @ts-expect-error The host must report an access generation.
+<Pretable {...local} rangeEdit={missingGeneration} />;

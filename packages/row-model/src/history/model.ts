@@ -5,6 +5,7 @@ import type { PretableRowModel } from "../types";
 import type {
   PretableHistoryBatch,
   PretableHistoryController,
+  PretableHistoryRangeBatch,
   PretableRowsHistoryOptions,
 } from "./types";
 
@@ -17,6 +18,7 @@ export type PretableModelHistoryOptions<Id extends PretableRowId> = Pick<
   readonly getRowId?: never;
   readonly getVersion?: never;
   readonly compareAndSwap?: never;
+  readonly compareAndSwapRange?: never;
   readonly write?: never;
 };
 
@@ -86,6 +88,7 @@ export function bindModelHistory<Row extends object, Id extends PretableRowId>(
     "getRowId",
     "getVersion",
     "compareAndSwap",
+    "compareAndSwapRange",
     "write",
   ]) {
     if (key in options)
@@ -98,6 +101,30 @@ export function bindModelHistory<Row extends object, Id extends PretableRowId>(
     throw new TypeError("This model already has history for this owner.");
   let host: ModelHost<Row, Id> | undefined = source;
   let swapping = false;
+  function replace(
+    batch: PretableHistoryBatch<Row, Id> | PretableHistoryRangeBatch<Row, Id>,
+  ) {
+    if (!host) return false;
+    // A range can still be revoked by a user derivation before the final
+    // publication check. A legacy batch has already entered its swap.
+    swapping = !("isCurrent" in batch);
+    try {
+      return host.replace(batch.rows, () => {
+        const epoch = policy === "allow-all" ? undefined : policy.generation();
+        if (
+          !Object.is(epoch, batch.policyGeneration) ||
+          !Object.is(owner, options.owner) ||
+          policy !== options.policy ||
+          ("isCurrent" in batch && !batch.isCurrent())
+        ) {
+          throw new Refusal("stale");
+        }
+        swapping = true;
+      });
+    } finally {
+      swapping = false;
+    }
+  }
   const { controller, prepareExternalChange } = createHistory<Row, Id, "model">(
     {
       owner,
@@ -105,25 +132,8 @@ export function bindModelHistory<Row extends object, Id extends PretableRowId>(
       normalize,
       getRow: (id) => host?.getRow(id),
       getRowId: (row) => host!.getRowId(row),
-      compareAndSwap(batch) {
-        if (!host) return false;
-        swapping = true;
-        try {
-          return host.replace(batch.rows, () => {
-            const epoch =
-              policy === "allow-all" ? undefined : policy.generation();
-            if (
-              !Object.is(epoch, batch.policyGeneration) ||
-              !Object.is(owner, options.owner) ||
-              policy !== options.policy
-            ) {
-              throw new Refusal("stale");
-            }
-          });
-        } finally {
-          swapping = false;
-        }
-      },
+      compareAndSwap: replace,
+      compareAndSwapRange: replace,
       write(_proposal, confirm) {
         host?.write(confirm);
       },

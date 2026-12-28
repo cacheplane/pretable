@@ -1,5 +1,6 @@
 import {
   useLayoutEffect,
+  useInsertionEffect,
   useMemo,
   useSyncExternalStore,
   type KeyboardEvent,
@@ -19,6 +20,34 @@ const inert = () => idle;
 // Weak keys avoid retaining either a controller or its last result.
 const origins = new WeakMap<object, symbol>();
 const announced = new WeakSet<object>();
+// Sibling and external toolbars can replay any retained range command.
+type Replay = {
+  owner: symbol;
+  ids: readonly PretableRowId[];
+  position: number;
+};
+const replayOwners = new WeakMap<object, Map<number, Replay>>();
+
+function pruneReplays(
+  owners: Map<number, Replay>,
+  state: PretableHistorySnapshot,
+) {
+  // Undo/redo move the cursor without changing absolute stack positions.
+  // A forward commit replaces the redo branch starting at its new position.
+  const { evictions, undoCount, redoCount, lastResult } = state;
+  const end = evictions + undoCount + redoCount;
+  const forward =
+    lastResult?.status === "committed" &&
+    (lastResult.direction === "edit" || lastResult.direction === "paste");
+  for (const [id, { position }] of owners)
+    if (
+      position <= evictions ||
+      position > end ||
+      (forward && position === end && lastResult.commandId !== id)
+    )
+      owners.delete(id);
+}
+const viewers = new WeakMap<object, number>();
 export function useHistory<Row extends object, Id extends PretableRowId>(
   history: PretableHistoryController<Row, Id> | undefined,
   messages: Required<PretableSurfaceMessages>,
@@ -31,21 +60,66 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
     history?.getSnapshot ?? idle,
     history?.getSnapshot ?? idle,
   );
+  useInsertionEffect(() => {
+    if (!history) return;
+    viewers.set(history, (viewers.get(history) ?? 0) + 1);
+    return () => {
+      viewers.set(history, (viewers.get(history) ?? 1) - 1);
+    };
+  }, [history]);
   const actions = useMemo(() => {
     if (!history) return;
     const owner = Symbol();
     // Reuse the single localized refusal for the inline error. Never pass
     // a consumer exception or a private validation message to an editor.
     let editError = "";
+    const forgetRanges = () => {
+      const owners = replayOwners.get(history);
+      if (!owners) return;
+      for (const [id, command] of owners)
+        if (command.owner === owner) owners.delete(id);
+    };
+    let rangeCompletion:
+      | ((
+          result: NonNullable<PretableHistorySnapshot["lastResult"]>,
+        ) => boolean)
+      | undefined;
     return {
       subscribe: history.subscribe,
       getSnapshot: history.getSnapshot,
       editError: () => editError,
-      begin(gesture: "edit" | "paste") {
+      forgetRanges,
+      rememberRange(id: number, ids: readonly PretableRowId[]) {
+        const { evictions, undoCount } = history.getSnapshot();
+        const owners = replayOwners.get(history) ?? new Map<number, Replay>();
+        owners.set(id, { owner, ids, position: evictions + undoCount });
+        replayOwners.set(history, owners);
+      },
+      rangeRows(id: number) {
+        const command = replayOwners.get(history)?.get(id);
+        return command?.owner === owner ? command.ids : undefined;
+      },
+      retireRangeOwner(replaced: boolean) {
+        // A mounted sibling may own its own draft on this same controller.
+        if ((viewers.get(history) ?? 0) > (replaced ? 0 : 1)) return;
+        if (replaced) history.dispose();
+        else history.barrier();
+      },
+      onRangeCompletion(handler: typeof rangeCompletion) {
+        rangeCompletion = handler;
+        return () => {
+          rangeCompletion = undefined;
+        };
+      },
+      begin(
+        gesture: "edit" | "paste",
+        range?: Parameters<typeof history.begin>[1],
+      ) {
         if (gesture === "edit") editError = "";
-        if (!commandsAllowed() || history.getSnapshot().pending) return;
+        if ((!range && !commandsAllowed()) || history.getSnapshot().pending)
+          return;
         origins.set(history, owner);
-        const lease = history.begin(gesture);
+        const lease = history.begin(gesture, range);
         if (!lease) origins.delete(history);
         return lease;
       },
@@ -61,8 +135,15 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
       takeResult(
         format: Required<PretableSurfaceMessages>["historyAnnouncement"],
       ) {
-        const result = history.getSnapshot().lastResult;
-        const origin = origins.get(history);
+        const state = history.getSnapshot();
+        const result = state.lastResult;
+        const owners = replayOwners.get(history);
+        if (owners?.size) pruneReplays(owners, state);
+        const replay =
+          result?.status === "committed" && result.commandId !== undefined
+            ? owners?.get(result.commandId)?.owner
+            : undefined;
+        const origin = replay ?? origins.get(history);
         if (
           !result ||
           announced.has(result) ||
@@ -71,6 +152,7 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
           return;
         announced.add(result);
         origins.delete(history);
+        if (rangeCompletion?.(result)) return;
         const message = format(result);
         if (result.direction === "edit" && result.status === "refused")
           editError = message;
@@ -84,6 +166,7 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
         );
       },
       detach() {
+        forgetRanges();
         if (origins.get(history) !== owner) return;
         history.cancelPending();
         origins.delete(history);

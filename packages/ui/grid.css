@@ -4145,3 +4145,166 @@
     }
   }
 }
+
+@layer pretable {
+  :where([data-pretable-range-tools]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 16px;
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-grid);
+    font: 500 var(--pretable-font-size-header) / 1.4 var(--pretable-font-sans);
+    container-type: inline-size;
+  }
+  :where(
+    [data-pretable-range-tools] button,
+    [data-pretable-range-dialog] input,
+    [data-pretable-range-dialog] select
+  ) {
+    box-sizing: border-box;
+    border: 1px solid var(--pretable-rule-strong);
+    border-radius: var(--pretable-radius-control);
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-grid);
+    block-size: auto;
+    min-block-size: 34px;
+    padding: 6px 12px;
+    font: inherit;
+  }
+  :where([data-pretable-range-tools] button) {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+  }
+  :where([data-pretable-range-action]) {
+    margin-inline-start: auto;
+  }
+  :where([data-pretable-range-action], [data-pretable-site="range-apply"]) {
+    background: var(--pretable-accent);
+    color: var(--pretable-bg-grid);
+    border-color: transparent;
+  }
+  :where(
+    [data-pretable-range-action]:hover,
+    [data-pretable-site="range-apply"]:hover
+  ) {
+    background-image: none;
+    text-decoration: underline;
+  }
+  :where([data-pretable-range-edge]) {
+    box-shadow:
+      inset 2px 0 var(--pretable-focus-ring),
+      inset -2px 0 var(--pretable-focus-ring);
+  }
+  :where([data-pretable-range-edge="start"]) {
+    box-shadow:
+      inset 2px 0 var(--pretable-focus-ring),
+      inset -2px 0 var(--pretable-focus-ring),
+      inset 0 2px var(--pretable-focus-ring);
+  }
+  :where([data-pretable-range-edge="end"]) {
+    box-shadow:
+      inset 2px 0 var(--pretable-focus-ring),
+      inset -2px 0 var(--pretable-focus-ring),
+      inset 0 -2px var(--pretable-focus-ring);
+  }
+  :where(
+    [data-pretable-range-action][aria-disabled="true"],
+    [data-pretable-site="range-apply"]:disabled
+  ) {
+    background: var(--pretable-bg-toolbar);
+    color: var(--pretable-text-dim);
+    border-color: var(--pretable-rule);
+    text-decoration: none;
+    cursor: default;
+  }
+  :where([data-pretable-range-dialog]) {
+    box-sizing: border-box;
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    width: min(302px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-tooltip);
+    border: 1px solid var(--pretable-rule-strong);
+    border-radius: var(--pretable-radius);
+    box-shadow: var(--pretable-shadow-overlay);
+    font: 400 var(--pretable-font-size-cell) / 1.45 var(--pretable-font-sans);
+  }
+  :where([data-pretable-range-dialog])::backdrop {
+    background: color-mix(in srgb, var(--pretable-text-cell) 7%, transparent);
+  }
+  :where([data-pretable-range-dialog] > div) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 16px;
+  }
+  :where([data-pretable-range-dialog] [role="heading"]) {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  :where([data-pretable-range-dialog] > div > span) {
+    margin: 0;
+    color: var(--pretable-text-dim);
+  }
+  :where([data-pretable-range-dialog] label) {
+    margin-block-start: 8px;
+    font-weight: 500;
+  }
+  :where([data-pretable-range-dialog] [role="status"]) {
+    min-block-size: 1.45em;
+  }
+  :where([data-pretable-range-error]) {
+    color: var(--pretable-text-error);
+  }
+  :where([data-pretable-range-dialog] footer) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-block-start: 8px;
+  }
+  @container (max-width: 380px) {
+    :where([data-pretable-range-action]) {
+      flex-basis: 100%;
+    }
+  }
+  @media (pointer: coarse) {
+    :where(
+      [data-pretable-range-tools] button,
+      [data-pretable-range-dialog] input,
+      [data-pretable-range-dialog] select
+    ) {
+      min-block-size: 44px;
+      min-inline-size: 44px;
+      font-size: 16px;
+    }
+  }
+  @media (forced-colors: active) {
+    :where([data-pretable-range-edge]) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    :where(
+      [data-pretable-range-tools] button[aria-disabled="true"],
+      [data-pretable-site="range-apply"]:disabled
+    ) {
+      color: GrayText;
+      border-color: GrayText;
+      opacity: 1;
+    }
+    :where([data-pretable-range-dialog], [data-pretable-range-tools] button) {
+      border-color: ButtonText;
+    }
+  }
+}

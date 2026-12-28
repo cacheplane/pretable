@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   createRowsHistory,
+  createColumnHelper,
+  createLocalRowModel,
   type PretableRowsHistoryOptions,
   type PretableHistoryProposal,
+  type PretableHistoryRangeEdit,
 } from "../index";
 
 type Id = number | string;
@@ -27,7 +30,7 @@ function store(overrides: Partial<PretableRowsHistoryOptions<Row, Id>> = {}) {
     ["1", { id: "1", price: 8 }],
   ]);
   const writes: PretableHistoryProposal<Id>[] = [];
-  const history = createRowsHistory<Row, Id>({
+  const options: PretableRowsHistoryOptions<Row, Id> = {
     owner: "items",
     getRow: (id) => rows.get(id),
     getRowId: (row) => row.id,
@@ -44,13 +47,14 @@ function store(overrides: Partial<PretableRowsHistoryOptions<Row, Id>> = {}) {
       return true;
     },
     ...overrides,
-  });
+  };
+  const history = createRowsHistory(options);
   const edit = (price: number, id: Id = 1) => {
     const lease = history.begin("edit")!;
     lease.capture(id);
     return lease.submit([cell(id, price)]);
   };
-  return { rows, history, writes, edit };
+  return { rows, history, writes, edit, options };
 }
 
 describe("confirmed row history", () => {
@@ -893,3 +897,415 @@ it.each(["edit", "paste"] as const)(
     expect(history.getSnapshot().lastRefusal).toBe("stale");
   },
 );
+
+describe("guarded range edits", () => {
+  const range = {
+    key: "note",
+    columnId: "status",
+    isCurrent: () => true,
+    validate: () => true,
+  };
+  const cells = [1, "1"].map((rowId) => ({
+    rowId,
+    columnId: "status",
+    changes: { note: "Ready" },
+  }));
+  function setup(overrides: Partial<PretableRowsHistoryOptions<Row, Id>> = {}) {
+    const { history, rows, edit, writes, options } = store({
+      compareAndSwapRange(batch) {
+        if (
+          !batch.isCurrent() ||
+          !batch.targets.every(
+            ({ rowId, version }) => rows.get(rowId) === version,
+          )
+        )
+          return false;
+        for (const { rowId, row } of batch.rows) rows.set(rowId, row);
+        writes.push(batch.proposal);
+        return true;
+      },
+      ...overrides,
+    });
+    rows.get(1)!.note = "Pending";
+    rows.get("1")!.note = "Ready";
+    function begin(options: Partial<PretableHistoryRangeEdit<Id>> = {}) {
+      const lease = history.begin("edit", { ...range, ...options })!;
+      lease.preflight(2, 1);
+      for (const { rowId } of cells) lease.capture(rowId, rows.get(rowId));
+      return lease;
+    }
+    return { begin, history, rows, writes, edit, options };
+  }
+
+  it("preserves the store receiver when a range writer delegates the swap", async () => {
+    const { begin, rows, writes } = setup({
+      compareAndSwapRange(this: PretableRowsHistoryOptions<Row, Id>, batch) {
+        if (
+          !batch.isCurrent() ||
+          batch.targets.some(
+            ({ rowId, version }) => rows.get(rowId) !== version,
+          )
+        )
+          return false;
+        return this.compareAndSwap(batch);
+      },
+    });
+    expect(await begin().submit(cells)).toMatchObject({ status: "committed" });
+    expect(rows.get(1)?.note).toBe("Ready");
+    expect(writes).toHaveLength(1);
+  });
+
+  it("passes both targets to normalization, validation and policy, then writes and replays only changes", async () => {
+    const calls: [string, number][] = [];
+    const { history, begin, writes, rows } = setup({
+      normalize({ fields }) {
+        calls.push(["normalize", fields.length]);
+        return fields.map((field) => ({
+          ...field,
+          after: { present: true as const, value: "Ready" },
+        }));
+      },
+      policy: {
+        generation: () => 1,
+        authorize({ fields }) {
+          calls.push(["policy", fields.length]);
+          return true;
+        },
+      },
+    });
+    const unchanged = rows.get("1");
+    expect(history.supportsRangeEdit).toBe(true);
+    const result = await begin({
+      validate({ fields }) {
+        calls.push(["validate", fields.length]);
+        return fields.every(
+          ({ after }) => after.present && after.value === "Ready",
+        );
+      },
+    }).submit(cells.map((c) => ({ ...c, changes: { note: "ready" } })));
+    expect(calls).toEqual([
+      ["normalize", 2],
+      ["validate", 2],
+      ["policy", 2],
+    ]);
+    expect(result).toMatchObject({
+      status: "committed",
+      changedFields: 1,
+      accepted: 2,
+      commandId: 1,
+    });
+    expect(rows.get(1)?.note).toBe("Ready");
+    expect(rows.get("1")).toBe(unchanged);
+    expect(writes[0].fields).toHaveLength(1);
+    expect(await history.undo()).toMatchObject({
+      commandId: 1,
+      changedFields: 1,
+    });
+    expect(rows.get(1)?.note).toBe("Pending");
+    expect(await history.redo()).toMatchObject({
+      commandId: 1,
+      changedFields: 1,
+    });
+    expect(history.getSnapshot().lastResult).toMatchObject({
+      commandId: 1,
+      requestId: 3,
+    });
+    expect(calls.slice(3)).toEqual([
+      ["policy", 1],
+      ["policy", 1],
+    ]);
+  });
+
+  it("withholds range leases for legacy stores and paste", () => {
+    const { history } = store();
+    expect(history.supportsRangeEdit).toBe(false);
+    expect(history.begin("edit", range)).toBeUndefined();
+    expect(setup().history.begin("paste", range)).toBeUndefined();
+  });
+
+  it("limits atomic edits with and without preflight, leaving paste unchanged", () => {
+    const { history, rows } = setup();
+    expect(history.begin("edit", range)!.preflight(17, 1)).toBe(false);
+    expect(history.getSnapshot().lastRefusal).toBe("limit");
+    const lease = history.begin("edit", range)!;
+    for (let id = 1; id <= 17; id++) {
+      rows.set(id, { id, price: 2 });
+      expect(lease.capture(id)).toBe(id <= 16);
+    }
+    expect(history.getSnapshot().lastRefusal).toBe("limit");
+    expect(history.begin("paste")!.preflight(10000, 1)).toBe(true);
+  });
+
+  it("refuses truncated preflight geometry and enforces working limits before validation", async () => {
+    const { history, rows } = setup();
+    const oversized = history.begin("edit", range)!;
+    expect(oversized.preflight(10001, 1)).toBe(false);
+    expect(history.getSnapshot().lastRefusal).toBe("limit");
+    const truncated = history.begin("edit", range)!;
+    truncated.preflight(3, 1);
+    truncated.capture(1);
+    truncated.capture("1");
+    expect(await truncated.submit(cells)).toMatchObject({ status: "refused" });
+    rows.get(1)!.note = "x".repeat(524288);
+    expect(history.begin("edit", range)!.capture(1)).toBe(false);
+    expect(history.getSnapshot().lastRefusal).toBe("limit");
+  });
+
+  it("refuses a partial, reordered, repeated or misdirected assignment before normalization", async () => {
+    let calls = 0;
+    const { begin, writes } = setup({
+      normalize({ fields }) {
+        calls++;
+        return fields;
+      },
+    });
+    for (const invalid of [
+      cells.slice(1),
+      [...cells].reverse(),
+      [cells[0], cells[0]],
+      cells.map((c) => ({ ...c, changes: { note: "Ready", price: 4 } })),
+      cells.map((c) => ({ ...c, changes: { price: 4 } })),
+      cells.map((c) => ({ ...c, columnId: "other" })),
+    ]) {
+      expect(await begin().submit(invalid)).toMatchObject({
+        status: "refused",
+      });
+    }
+    expect(calls).toBe(0);
+    expect(writes).toHaveLength(0);
+  });
+
+  it.each(["different", "empty", "absent", "null", "column"])(
+    "refuses %s normalized values without losing redo",
+    async (mode) => {
+      const { begin, rows, edit, history } = setup({
+        normalize({ fields }) {
+          if (fields.length === 1) return fields;
+          return fields.map((f, index) => ({
+            ...f,
+            columnIds: mode === "column" ? ["other"] : f.columnIds,
+            after:
+              mode === "absent"
+                ? { present: false as const }
+                : {
+                    present: true as const,
+                    value:
+                      mode === "different"
+                        ? index
+                        : mode === "null"
+                          ? null
+                          : mode === "empty"
+                            ? "  "
+                            : "Ready",
+                  },
+          }));
+        },
+      });
+      await edit(5);
+      await history.undo();
+      expect(await begin().submit(cells)).toMatchObject({ status: "refused" });
+      expect(rows.get(1)?.note).toBe("Pending");
+      expect(history.getSnapshot().canRedo).toBe(true);
+    },
+  );
+
+  it("guards captured field state and unchanged row versions before policy", async () => {
+    let calls = 0;
+    const { begin, rows } = setup({
+      policy: {
+        generation: () => 0,
+        authorize() {
+          calls++;
+          return true;
+        },
+      },
+    });
+    const lease = begin();
+    rows.get("1")!.note = "Changed";
+    expect(await lease.submit(cells)).toMatchObject({ status: "refused" });
+    rows.get("1")!.note = "Ready";
+    expect(
+      await begin({
+        validate() {
+          rows.set("1", { ...rows.get("1")!, locked: true });
+          return true;
+        },
+      }).submit(cells),
+    ).toMatchObject({ reason: "stale" });
+    expect(calls).toBe(0);
+    expect(rows.get(1)?.note).toBe("Pending");
+  });
+
+  it.each(["write", "normalize"])(
+    "rejects a replaced %s callback during validation",
+    async (key) => {
+      const { begin, options, rows } = setup();
+      const result = await begin({
+        validate() {
+          Object.assign(options, {
+            [key]: (_: unknown, confirm: () => boolean) => confirm(),
+          });
+          return true;
+        },
+      }).submit(cells);
+      expect(result).toMatchObject({ reason: "stale" });
+      expect(rows.get(1)?.note).toBe("Pending");
+    },
+  );
+
+  it.each(["policy", "version"])(
+    "releases hung validation on synchronous %s change",
+    async (stage) => {
+      let generation = 0;
+      const { begin, history, rows } = setup({
+        policy: { generation: () => generation, authorize: () => true },
+      });
+      const result = begin({
+        validate() {
+          if (stage === "policy") generation++;
+          else rows.set("1", { ...rows.get("1")! });
+          return new Promise(() => {});
+        },
+      }).submit(cells);
+      expect(history.getSnapshot().pending).toBeUndefined();
+      expect(await result).toMatchObject({ reason: "stale" });
+    },
+  );
+
+  it("detects a replacement from the final policy generation callback", async () => {
+    let inside = false;
+    const { begin, rows } = setup({
+      policy: {
+        generation() {
+          if (inside) rows.set("1", { ...rows.get("1")!, locked: true });
+          return 0;
+        },
+        authorize: () => true,
+      },
+      compareAndSwapRange({ isCurrent }) {
+        inside = true;
+        return isCurrent();
+      },
+    });
+    expect(await begin().submit(cells)).toMatchObject({ reason: "stale" });
+    expect(rows.get("1")?.locked).toBe(true);
+  });
+
+  it("detects policy revocation by the final authoritative lookup", async () => {
+    let inside = false;
+    let generation = 0;
+    const { begin, rows } = setup({
+      policy: { generation: () => generation, authorize: () => true },
+      getRow(id) {
+        if (inside && id === "1") generation++;
+        return rows.get(id);
+      },
+      compareAndSwapRange({ isCurrent, targets }) {
+        inside = true;
+        return (
+          isCurrent() &&
+          targets.every(({ rowId, version }) => rows.get(rowId) === version)
+        );
+      },
+    });
+    expect(await begin().submit(cells)).toMatchObject({ reason: "stale" });
+    expect(generation).toBeGreaterThan(0);
+  });
+
+  it("checks invalidation after normalization and again inside the writer, including unchanged versions", async () => {
+    for (const stage of ["normalize", "write", "swap", "version"]) {
+      let current = true;
+      let validated = false;
+      let swapped = false;
+      let checked: Id[] = [];
+      const { begin, rows } = setup({
+        normalize({ fields }) {
+          if (stage === "normalize") current = false;
+          return fields;
+        },
+        write(_, confirm) {
+          if (stage === "write") current = false;
+          confirm();
+        },
+        compareAndSwapRange({ targets, isCurrent }) {
+          if (stage === "swap") current = false;
+          if (stage === "version")
+            rows.set("1", { ...rows.get("1")!, locked: true });
+          checked = targets.map((t) => t.rowId);
+          if (
+            !isCurrent() ||
+            targets.some((t) => rows.get(t.rowId) !== t.version)
+          )
+            return false;
+          swapped = true;
+          return true;
+        },
+      });
+      expect(
+        await begin({
+          isCurrent: () => current,
+          validate: () => (validated = true),
+        }).submit(cells),
+      ).toMatchObject({ status: "refused" });
+      expect(validated).toBe(stage !== "normalize");
+      expect(checked).toEqual(
+        stage === "swap" || stage === "version" ? [1, "1"] : [],
+      );
+      expect(swapped).toBe(false);
+      expect(rows.get(1)?.note).toBe("Pending");
+    }
+  });
+
+  it("preserves redo on a veto, cancellation of hung work and a checked no-op", async () => {
+    const { begin, history, edit, rows } = setup();
+    await edit(4);
+    await history.undo();
+    expect(await begin({ validate: () => false }).submit(cells)).toMatchObject({
+      reason: "refused",
+    });
+    const lease = begin({ validate: () => new Promise(() => {}) });
+    const pending = lease.submit(cells);
+    expect(history.begin("edit", range)).toBeUndefined();
+    lease.cancel();
+    expect(await pending).toMatchObject({ reason: "cancelled" });
+    rows.get(1)!.note = "Ready";
+    let called = false;
+    expect(
+      await begin({ validate: () => (called = true) }).submit(cells),
+    ).toMatchObject({ status: "noop" });
+    expect(called).toBe(true);
+    expect(history.getSnapshot().canRedo).toBe(true);
+  });
+});
+
+it("checks publication by ID even when the target has left the report", async () => {
+  const { history, rows, edit } = store();
+  const column = createColumnHelper<Row>();
+  const model = createLocalRowModel({
+    rows: [...rows.values()],
+    columns: [column.accessor("price", { type: "number" })] as const,
+  });
+  const bridge = history as typeof history & {
+    ɵmatchesPublication(id: Id, snapshot: object): boolean;
+  };
+  const before = model.getState().snapshot;
+  await edit(8);
+  expect(bridge.ɵmatchesPublication(1, before)).toBe(false);
+  model.setRows([...rows.values()]);
+  await model.setQuery({
+    filters: [{ columnId: "price", operator: "lt", value: 5 }],
+    sort: [],
+    rowGroups: [],
+  }).finished;
+  const filtered = model.getState().snapshot;
+  expect(filtered.visibleDataRowCount).toBe(0);
+  expect(bridge.ɵmatchesPublication(1, filtered)).toBe(true);
+  expect(bridge.ɵmatchesPublication(9, filtered)).toBe(false);
+  await history.undo();
+  expect(bridge.ɵmatchesPublication(1, filtered)).toBe(false);
+  model.setRows([...rows.values()]);
+  const restored = model.getState().snapshot;
+  expect(bridge.ɵmatchesPublication(1, restored)).toBe(true);
+  history.dispose();
+  expect(bridge.ɵmatchesPublication(1, restored)).toBe(false);
+});

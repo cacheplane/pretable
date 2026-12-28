@@ -1,6 +1,10 @@
 import type { PretableRowId } from "../column-types";
 import {
   coalesce,
+  checkIdentity,
+  checkRangeValue,
+  rangeFields,
+  type RangeCapture,
   equal,
   normalized,
   prepareRows,
@@ -26,7 +30,12 @@ import type {
   PretableHistoryDirection,
   PretableHistoryRefusal,
   PretableHistoryProposal,
+  PretableHistoryRangeEdit,
 } from "./types";
+
+// The final write and publication cannot yield. Keep this ceiling separate
+// from paste, which can accept a subset of a larger input.
+const MAX_RANGE_TARGETS = 16;
 
 function refused(reason: PretableHistoryRefusal): PretableHistoryResult {
   return Object.freeze({ status: "refused", reason });
@@ -68,6 +77,7 @@ export function createHistory<
     versions: Map<Id, unknown>;
     label?: PretableHistoryLabel;
     command?: Command<Id>;
+    range?: RangeCapture<Id>;
     proposal?: PretableHistoryProposal<Id>;
     gesture: "edit" | "paste";
     branch: number;
@@ -77,7 +87,14 @@ export function createHistory<
     submitted: boolean;
     confirming: boolean;
   };
-  const { owner, policy } = options;
+  const { owner, policy, compareAndSwapRange } = options;
+  const rangeOwner = compareAndSwapRange && {
+    write: options.write,
+    normalize: options.normalize,
+    getRow: options.getRow,
+    getVersion: options.getVersion,
+    getRowId: options.getRowId,
+  };
   const generation = () =>
     policy === "allow-all" ? undefined : policy.generation();
   const version = (row: Row, id: Id) =>
@@ -155,6 +172,7 @@ export function createHistory<
     req.versions.clear();
     req.proposal = undefined;
     req.command = undefined;
+    req.range = undefined;
     publish(
       Object.freeze({
         ...result,
@@ -170,6 +188,7 @@ export function createHistory<
   function start(
     direction: PretableHistoryDirection,
     gesture: "edit" | "paste",
+    range?: PretableHistoryRangeEdit<Id>,
   ) {
     let resolve!: Request["resolve"];
     const promise = new Promise<PretableHistoryResult>((done) => {
@@ -190,6 +209,18 @@ export function createHistory<
     };
     active = req;
     try {
+      if (range) {
+        const { key, columnId, isCurrent, validate } = range;
+        if (
+          typeof key !== "string" ||
+          typeof columnId !== "string" ||
+          typeof isCurrent !== "function" ||
+          typeof validate !== "function"
+        )
+          throw new Refusal("unsupported");
+        req.budget.charge(64 + scalarBytes(key) + scalarBytes(columnId));
+        req.range = { key, columnId, isCurrent, validate, before: new Map() };
+      }
       req.generation = generation();
       req.budget.charge(scalarBytes(owner) + scalarBytes(req.generation));
       if (active === req) publish();
@@ -202,6 +233,8 @@ export function createHistory<
   function capture(req: Request, id: Id, expected?: Row) {
     if (typeof id !== "string" && typeof id !== "number")
       throw new Refusal("unsupported");
+    if (req.range && req.range.before.size >= MAX_RANGE_TARGETS)
+      throw new Refusal("limit");
     if (!req.rows.has(id)) req.budget.capture(id);
     const row = options.getRow(id);
     if (!row) throw new Refusal("missing");
@@ -217,8 +250,43 @@ export function createHistory<
     if (active !== req) throw new Refusal("cancelled");
     if (!req.rows.has(id) && typeof token !== "object")
       req.budget.charge(scalarBytes(token));
+    if (req.range) {
+      if (req.range.before.has(id)) throw new Refusal("unsupported");
+      const before = state(row, req.range.key);
+      // Reserve the captured field state and the writer's version record.
+      req.budget.charge(80 + (before.present ? scalarBytes(before.value) : 0));
+      req.range.before.set(id, before);
+      checkIdentity(row, id, options.getRowId, req.range.key);
+      checkOrigin(req);
+    }
     req.rows.set(id, row);
     req.versions.set(id, token);
+  }
+
+  function checkOrigin(req: Request) {
+    if (
+      active !== req ||
+      (req.range &&
+        (req.range.isCurrent() !== true ||
+          options.compareAndSwapRange !== compareAndSwapRange ||
+          options.write !== rangeOwner!.write ||
+          options.normalize !== rangeOwner!.normalize ||
+          options.getRow !== rangeOwner!.getRow ||
+          options.getVersion !== rangeOwner!.getVersion ||
+          options.getRowId !== rangeOwner!.getRowId ||
+          active !== req))
+    )
+      throw new Refusal("stale");
+  }
+
+  function checkPolicy(req: Request) {
+    if (
+      !Object.is(generation(), req.generation) ||
+      options.policy !== policy ||
+      options.owner !== owner ||
+      active !== req
+    )
+      throw new Refusal("stale");
   }
 
   function check(req: Request) {
@@ -230,6 +298,9 @@ export function createHistory<
         (redo.at(-1) !== command || req.branch !== branch))
     )
       throw new Refusal("stale");
+    // The generation callback can itself replace an unchanged target.
+    // Keep the original callback order for ordinary edits and replay.
+    if (req.range) checkPolicy(req);
     for (const [id, expected] of req.versions) {
       const row = options.getRow(id);
       if (!row) throw new Refusal("missing");
@@ -237,22 +308,29 @@ export function createHistory<
         throw new Refusal("stale");
       req.rows.set(id, row);
     }
-    for (const { rowId, key, before, after } of command!.fields) {
-      if (
-        !equal(
-          state(req.rows.get(rowId)!, key),
-          direction === "undo" ? after : before,
+    // A range retains every original state through confirmation, even after
+    // unchanged fields have been pruned from the command.
+    if (req.range) {
+      for (const [id, before] of req.range.before) {
+        if (!equal(state(req.rows.get(id)!, req.range.key), before))
+          throw new Refusal("conflict");
+      }
+    } else {
+      for (const { rowId, key, before, after } of command!.fields) {
+        if (
+          !equal(
+            state(req.rows.get(rowId)!, key),
+            direction === "undo" ? after : before,
+          )
         )
-      )
-        throw new Refusal("conflict");
+          throw new Refusal("conflict");
+      }
     }
-    if (
-      !Object.is(generation(), req.generation) ||
-      options.policy !== policy ||
-      options.owner !== owner ||
-      active !== req
-    )
-      throw new Refusal("stale");
+    // An application lookup can also revoke authorization. The rows writer
+    // checks versions without callbacks after this final policy check. A
+    // local model has internal lookups and checks its own source above.
+    if (!req.range || kind === "rows") checkPolicy(req);
+    if (req.range) checkOrigin(req);
   }
 
   // The closure handed to the store binds a request, never an arbitrary replacement batch.
@@ -270,13 +348,37 @@ export function createHistory<
         options.getRowId,
       );
       check(req);
-      req.swapping = true;
-      if (
-        options.compareAndSwap(
-          Object.freeze({ proposal, rows, policyGeneration: req.generation }),
-        ) !== true
-      )
-        throw new Refusal("refused");
+      const batch = { proposal, rows, policyGeneration: req.generation };
+      if (req.range) {
+        const targets = Object.freeze(
+          Array.from(req.versions, ([rowId, version]) =>
+            Object.freeze({ rowId, version }),
+          ),
+        );
+        const isCurrent = () => {
+          if (active !== req || req.swapping) return false;
+          try {
+            check(req);
+            req.swapping = true;
+            return true;
+          } catch (error) {
+            finish(req, refused(reason(error)));
+            return false;
+          }
+        };
+        if (
+          compareAndSwapRange!.call(
+            options,
+            Object.freeze({ ...batch, targets, isCurrent }),
+          ) !== true ||
+          !req.swapping
+        )
+          throw new Refusal("refused");
+      } else {
+        req.swapping = true;
+        if (options.compareAndSwap(Object.freeze(batch)) !== true)
+          throw new Refusal("refused");
+      }
       const { direction, command } = req;
       if (direction === "undo") undo.pop();
       else if (direction === "redo") redo.pop();
@@ -294,6 +396,7 @@ export function createHistory<
         Object.freeze({
           ...command!.label,
           status: "committed",
+          commandId: command!.commandId,
           direction,
           changedFields: command!.fields.length,
         }),
@@ -320,6 +423,9 @@ export function createHistory<
         fail(error);
       }
     }, fail);
+    // A synchronous callback can revoke the review before returning a
+    // never-settling promise. Leave the rejection handler attached.
+    if (req.range) check(req);
   }
 
   function prepare(req: Request) {
@@ -340,7 +446,7 @@ export function createHistory<
       (direction === "edit" || direction === "paste")
     ) {
       resume(req, options.normalize(req.proposal), afterNormalization);
-    } else authorize(req, fields);
+    } else validate(req, fields);
   }
 
   function afterNormalization(
@@ -348,10 +454,27 @@ export function createHistory<
     actual: readonly PretableHistoryField<Id>[] | false,
   ) {
     check(req);
-    authorize(req, normalized(req.budget, req.command!.fields, actual));
+    validate(
+      req,
+      normalized(req.budget, req.command!.fields, actual, !!req.range),
+    );
   }
 
-  function authorize(
+  function validate(req: Request, fields: readonly PretableHistoryField<Id>[]) {
+    if (!req.range) return prepareWrite(req, fields);
+    checkRangeValue(fields);
+    checkOrigin(req);
+    req.proposal = Object.freeze({ ...req.proposal!, fields });
+    resume(req, req.range.validate(req.proposal), afterValidation);
+  }
+
+  function afterValidation(req: Request, valid: boolean) {
+    if (valid !== true) throw new Refusal("refused");
+    check(req);
+    authorize(req);
+  }
+
+  function prepareWrite(
     req: Request,
     fields: readonly PretableHistoryField<Id>[],
   ) {
@@ -383,14 +506,24 @@ export function createHistory<
         }),
       );
     req.proposal = Object.freeze({ ...req.proposal!, fields });
-    if (policy === "allow-all") write(req);
-    else resume(req, policy.authorize(req.proposal), afterAuthorization);
+    if (req.range) write(req);
+    else authorize(req);
   }
 
-  function afterAuthorization(req: Request, approved: boolean) {
-    if (approved !== true) throw new Refusal("refused");
+  function authorize(req: Request) {
+    if (policy === "allow-all") approved(req);
+    else resume(req, policy.authorize(req.proposal!), afterAuthorization);
+  }
+
+  function afterAuthorization(req: Request, allowed: boolean) {
+    if (allowed !== true) throw new Refusal("refused");
     check(req);
-    write(req);
+    approved(req);
+  }
+
+  function approved(req: Request) {
+    if (req.range) prepareWrite(req, req.proposal!.fields);
+    else write(req);
   }
 
   function write(req: Request) {
@@ -485,8 +618,21 @@ export function createHistory<
       },
     };
   }
-  const controller: PretableHistoryController<Row, Id, Kind> = {
+  const controller: PretableHistoryController<Row, Id, Kind> & {
+    ɵmatchesPublication(
+      id: Id,
+      snapshot: { ɵmatchesSourceRow?(id: Id, expected: Row): boolean },
+    ): boolean;
+  } = {
     kind,
+    supportsRangeEdit: typeof compareAndSwapRange === "function",
+    ɵmatchesPublication(id, snapshot) {
+      const expected = disposed ? undefined : options.getRow(id);
+      return (
+        expected !== undefined &&
+        snapshot.ɵmatchesSourceRow?.(id, expected) === true
+      );
+    },
     hasPolicy: policy !== "allow-all",
     subscribe(listener) {
       if (!disposed) listeners.add(listener);
@@ -514,9 +660,14 @@ export function createHistory<
       pending.commit();
     },
     getSnapshot: () => snapshot,
-    begin(gesture) {
+    begin(gesture, range) {
       if (active || disposed || publishing || writing) return undefined;
-      const req = start(gesture, gesture);
+      if (
+        range &&
+        (gesture !== "edit" || typeof compareAndSwapRange !== "function")
+      )
+        return undefined;
+      const req = start(gesture, gesture, range);
       function reserve(action: () => void) {
         if (active !== req || req.submitted) return false;
         try {
@@ -542,7 +693,14 @@ export function createHistory<
           return req === active ? req.budget.remaining : 0;
         },
         preflight: (height, width) =>
-          reserve(() => req.budget.preflight(height, width)),
+          reserve(() => {
+            req.budget.preflight(height, width);
+            if (req.range) {
+              if (height > MAX_RANGE_TARGETS) throw new Refusal("limit");
+              if (width !== 1 || height < 2) throw new Refusal("unsupported");
+              req.range.count = height;
+            }
+          }),
         setPasteCounts: (accepted, rejected, clipped) =>
           reserve(() => {
             if (gesture !== "paste" || req.label)
@@ -605,7 +763,11 @@ export function createHistory<
             req.label = label;
             for (const { rowId } of cells)
               if (!req.rows.has(rowId)) throw new Refusal("stale");
-            const fields = coalesce(req.budget, req.rows, cells);
+            if (req.range && (rejected || clipped))
+              throw new Refusal("unsupported");
+            const fields = req.range
+              ? rangeFields(req.budget, req.range, cells)
+              : coalesce(req.budget, req.rows, cells);
             req.command = Object.freeze({
               commandId: req.id,
               label,

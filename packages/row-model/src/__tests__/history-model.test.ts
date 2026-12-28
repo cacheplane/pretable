@@ -480,7 +480,14 @@ test("refuses reentrant replay from model observers until the writer returns", a
   expect(history.getSnapshot().canUndo).toBe(true);
 });
 
-test.each(["getRow", "getRowId", "getVersion", "compareAndSwap", "write"])(
+test.each([
+  "getRow",
+  "getRowId",
+  "getVersion",
+  "compareAndSwap",
+  "compareAndSwapRange",
+  "write",
+])(
   "rejects application option %s before replacing a model owner",
   async (key) => {
     const model = createLocalRowModel({ rows, columns });
@@ -494,5 +501,99 @@ test.each(["getRow", "getRowId", "getVersion", "compareAndSwap", "write"])(
     expect((await edit.submit([cell(1, { score: 4 })])).status).toBe(
       "committed",
     );
+  },
+);
+
+test("rechecks a range after model derivations and before publishing any revision", async () => {
+  let invalidate = false;
+  let current = true;
+  const model = createLocalRowModel({
+    rows,
+    columns: [
+      helper.accessor(
+        "score",
+        (row) => {
+          if (invalidate) current = false;
+          return row.score;
+        },
+        { type: "number" },
+      ),
+    ],
+    query: {
+      sort: [{ columnId: "score", direction: "asc" }],
+      filters: [],
+      rowGroups: [],
+    },
+  });
+  const history = createModelHistory(model, options);
+  const before = model.getState();
+  const apply = () => {
+    const lease = history.begin("edit", {
+      columnId: "score",
+      key: "score",
+      isCurrent: () => current,
+      validate: ({ fields }) => fields.length === 2,
+    })!;
+    lease.capture(1);
+    lease.capture(2);
+    return lease.submit([cell(1, { score: 2 }), cell(2, { score: 2 })]);
+  };
+  invalidate = true;
+  expect(await apply()).toMatchObject({ reason: "stale" });
+  expect(model.getState()).toBe(before);
+  expect(history.getSnapshot().undoCount).toBe(0);
+  invalidate = false;
+  current = true;
+  expect(await apply()).toMatchObject({
+    status: "committed",
+    changedFields: 1,
+  });
+  expect(model.getState().snapshot.revision).toBe(1);
+});
+
+test.each(["dispose", "unchanged"])(
+  "guards %s during range model publication",
+  async (mode) => {
+    const source = rows.map((row) => ({ ...row }));
+    // Keep this source mutable also in development, where the model normally
+    // freezes rows and falls back to fingerprinting if freezing is unsupported.
+    source[1] = new Proxy(source[1]!, { preventExtensions: () => false });
+    let derive = () => {};
+    const model = createLocalRowModel({
+      rows: source,
+      columns: [
+        helper.accessor(
+          "score",
+          (row) => {
+            derive();
+            return row.score;
+          },
+          { type: "number" },
+        ),
+      ],
+      query: {
+        sort: [{ columnId: "score", direction: "asc" }],
+        filters: [],
+        rowGroups: [],
+      },
+    });
+    const history = createModelHistory(model, options);
+    const lease = history.begin("edit", {
+      columnId: "score",
+      key: "score",
+      isCurrent: () => true,
+      validate: () => true,
+    })!;
+    lease.capture(1);
+    lease.capture(2);
+    derive = () => {
+      if (mode === "dispose") history.dispose();
+      else source[1]!.score = 4;
+    };
+    expect(
+      await lease.submit([cell(1, { score: 2 }), cell(2, { score: 2 })]),
+    ).toMatchObject({ reason: mode === "dispose" ? "disposed" : "conflict" });
+    expect(model.getState().snapshot.revision).toBe(0);
+    expect(model.getState().snapshot.dataRowAt(0)?.row.score).toBe(1);
   },
 );

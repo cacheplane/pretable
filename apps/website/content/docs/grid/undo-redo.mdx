@@ -8,6 +8,10 @@ One **Undo** reverses the last confirmed edit or all the accepted cells in a
 paste. **Redo** reapplies that change. Both `Pretable` and `PretableSurface`
 support opt-in local history starting in 0.23.0.
 
+With [Apply to selection](/docs/grid/editing#apply-to-selection), one **Undo**
+restores every changed cell, including orders that left the filtered view.
+Application-owned rows also require [an atomic range writer](/docs/grid/editing#application-owned-rows).
+
 ## Try a four-cell paste
 
 Select the sample text and copy it. Click **Oakland** and press **Cmd+V**
@@ -92,7 +96,8 @@ labels and announcements with `messages.historyAction`,
   must reopen stale drill-through records.
 - The controller keeps up to 100 commands within 8 MiB across both stacks.
   A single request can use up to 1 MiB of preparation space and address
-  at most 10,000 cells. A request over either limit is refused before writing.
+  at most 10,000 cells. **Apply to selection** has a lower limit of 16 cells.
+  A request over either limit is refused before writing.
 
 Use `history.barrier()` before removing or reusing IDs in an application
 store or replacing records whose changes you cannot identify. Model
