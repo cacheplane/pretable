@@ -4248,12 +4248,12 @@
     gap: 8px;
     padding: 16px;
   }
-  :where([data-pretable-range-dialog] h2) {
+  :where([data-pretable-range-dialog] [role="heading"]) {
     margin: 0;
     font-size: 16px;
     font-weight: 600;
   }
-  :where([data-pretable-range-dialog] p) {
+  :where([data-pretable-range-dialog] > div > span) {
     margin: 0;
     color: var(--pretable-text-dim);
   }

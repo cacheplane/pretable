@@ -98,6 +98,7 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
     column.accessorKey !== key ||
     column.setValue !== undefined ||
     column.renderEditor !== undefined ||
+    column.formatEditValue !== undefined ||
     !column.accessor ||
     column.value !== column.accessor ||
     !["text", "number", "date", "enum", "boolean"].includes(

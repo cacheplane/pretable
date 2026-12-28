@@ -53,7 +53,7 @@ import {
   EMPTY_MEMBERSHIP,
 } from "./membership-bitset";
 import type { SlotAllocator } from "./slot-allocator";
-import { slotVectorWithAll } from "./slot-vector";
+import { slotVectorGet, slotVectorWithAll } from "./slot-vector";
 import { createFlatVisibleTree, membershipFromFlatTree } from "./visible-index";
 
 interface TransactionDraftInput<
@@ -1543,7 +1543,10 @@ export function replaceFlatRowsDraft<
     );
   }
   const ids: TRowId[] = [];
-  const seen = new Set<TRowId>();
+  // Matching the ID at every distinct committed slot proves uniqueness.
+  // A hole, reorder or new ID falls back to the ordinary duplicate check
+  // with the already verified prefix. Never call the accessor twice.
+  let seen: Set<TRowId> | undefined;
   for (const row of captured) {
     let rowId: TRowId;
     try {
@@ -1558,14 +1561,19 @@ export function replaceFlatRowsDraft<
         { operation: "set-rows", cause },
       );
     }
-    if (seen.has(rowId)) {
+    if (
+      !seen &&
+      slotVectorGet(input.root.recordsBySlot, ids.length)?.rowId !== rowId
+    )
+      seen = new Set(ids);
+    if (seen?.has(rowId)) {
       throw new PretableRowModelError(
         "duplicate-row-id",
         `Duplicate row ID ${String(rowId)}.`,
         { operation: "set-rows", rowId },
       );
     }
-    seen.add(rowId);
+    seen?.add(rowId);
     ids.push(rowId);
   }
 
@@ -1599,7 +1607,9 @@ export function replaceFlatRowsDraft<
   for (let sourceOrder = 0; sourceOrder < captured.length; sourceOrder += 1) {
     const row = captured[sourceOrder]!;
     const rowId = ids[sourceOrder]!;
-    const previous = input.root.rows.get(rowId);
+    const previous = seen
+      ? input.root.rows.get(rowId)
+      : slotVectorGet(input.root.recordsBySlot, sourceOrder);
     const sameReference =
       previous !== undefined && Object.is(previous.row, row);
     const inspection = inspectRowIntegrity(
@@ -1637,6 +1647,7 @@ export function replaceFlatRowsDraft<
   // IDs are unique, so the number of retained IDs proves whether any
   // old rows are missing without walking the entire committed map.
   if (captured.length - added !== input.root.rows.size) {
+    seen ??= new Set(ids);
     for (const [rowId, record] of input.root.rows.entries()) {
       if (!seen.has(rowId)) removedRecords.push(record);
     }

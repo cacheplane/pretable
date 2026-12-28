@@ -165,6 +165,7 @@ test("counts accepted data ranks without scanning and declines ambiguous or unsu
   for (const change of [
     { editable: false },
     { renderEditor: () => null },
+    { formatEditValue: () => "•••" },
     { setValue: () => ({}) },
     { options: [] },
     { accessorKey: "team" },
@@ -179,7 +180,7 @@ test("counts accepted data ranks without scanning and declines ambiguous or unsu
 });
 
 test("reviews reverse and forward offscreen ranges in leaf order across collapsed groups", async () => {
-  const { input, model, start } = setup({ grouped: true, length: 153 });
+  const { input, model, start } = setup({ grouped: true, length: 27 });
   const group = input.snapshot.parentGroupOf({ kind: "data", rowId: 2 })!;
   model.setGroupExpanded(group.groupId, false);
   const snapshot = model.getState().snapshot;

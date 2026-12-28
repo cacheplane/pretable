@@ -3885,6 +3885,7 @@ export interface PretableSurfaceMessages {
         state: "pending" | "previous" | "error" | "rejected" | "no-columns" | "limit" | "empty" | "no-rows" | "applied" | "unfiltered";
     }) => string;
     rangeEditLabel?: (args: {
+        defaultLabel?: string;
         part: "action" | "unavailable" | "targets" | "mixed" | "true" | "false" | "cancel" | "apply" | "close" | "checking" | "hint" | "invalid" | "locked" | "stale" | "limit" | "changed" | "unchanged";
         column?: string;
         count?: number;

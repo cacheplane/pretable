@@ -83,9 +83,14 @@ export interface RangeDialog<Row extends object> {
   error?: "invalid" | "locked" | "stale" | "limit";
   rowId?: Id;
 }
+type Replay = {
+  commandId: number;
+  ids: readonly Id[];
+  evictions: number;
+};
 type Publication = {
   result: Completion;
-  mark: Bookmark;
+  ids: readonly Id[];
   park: boolean;
   revision: number;
   release: () => void;
@@ -116,7 +121,7 @@ function acknowledged<Row extends object>(
   };
   try {
     return (
-      pending.mark.ids.every((id) =>
+      pending.ids.every((id) =>
         history.ɵmatchesPublication(id, ctx.snapshot),
       ) && ctx.isCurrent()
     );
@@ -139,8 +144,11 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
   const scope = useRef(ctx);
   const live = useRef(ctx);
   const request = useRef<Request<Row> | null>(null);
-  const bookmark = useRef<Bookmark | null>(null);
-  const navigation = useRef<{
+  // Navigation retires selection restoration. The same command can still
+  // be replayed and must wait for its rows before results become usable.
+  const replay = useRef<Replay | null>(null);
+  const bookmark = useRef<{
+    mark: Bookmark;
     selected: Cells;
     current: Address | null;
   } | null>(null);
@@ -297,35 +305,35 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       const req = request.current;
       const forward = req && !req.finished && result.direction === "edit";
       if (forward) req.finished = true;
-      const mark = bookmark.current;
       if (result.status !== "committed" || result.commandId === undefined) {
         if (forward && result.status === "refused") setRefusal(result);
         return !!forward;
       }
-      let next = mark;
       const now = live.current;
       if (forward && req.review) {
         const { ids, previousId, nextId } = req.review;
         const { evictions } = history.getSnapshot();
-        next = {
-          ids,
-          previousId,
-          nextId,
-          key: req.key,
+        replay.current = { commandId: result.commandId, ids, evictions };
+        bookmark.current = {
+          selected: req.context.selected,
           current: req.context.current,
-          commandId: result.commandId,
-          evictions,
-          query: req.context.snapshot.query,
-          expansion: req.context.snapshot.expansion,
+          mark: {
+            ids,
+            previousId,
+            nextId,
+            key: req.key,
+            current: req.context.current,
+            query: req.context.snapshot.query,
+            expansion: req.context.snapshot.expansion,
+          },
         };
         request.current = null;
-        bookmark.current = next;
         actions.rememberRange(result.commandId);
         setDialog(undefined);
       }
-      if (!next || next.commandId !== result.commandId) {
+      const command = replay.current;
+      if (command?.commandId !== result.commandId) {
         bookmark.current = null;
-        actions.rememberRange();
         return false;
       }
       // An external toolbar may have already replayed the edit before the
@@ -334,7 +342,7 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       const publication = {
         park: !!forward && ownsFocus(),
         result,
-        mark: next,
+        ids: command.ids,
         revision: forward
           ? req.context.snapshot.revision
           : now.snapshot.revision,
@@ -373,7 +381,7 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       revoked ||
       (dialog && !req && !waiting.current) ||
       (lostTable && !pending) ||
-      ((req || pending || bookmark.current) && retired)
+      ((req || pending || replay.current) && retired)
     ) {
       if (req && ownsFocus()) {
         modal.current?.close?.();
@@ -382,7 +390,7 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       req?.session?.cancel();
       request.current = null;
       bookmark.current = null;
-      navigation.current = null;
+      replay.current = null;
       previous.actions?.rememberRange();
       waiting.current?.release();
       waiting.current = null;
@@ -396,39 +404,57 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       return;
     }
     if (!grant) return;
+    if (replay.current && status?.evictions !== replay.current.evictions) {
+      replay.current = null;
+      bookmark.current = null;
+      actions?.rememberRange();
+    }
+    const nav = bookmark.current;
+    // A new report can reconcile the grid's own cursor and selection.
+    // Controlled selections still come directly from the owner.
+    const reconciling = pending && pending.revision !== snapshot.revision;
+    if (
+      nav &&
+      (!sameView(nav.mark, snapshot) ||
+        (!reconciling && !sameAddress(nav.current, current)) ||
+        ((!reconciling || ctx.controlled) &&
+          !sameCells(nav.selected, selected)))
+    )
+      bookmark.current = null;
     if (pending) {
       if (!acknowledged(ctx, pending) || pending !== waiting.current) return;
-      const { mark, result } = pending;
-      const { selection, focus } = restore(
-        mark,
-        snapshot,
-        ctx.displayed.some((c) => c.id === mark.key) &&
-          !ctx.folded?.has(mark.key),
-      );
-      const park = pending.park && ownsFocus();
+      const { result } = pending;
       request.current = null;
       waiting.current = null;
       pending.release();
       // Release together with the grid write before the next paint. The
       // history listener is external to React and may precede the rows prop.
       setPending(null);
-      bookmark.current = mark;
-      const target =
-        result.direction === "undo" && selection.ranges[0]
-          ? selection.ranges[0].start
-          : focus;
-      navigation.current = { selected: selection, current: target };
-      if (
-        ctx.controlled &&
-        selected.ranges.length &&
-        !sameTargets(selected, selection)
-      )
-        // A declined controlled update must be masked before layout can
-        // expose its stale addresses to the clipboard or statistics.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setStale(selected);
-      ctx.publish(selection);
-      resetFocus(target, park);
+      const mark = bookmark.current?.mark;
+      if (mark) {
+        const { selection, focus } = restore(
+          mark,
+          snapshot,
+          ctx.displayed.some((c) => c.id === mark.key) &&
+            !ctx.folded?.has(mark.key),
+        );
+        const park = pending.park && ownsFocus();
+        const target =
+          result.direction === "undo" && selection.ranges[0]
+            ? selection.ranges[0].start
+            : focus;
+        bookmark.current = { mark, selected: selection, current: target };
+        if (
+          ctx.controlled &&
+          selected.ranges.length &&
+          !sameTargets(selected, selection)
+        )
+          // A declined controlled update must be masked before layout can
+          // expose its stale addresses to the clipboard or statistics.
+          setStale(selected);
+        ctx.publish(selection);
+        resetFocus(target, park);
+      }
       ctx.announce(
         result.direction !== "edit"
           ? ctx.formatHistory(result)
@@ -452,19 +478,6 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
         error: "stale",
         checking: false,
       });
-    }
-    const mark = bookmark.current;
-    const nav = navigation.current;
-    if (
-      mark &&
-      nav &&
-      (!sameView(mark, snapshot) ||
-        status?.evictions !== mark.evictions ||
-        !sameAddress(nav.current, current) ||
-        !sameCells(nav.selected, selected))
-    ) {
-      bookmark.current = null;
-      actions?.rememberRange();
     }
   }, [
     actions,

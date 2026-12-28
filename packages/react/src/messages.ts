@@ -40,7 +40,7 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
       locked: `Row ${rowId} is locked. No cells changed.`,
       stale:
         "The selection or data changed. Close and try again. No cells changed.",
-      limit: "Select a smaller range of up to 100 cells. No cells changed.",
+      limit: "Select a smaller range of up to 16 cells. No cells changed.",
       changed: `${count} ${count === 1 ? "cell" : "cells"} changed`,
       unchanged: "No cells changed",
     })[part],

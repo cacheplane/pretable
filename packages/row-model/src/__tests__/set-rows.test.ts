@@ -14,6 +14,33 @@ interface Row {
 const helper = createColumnHelper<Row>();
 
 describe("setRows incremental replacement", () => {
+  test("checks late duplicates and reorders after an unchanged slot prefix", () => {
+    const rows = Array.from({ length: 1026 }, (_, id) => ({
+      id,
+      label: String(id),
+      value: id,
+    }));
+    const getRowId = vi.fn((row: Row) => row.id);
+    const model = createLocalRowModel({
+      columns: [helper.accessor("value", { type: "number" })],
+      rows,
+      getRowId,
+    });
+    getRowId.mockClear();
+    expect(() => model.setRows([...rows.slice(0, -1), rows[0]!])).toThrow(
+      /Duplicate row ID 0/,
+    );
+    expect(getRowId).toHaveBeenCalledTimes(rows.length);
+    expect(model.getState().snapshot.revision).toBe(0);
+    const swapped = [...rows.slice(0, -2), rows[1025]!, rows[1024]!];
+    model.setRows(swapped);
+    expect(model.getState().snapshot.dataRowAt(1024)?.rowId).toBe(1025);
+    expect(model.setRows(swapped)).toMatchObject({ unchanged: rows.length });
+    expect(model.setRows(rows.slice(0, -1))).toMatchObject({ removed: 1 });
+    expect(model.getState().snapshot.dataRowAt(1024)?.rowId).toBe(1024);
+    model.dispose();
+  });
+
   test("rejects nested setRows from getRowId while allowing caught outer work", () => {
     let armed = false;
     let nestedError: unknown;

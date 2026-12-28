@@ -58,6 +58,12 @@ const selection = {
   anchor: { rowId: 2, columnId: "status" as const },
 };
 const state = { selection };
+const moved = {
+  selection: {
+    anchor: { rowId: 1, columnId: "status" as const },
+    ranges: [{ ...selection.ranges[0]!, startRowId: 1, endRowId: 2 }],
+  },
+};
 const action = () => screen.getByRole("button", { name: "Apply to selection" });
 const apply = () => screen.getByRole("button", { name: "Apply" });
 async function open() {
@@ -96,6 +102,30 @@ test("omits the opt-in, explains ineligible ranges and requires guarded history"
       />,
     ),
   ).toThrow(/rangeEdit/);
+});
+
+test("outlines only the accepted cell range even when other rows are checked", () => {
+  const { container } = render(
+    <PretableSurface
+      {...props}
+      {...local()}
+      state={state}
+      rowSelectionColumn={{ enabled: true }}
+    />,
+  );
+  for (const id of [3, 5])
+    fireEvent.click(
+      container.querySelector(
+        `[data-pretable-row-id="${id}"] button[data-pretable-row-select]`,
+      )!,
+    );
+  const cells = screen
+    .getAllByText("Pending")
+    .map((node) => node.closest('[role="gridcell"]')!);
+  expect(cells[4]).toHaveAttribute("aria-selected", "true");
+  expect(
+    cells.map((cell) => cell.getAttribute("data-pretable-range-edge")),
+  ).toEqual([null, "start", "middle", "end", null]);
 });
 
 test("reviews only accepted ranges and cancels without submitting or remounting", async () => {
@@ -531,7 +561,49 @@ test("routes replay to the originating range regardless of which shared toolbar 
   expect(generic).not.toHaveBeenCalled();
 });
 
-test("an external undo supersedes an unpublished rows edit without announcing the abandoned revision", async () => {
+test("keeps model replay ownership after navigation and releases it on scope change", async () => {
+  const shared = { ...props, ...local() };
+  const onSelectionChange = vi.fn();
+  const onFocusChange = vi.fn();
+  const sibling = vi.fn(() => "sibling");
+  const show = (selected: typeof state, generation = 1) => (
+    <>
+      <PretableSurface
+        {...shared}
+        rangeEdit={undefined}
+        messages={{ historyAnnouncement: sibling }}
+      />
+      <PretableSurface
+        {...shared}
+        state={selected}
+        rangeEdit={{ ...rangeEdit, generation }}
+        onSelectionChange={onSelectionChange}
+        onFocusChange={onFocusChange}
+      />
+    </>
+  );
+  const view = render(show(state));
+  await submit();
+  await screen.findByText("3 cells changed");
+  view.rerender(show(moved));
+  onFocusChange.mockClear();
+  onSelectionChange.mockClear();
+  await act(async () => {
+    await shared.history.undo();
+  });
+  await screen.findByText("Undid edit");
+  expect(sibling).not.toHaveBeenCalled();
+  expect(onSelectionChange).not.toHaveBeenCalled();
+  expect(onFocusChange).not.toHaveBeenCalled();
+  view.rerender(show(moved, 2));
+  expect(screen.queryByText("Undid edit")).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Redo edit" })[0]!);
+  });
+  expect(sibling).toHaveBeenCalledOnce();
+});
+
+function rowsStore() {
   const source = new Map(rows.map((row) => [row.id, row]));
   const swap = ({ rows }: PretableHistoryBatch<Row, number>) => {
     for (const change of rows) source.set(change.rowId, change.row);
@@ -544,6 +616,11 @@ test("an external undo supersedes an unpublished rows edit without announcing th
     compareAndSwap: swap,
     compareAndSwapRange: (batch) => batch.isCurrent() && swap(batch),
   });
+  return { source, history };
+}
+
+test("an external undo supersedes an unpublished rows edit without announcing the abandoned revision", async () => {
+  const { source, history } = rowsStore();
   const shared = { ...props, columns, rows, state, history };
   const view = render(<PretableSurface {...shared} />);
   await submit();
@@ -557,6 +634,96 @@ test("an external undo supersedes an unpublished rows edit without announcing th
   expect(screen.queryByText("3 cells changed")).toBeNull();
   expect(action()).toHaveAttribute("aria-disabled", "false");
 });
+
+test("preserves a new controlled selection while waiting for edited rows", async () => {
+  const { source, history } = rowsStore();
+  const onSelectionChange = vi.fn();
+  const onFocusChange = vi.fn();
+  const shared = {
+    ...props,
+    columns,
+    rows,
+    history,
+    onSelectionChange,
+    onFocusChange,
+  };
+  const view = render(<PretableSurface {...shared} state={state} />);
+  await submit();
+  view.rerender(<PretableSurface {...shared} state={moved} />);
+  expect(screen.queryByText("3 cells changed")).toBeNull();
+  view.rerender(
+    <PretableSurface {...shared} state={moved} rows={[...source.values()]} />,
+  );
+  await screen.findByText("3 cells changed");
+  expect(onSelectionChange).not.toHaveBeenCalled();
+  expect(onFocusChange).not.toHaveBeenCalled();
+  expect(action()).toHaveAttribute("aria-disabled", "false");
+});
+
+test.each([false, true])(
+  "guards delayed rows replay after navigation (superseded %s)",
+  async (superseded) => {
+    const { source, history } = rowsStore();
+    const onSelectionChange = vi.fn();
+    const onFocusChange = vi.fn();
+    const saveFile = vi.fn();
+    const siblingAnnouncement = vi.fn(() => "sibling");
+    let handle!: PretableSurfaceGrid<Row, number, typeof columns>;
+    const shared = { ...props, columns, history };
+    const show = (rows: Row[], selected: typeof state) => (
+      <>
+        <PretableSurface
+          {...shared}
+          rows={rows}
+          rangeEdit={undefined}
+          messages={{ historyAnnouncement: siblingAnnouncement }}
+        />
+        <PretableSurface
+          {...shared}
+          rows={rows}
+          state={selected}
+          onSelectionChange={onSelectionChange}
+          onFocusChange={onFocusChange}
+          saveFile={saveFile}
+          onGridReady={(grid) => {
+            handle = grid;
+          }}
+        />
+      </>
+    );
+    const view = render(show(rows, state));
+    await submit();
+    const edited = [...source.values()];
+    view.rerender(show(edited, state));
+    await screen.findByText("3 cells changed");
+    view.rerender(show(edited, moved));
+    onSelectionChange.mockClear();
+    onFocusChange.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Undo edit" })[0]!);
+    });
+    expect(siblingAnnouncement).not.toHaveBeenCalled();
+    expect(screen.queryByText("Undid edit")).toBeNull();
+    act(() => handle.exportCsv());
+    expect(saveFile).not.toHaveBeenCalled();
+    const undone = [...source.values()];
+    if (superseded) {
+      await act(async () => {
+        await history.redo();
+      });
+      view.rerender(show(undone, moved));
+      expect(screen.queryByText(/Undid|Redid/)).toBeNull();
+      act(() => handle.exportCsv());
+      expect(saveFile).not.toHaveBeenCalled();
+    }
+    view.rerender(show([...source.values()], moved));
+    await screen.findByText(superseded ? "Redid edit" : "Undid edit");
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(onFocusChange).not.toHaveBeenCalled();
+    act(() => handle.exportCsv());
+    expect(saveFile).toHaveBeenCalledOnce();
+  },
+);
 
 test("does not reopen a synchronously revoked dialog after a lease listener runs", async () => {
   const shared = { ...props, ...local(), state };

@@ -79,7 +79,7 @@ try {
         owner,
         grouped,
         size: 10002,
-        counts: [3, 16, 32, 50, 100, 101, 1000, 10000],
+        counts: [3, 8, 16, 17, 32, 50, 100, 1000, 10000],
         warmup: diagnostic ? 1 : 20,
         samples: diagnostic ? 2 : 60,
       };
@@ -97,7 +97,7 @@ try {
       assert(measurements.retained.every((v) => Number.isFinite(v) && v > 0));
       for (const r of measurements.records) {
         if (r.mode === "apply")
-          assert.equal(r.status, r.n > 100 ? "limit" : "committed");
+          assert.equal(r.status, r.n > 16 ? "limit" : "committed");
         if (!(Math.max(r.openP95, r.applyP95, r.max) <= 8))
           failures.push({ owner, grouped, ...r });
       }

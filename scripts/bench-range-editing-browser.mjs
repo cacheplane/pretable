@@ -287,9 +287,9 @@ globalThis.profile = async ({
     for (const [n, mode] of [
       ...counts.map((n) => [n, "apply"]),
       [3, "locked"],
-      [32, "locked"],
-      [32, "late"],
-      [32, "cancel"],
+      [16, "locked"],
+      [16, "late"],
+      [16, "cancel"],
       [3, "late"],
       [3, "cancel"],
     ]) {

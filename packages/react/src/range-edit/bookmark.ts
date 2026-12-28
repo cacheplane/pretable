@@ -58,8 +58,6 @@ export interface Bookmark extends Pick<
   current: Address | null;
   query: Snapshot["query"];
   expansion: Snapshot["expansion"];
-  commandId: number;
-  evictions: number;
 }
 export function sameView(mark: Bookmark, snapshot: Snapshot) {
   return (

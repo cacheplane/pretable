@@ -206,10 +206,12 @@ function Review<Row extends object>({
       }}
     >
       <div>
-        <h2 id={id + "-title"}>{label({ part: "action" })}</h2>
-        <p id={id + "-targets"}>
+        <div role="heading" aria-level={2} id={id + "-title"}>
+          {label({ part: "action" })}
+        </div>
+        <span id={id + "-targets"}>
           {label({ part: "targets", count, column: name, firstId, lastId })}
-        </p>
+        </span>
         {!fatal && review && (
           <>
             <label htmlFor={field.id}>{name}</label>
@@ -238,8 +240,8 @@ function Review<Row extends object>({
             )}
           </>
         )}
-        {hint && <p id={id + "-hint"}>{hint}</p>}
-        <p
+        {hint && <span id={id + "-hint"}>{hint}</span>}
+        <span
           className={hint ? "pt-sr-only" : undefined}
           id={id + "-feedback"}
           role="status"
@@ -247,7 +249,7 @@ function Review<Row extends object>({
           data-pretable-range-error={error ? "" : undefined}
         >
           {feedback}
-        </p>
+        </span>
         <footer>
           <Button site="range-cancel" onClick={cancel}>
             {label({ part: fatal ? "close" : "cancel" })}

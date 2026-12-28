@@ -1025,12 +1025,12 @@ describe("guarded range edits", () => {
 
   it("limits atomic edits with and without preflight, leaving paste unchanged", () => {
     const { history, rows } = setup();
-    expect(history.begin("edit", range)!.preflight(101, 1)).toBe(false);
+    expect(history.begin("edit", range)!.preflight(17, 1)).toBe(false);
     expect(history.getSnapshot().lastRefusal).toBe("limit");
     const lease = history.begin("edit", range)!;
-    for (let id = 1; id <= 101; id++) {
+    for (let id = 1; id <= 17; id++) {
       rows.set(id, { id, price: 2 });
-      expect(lease.capture(id)).toBe(id <= 100);
+      expect(lease.capture(id)).toBe(id <= 16);
     }
     expect(history.getSnapshot().lastRefusal).toBe("limit");
     expect(history.begin("paste")!.preflight(10000, 1)).toBe(true);

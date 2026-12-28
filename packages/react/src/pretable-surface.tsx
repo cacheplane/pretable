@@ -633,6 +633,8 @@ export interface RowSelectionColumnConfig {
 export interface PretableSurfaceMessages {
   /** Range review controls, explanations and feedback. IDs only accompany authorized targets. */
   rangeEditLabel?: (args: {
+    /** The built-in text for this part, so callers can override just one label. */
+    defaultLabel?: string;
     part:
       | "action"
       | "unavailable"
@@ -2409,8 +2411,13 @@ function LocalSurface<
       exportFailedAnnouncement:
         messages?.exportFailedAnnouncement ??
         defaultMessages.exportFailedAnnouncement,
-      rangeEditLabel:
-        messages?.rangeEditLabel ?? defaultMessages.rangeEditLabel,
+      rangeEditLabel: messages?.rangeEditLabel
+        ? (args) =>
+            messages.rangeEditLabel!({
+              ...args,
+              defaultLabel: defaultMessages.rangeEditLabel(args),
+            })
+        : defaultMessages.rangeEditLabel,
       historyAction: messages?.historyAction ?? defaultMessages.historyAction,
       historyAnnouncement:
         messages?.historyAnnouncement ?? defaultMessages.historyAnnouncement,
@@ -6635,13 +6642,9 @@ function LocalSurface<
   // Per-cell selection check. Materializing a 27k-key Set on Cmd+A was the
   // bottleneck — instead, scan the (typically ≤3) ranges per visible cell,
   // and only the ~18 actually-rendered cells call this.
-  const isCellSelected = useCallback(
+  const inCellRange = useCallback(
     (rowId: PretableRowId, columnId: string): boolean => {
       const ranges = paintRanges;
-      // The SEPARATE sparse row-selection program the checkbox column drives.
-      // It never depended on a range's endpoints resolving and is untouched by
-      // eviction; it stays exactly where it was, ahead of everything below.
-      if (indexedGrid.isRowSelected(rowId)) return true;
       if (ranges.length === 0) return false;
       // The synthetic row-select cell is never painted as part of a cell
       // range, only as a checkbox — the guard the old `idxById` lookup did.
@@ -6667,13 +6670,7 @@ function LocalSurface<
       }
       return false;
     },
-    [
-      dataColumnIndex,
-      indexedGrid,
-      rowModelSnapshot,
-      selectionWindow,
-      paintRanges,
-    ],
+    [dataColumnIndex, rowModelSnapshot, selectionWindow, paintRanges],
   );
 
   useLayoutEffect(() => {
@@ -8887,7 +8884,15 @@ function LocalSurface<
                   (keyboardEntryTabStop !== null &&
                     keyboardEntryTabStop.renderId === id &&
                     keyboardEntryTabStop.columnId === column.id);
-                const cellIsSelected = isCellSelected(rowId, column.id);
+                // Checked rows share the selection fill, never the range outline.
+                const checked = indexedGrid.isRowSelected(rowId);
+                const outline =
+                  range.outline?.column.id === column.id
+                    ? range.outline
+                    : undefined;
+                const inRange =
+                  (!checked || !!outline) && inCellRange(rowId, column.id);
+                const cellIsSelected = checked || inRange;
                 const cellEdit =
                   snapshot.editing &&
                   snapshot.editing.rowId === rowId &&
@@ -8969,10 +8974,10 @@ function LocalSurface<
                     }
                     data-pretable-selected={cellIsSelected ? "true" : "false"}
                     data-pretable-range-edge={
-                      cellIsSelected && range.outline?.column.id === column.id
-                        ? rowId === range.outline.firstId
+                      inRange && outline
+                        ? rowId === outline.firstId
                           ? "start"
-                          : rowId === range.outline.lastId
+                          : rowId === outline.lastId
                             ? "end"
                             : "middle"
                         : undefined

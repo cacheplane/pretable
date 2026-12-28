@@ -35,7 +35,7 @@ import type {
 
 // The final write and publication cannot yield. Keep this ceiling separate
 // from paste, which can accept a subset of a larger input.
-const MAX_RANGE_TARGETS = 100;
+const MAX_RANGE_TARGETS = 16;
 
 function refused(reason: PretableHistoryRefusal): PretableHistoryResult {
   return Object.freeze({ status: "refused", reason });
