@@ -8,6 +8,18 @@ function parsePxLength(value: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+// The absolute fill target is always the last child. Including it in
+// intrinsic measurements would feed the stretched row height back into
+// layout. Its stable marker survives visibility changes during a gesture.
+export function cellContentRange(cell: HTMLElement) {
+  const range = cell.ownerDocument.createRange();
+  range.selectNodeContents(cell);
+  const corner = cell.lastElementChild;
+  if (corner?.hasAttribute("data-pretable-fill-corner"))
+    range.setEndBefore(corner);
+  return range;
+}
+
 /**
  * Intrinsic content height of a single cell — the height the cell needs to show
  * its content without clipping, independent of the cell's currently applied box
@@ -53,9 +65,7 @@ function measureCellContentHeight(cell: HTMLElement): number {
   // cell legitimately measures 0; the row-level MIN clamp covers that.
   let content = 0;
   try {
-    const range = cell.ownerDocument.createRange();
-    range.selectNodeContents(cell);
-    const rect = range.getBoundingClientRect();
+    const rect = cellContentRange(cell).getBoundingClientRect();
     content = rect ? rect.height : 0;
   } catch {
     content = 0;

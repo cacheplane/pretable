@@ -464,6 +464,7 @@ import {
   type PretableRangeEdit,
   type RangeEditRequest,
 } from "./range-edit";
+import { useFillHandle } from "./range-edit/use-fill-handle";
 import { useRangeEdit } from "./range-edit/use-range-edit";
 import { RangeEditAction } from "./range-edit/range-edit-action";
 import { HistoryControls } from "./history/history-controls";
@@ -686,7 +687,15 @@ export interface PretableSurfaceMessages {
       | "stale"
       | "conflict"
       | "reviewAgain"
-      | "filled";
+      | "filled"
+      | "handleHint"
+      | "handleDescription"
+      | "handleCount"
+      | "handleLimit"
+      | "handleWholeTable"
+      | "handleInvalid"
+      | "handleCancelled"
+      | "handleDeclined";
     column?: string;
     /** Changed cells for summary, confirm and filled. Destination count otherwise. */
     count?: number;
@@ -694,7 +703,7 @@ export interface PretableSurfaceMessages {
     /** Only provided for "row", together with its one-based visible data ordinal. */
     rowId?: PretableRowId;
     ordinal?: number;
-    /** Localized row label, for a lock explanation. */
+    /** Localized row label for a lock explanation or an offscreen source. */
     row?: string;
   }) => string;
   /** Name of the history action, including its next gesture when available. */
@@ -6323,6 +6332,23 @@ function LocalSurface<
           anchor: hostSelection.anchor,
         }
       : indexedSnapshot.selection;
+  function revealHandleSource() {
+    const el = viewportRef.current;
+    const ref = snapshot.focus.ref;
+    if (!el || ref?.kind !== "data") return;
+    const top = scrollTopToReveal({
+      rowMetrics: renderSnapshot.rowMetrics,
+      targetIndex: rowModelSnapshot.indexOf(ref),
+      scrollTop: el.scrollTop,
+      viewportHeight: bodyViewportHeight,
+    });
+    if (top != null) el.scrollTop = top;
+    if (el.ownerDocument.activeElement === el) {
+      el.querySelector<HTMLElement>(
+        '[data-pretable-cell][data-pretable-focused="true"]',
+      )?.focus({ preventScroll: true });
+    }
+  }
   const range = useRangeEdit<TRow>({
     grant: rangeEdit,
     model: indexed.rowModel,
@@ -6358,6 +6384,25 @@ function LocalSurface<
       snapshot.focus.ref?.kind === "data" && snapshot.focus.columnId !== null
         ? { rowId: snapshot.focus.ref.rowId, columnId: snapshot.focus.columnId }
         : null,
+    revealHandleSource,
+    // A host may move the controlled cursor in layout or move DOM focus
+    // without changing the cursor. Recycling parks focus on the viewport.
+    isHandleFocusCurrent: () => {
+      const el = viewportRef.current;
+      if (
+        !el ||
+        surfaceFocusChanged(indexedGrid.getState().focus, snapshot.focus)
+      )
+        return false;
+      const active = el.ownerDocument.activeElement;
+      return (
+        active === el ||
+        (active === el.ownerDocument.body && focusLostToUnmountRef.current) ||
+        (!!active &&
+          el.contains(active) &&
+          active.matches('[data-pretable-cell][data-pretable-focused="true"]'))
+      );
+    },
     isCurrent: () => {
       const state = indexed.rowModel.getState();
       const layout = indexedGrid.getState();
@@ -7422,6 +7467,31 @@ function LocalSurface<
     />
   ) : null;
 
+  const fill = useFillHandle({
+    enabled: rangeEdit?.fillHandle === true,
+    range,
+    grid: viewportRef,
+    headerHeight,
+    rows: paintRows,
+    snapshot: rowModelSnapshot,
+    pinnedLeftWidth: renderSnapshot.pinnedLeftWidth,
+    pinnedRightWidth: renderSnapshot.pinnedRightWidth,
+    cell: (key) => cellNodesRef.current.get(key),
+    busy: () =>
+      !!(
+        dragAnchorRef.current ||
+        resizeStateRef.current ||
+        reorderStateRef.current ||
+        headerPopover ||
+        pivotView.visible ||
+        finder.isOpen ||
+        excelReviewOpen ||
+        commandsBlocked
+      ),
+    reveal: revealHandleSource,
+    announce: announceHistory,
+  });
+
   const liveRegion = (
     <div
       aria-atomic="true"
@@ -7444,6 +7514,7 @@ function LocalSurface<
       data-pretable-data-phase={dataState?.phase}
       data-pretable-hydrated={hydrated ? "true" : "false"}
       data-pretable-scroll-viewport=""
+      {...fill.events}
       data-pretable-find-enabled={showDock ? "" : undefined}
       onWheel={finder.isOpen ? finder.manualScroll : undefined}
       onTouchMove={finder.isOpen ? finder.manualScroll : undefined}
@@ -9489,6 +9560,7 @@ function LocalSurface<
                         }
                       />
                     )}
+                    {cellIsFocused && fill.handle}
                   </div>
                 );
               })}
@@ -9765,7 +9837,14 @@ function LocalSurface<
   const controls =
     !pivotView.visible && historyActions && historySnapshot ? (
       <HistoryControls
-        rangeAction={showRange ? <RangeEditAction state={range} /> : undefined}
+        rangeAction={
+          showRange ? (
+            <>
+              <RangeEditAction state={range} />
+              {fill.feedback}
+            </>
+          ) : undefined
+        }
         rangeRefusal={range.refused}
         snapshot={
           commandsBlocked

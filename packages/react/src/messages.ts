@@ -49,6 +49,16 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
     const destinations = `${count} ${count === 1 ? "destination" : "destinations"}`;
     return {
       action: "Fill Down",
+      handleHint: "Drag down to fill",
+      handleDescription:
+        "Drag down to fill, or select a range and choose Fill Down.",
+      handleCount: row ? `From ${row} · ${destinations}` : destinations,
+      handleLimit: "Up to 15 destinations. Drag back to shorten.",
+      handleWholeTable:
+        "The range covers the entire table. Drag back to shorten.",
+      handleInvalid: "Drag to a data row below the source.",
+      handleCancelled: "Fill cancelled.",
+      handleDeclined: "Select the range and choose Fill Down.",
       unavailable: "Select 2–16 cells in one editable column.",
       busy: "Finish editing and wait for the table to be ready.",
       source: "Source",

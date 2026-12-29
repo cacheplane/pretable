@@ -229,3 +229,30 @@ test("a full range previews fifteen destinations, while blank and matching range
     expect(button("Undo")).toHaveAttribute("aria-disabled", "true");
   }
 });
+
+test("Try dragging focuses one source and offers the same review by keyboard", async () => {
+  const { button, review } = openPriorities();
+  fireEvent.click(button("Try dragging"));
+  const grid = screen.getByRole("grid", { name: "Order priorities" });
+  expect(grid).toHaveAttribute("aria-rowcount", "19");
+  const source = within(grid).getByRole("gridcell", { selected: true });
+  expect(source.closest("[data-pretable-row]")).toHaveAttribute(
+    "data-pretable-row-id",
+    "0002",
+  );
+  expect(source).toHaveTextContent("High");
+  expect(source).toHaveFocus();
+  expect(button("Fill Down")).toHaveAttribute("aria-disabled", "true");
+  for (let i = 0; i < 3; i++)
+    fireEvent.keyDown(grid, { key: "ArrowDown", shiftKey: true });
+  await review();
+  const list = screen.getByRole("list", { name: "3 destinations" });
+  expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent(
+    "Order 0005",
+  );
+  fireEvent.click(button("Cancel"));
+  expect(
+    within(grid).getAllByRole("gridcell", { selected: true }),
+  ).toHaveLength(4);
+  expect(button("Undo")).toHaveAttribute("aria-disabled", "true");
+});

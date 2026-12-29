@@ -12,6 +12,7 @@ import type {
   PretableRowModelSnapshot,
 } from "@pretable/core";
 import type { PretableSurfaceMessages } from "../pretable-surface";
+import { fillEndpoint, resolveFillSource } from "./fill-handle";
 import {
   resolveRangeEdit,
   type RangeEditInput,
@@ -33,6 +34,11 @@ import {
   type Bookmark,
   type Cells,
 } from "./bookmark";
+
+interface HandlePress {
+  valid(): boolean;
+  proposed?: Cells;
+}
 
 type Completion = NonNullable<PretableHistorySnapshot["lastResult"]>;
 type Label = Required<PretableSurfaceMessages>["rangeEditLabel"];
@@ -59,6 +65,8 @@ interface Context<Row extends object> extends Omit<
   readSelection: () => Cells;
   current: Address | null;
   isCurrent: () => boolean;
+  isHandleFocusCurrent: () => boolean;
+  revealHandleSource: () => void;
   publish: (selection: Cells) => void;
   returnFocus: (focus: Address | null, park: boolean) => void;
   announce: (message: string) => void;
@@ -241,6 +249,17 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
           operation: "fillDown",
         })
       : undefined;
+  const handleSource =
+    grant?.fillHandle &&
+    actions &&
+    !busy &&
+    !status?.pending &&
+    !ctx.composing &&
+    !staleSelection
+      ? resolveFillSource(ctx)
+      : undefined;
+  const handle = useRef<HandlePress | null>(null);
+  const [, reconcileDrop] = useState(0);
   const fillButton = useRef<HTMLButtonElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
@@ -401,6 +420,110 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       );
     });
   }
+  function beginFillHandle() {
+    if (!handleSource || handle.current || live.current !== ctx) return;
+    const access = captureAccess(history);
+    if (!access) return;
+    const key = handleSource.columnId;
+    const column = ctx.displayed.find((c) => c.id === key);
+    const press: HandlePress = {
+      valid() {
+        if (
+          !access() ||
+          request.current ||
+          waiting.current ||
+          history?.getSnapshot().pending
+        )
+          return false;
+        const now = live.current;
+        return (
+          now.grant?.fillHandle === true &&
+          now.grant.fillDown === true &&
+          now.completeLocalTable &&
+          now.ready &&
+          !now.composing &&
+          sameScope(ctx, now) &&
+          ctx.controlled === now.controlled &&
+          ctx.snapshot === now.snapshot &&
+          ctx.rows === now.rows &&
+          ctx.beforeRowChange === now.beforeRowChange &&
+          sameAddress(current, now.current) &&
+          now.isHandleFocusCurrent() &&
+          !now.folded?.has(key) &&
+          now.displayed.find((c) => c.id === key) === column &&
+          ctx.isCurrent() &&
+          now.isCurrent()
+        );
+      },
+    };
+    function cancel() {
+      if (handle.current === press && !press.proposed) handle.current = null;
+    }
+    function isCurrent() {
+      if (handle.current !== press || press.proposed) return false;
+      if (press.valid() && sameCells(selected, live.current.readSelection()))
+        return true;
+      cancel();
+      return false;
+    }
+    handle.current = press;
+    if (!isCurrent()) return;
+    return {
+      source: handleSource,
+      cancel,
+      isCurrent,
+      drop(rowId: Id) {
+        if (!isCurrent()) return false;
+        const end = fillEndpoint(handleSource, snapshot, rowId);
+        const now = live.current;
+        if (
+          typeof end !== "object" ||
+          !resolveRangeEdit({
+            ...now,
+            operation: "fillDown",
+            ranges: end.selection.ranges,
+          })
+        ) {
+          cancel();
+          return false;
+        }
+        press.proposed = end.selection;
+        try {
+          now.publish(end.selection);
+        } catch (error) {
+          handle.current = null;
+          throw error;
+        }
+        // Force the owner to reconcile even if it ignored the request.
+        if (handle.current === press) reconcileDrop((n) => n + 1);
+        return true;
+      },
+    };
+  }
+
+  useLayoutEffect(() => {
+    const press = handle.current;
+    if (!press) return;
+    if (!press.proposed) {
+      if (!handleSource || !press.valid()) handle.current = null;
+      return;
+    }
+    // Consume the request in the first commit. A later controlled update
+    // must never re-open a review, even if its endpoints happen to match.
+    handle.current = null;
+    if (!press.valid()) return;
+    if (
+      fillArea &&
+      sameCells(press.proposed, selected) &&
+      sameCells(press.proposed, ctx.readSelection())
+    ) {
+      open(fillArea);
+    } else {
+      if (handleSource) ctx.revealHandleSource();
+      ctx.announce(fillLabel({ part: "handleDeclined" }));
+    }
+  });
+
   function reviewAgain() {
     const req = request.current;
     if (!req?.retryIds) return;
@@ -534,6 +657,7 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
   }, [actions, history, grant]);
   useLayoutEffect(
     () => () => {
+      handle.current = null;
       request.current?.session?.cancel();
       request.current = null;
     },
@@ -818,6 +942,8 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
     dialog: visible,
     open: () => open(area),
     openFill: () => open(fillArea),
+    handleSource,
+    beginFillHandle,
     reviewAgain,
     fillButton,
     fillLabel,

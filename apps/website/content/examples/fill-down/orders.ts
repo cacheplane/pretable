@@ -67,7 +67,7 @@ export const scenarios = {
   "All match":
     "All three destinations already match. Close the review without adding an edit.",
 };
-export type Scenario = keyof typeof scenarios;
+export type Scenario = keyof typeof scenarios | "Try dragging";
 
 export interface Order {
   id: string;
@@ -80,7 +80,9 @@ export interface Order {
 
 export function orders(scenario: Scenario): Order[] {
   const dates = ["03-14", "04-12", "05-08", "06-24", "06-30"];
-  return Array.from({ length: scenario === "16 cells" ? 17 : 5 }, (_, i) => {
+  const length =
+    scenario === "Try dragging" ? 18 : scenario === "16 cells" ? 17 : 5;
+  return Array.from({ length }, (_, i) => {
     let priority = i % 3 === 1 ? "Low" : "Normal";
     if (i === 1 || i === 3 || (scenario === "All match" && i > 0))
       priority = "High";

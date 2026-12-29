@@ -106,3 +106,12 @@ const fill = {
       part === "row" ? `Record ${ordinal}` : (defaultLabel ?? ""),
   }}
 />;
+
+const handle = {
+  ...fill,
+  fillHandle: true,
+} satisfies import("@pretable/react").PretableRangeEdit;
+<PretableSurface {...rangeRows} rangeEdit={handle} />;
+<Pretable {...local} rangeEdit={handle} />;
+// @ts-expect-error The fill handle requires a boolean.
+<Pretable {...local} rangeEdit={{ ...fill, fillHandle: "true" }} />;
