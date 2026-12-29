@@ -1,5 +1,59 @@
 import { createColumnHelper, numberFormats } from "@pretable/core";
 
+const column = createColumnHelper<Order>();
+const layout = {
+  flex: 1,
+  sortable: false,
+  reorderable: false,
+  resizable: false,
+  filterable: false,
+};
+
+// [!focus:start]
+const priority = {
+  ...column.accessor("priority", {
+    ...layout,
+    type: "enum",
+    header: "Priority",
+    flex: 1.6,
+    minWidthPx: 108,
+    editable: ({ row }) => !row.locked,
+  }),
+  options: [{ value: "Low" }, { value: "Normal" }, { value: "High" }],
+} as const;
+// [!focus:end]
+
+export const columns = [
+  column.accessor("id", {
+    ...layout,
+    type: "text",
+    header: "Order",
+    minWidthPx: 60,
+  }),
+  priority,
+  column.accessor("date", {
+    ...layout,
+    type: "date",
+    header: "Date",
+    dateFormat: { dateStyle: "medium" },
+    flex: 1.35,
+    minWidthPx: 124,
+  }),
+  column.accessor("region", { ...layout, type: "text", header: "Region" }),
+  column.accessor("amount", {
+    ...layout,
+    flex: 1.2,
+    type: "number",
+    header: "Amount",
+    minWidthPx: 74,
+    numberFormat: numberFormats.money({
+      currency: "USD",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }),
+  }),
+] as const;
+
 export const scenarios = {
   "Four cells": "Fill from order 0002, then undo both changes in one step.",
   "16 cells":
@@ -41,55 +95,3 @@ export function orders(scenario: Scenario): Order[] {
     };
   });
 }
-
-const column = createColumnHelper<Order>();
-const layout = {
-  flex: 1,
-  sortable: false,
-  reorderable: false,
-  resizable: false,
-  filterable: false,
-};
-
-export const columns = [
-  column.accessor("id", {
-    ...layout,
-    type: "text",
-    header: "Order",
-    minWidthPx: 60,
-  }),
-  // [!focus:start]
-  {
-    ...column.accessor("priority", {
-      ...layout,
-      type: "enum",
-      header: "Priority",
-      flex: 1.6,
-      minWidthPx: 108,
-      editable: ({ row }) => !row.locked,
-    }),
-    options: [{ value: "Low" }, { value: "Normal" }, { value: "High" }],
-  },
-  // [!focus:end]
-  column.accessor("date", {
-    ...layout,
-    type: "date",
-    header: "Date",
-    dateFormat: { dateStyle: "medium" },
-    flex: 1.35,
-    minWidthPx: 124,
-  }),
-  column.accessor("region", { ...layout, type: "text", header: "Region" }),
-  column.accessor("amount", {
-    ...layout,
-    flex: 1.2,
-    type: "number",
-    header: "Amount",
-    minWidthPx: 74,
-    numberFormat: numberFormats.money({
-      currency: "USD",
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    }),
-  }),
-] as const;

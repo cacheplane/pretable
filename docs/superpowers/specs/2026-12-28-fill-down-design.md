@@ -1,6 +1,6 @@
 # Fill Down
 
-Interaction review · December 29, 2026 · Pretable 0.32.0
+Approved December 29, 2026 · Baseline Pretable 0.32.0
 
 [Roadmap](../../../ROADMAP.md#recommended-next-feature) · [Range editing](./2026-12-28-range-editing-design.md) · [History](https://pretable.ai/docs/grid/undo-redo)
 
@@ -22,7 +22,7 @@ The companion uses fixed four- and sixteen-cell selections with simulated valida
 
 A visible action makes the source and overwrite count reviewable from both the keyboard and a pointer. **Apply to selection** still accepts a new value for the entire selection. A combined editor would make it easy to confuse which cells get written. A drag handle introduces scrolling, gesture cancellation and direction choices. Defer the handle and series generation until this command is proven.
 
-- Enable with `rangeEdit={{ coverage: "complete", columnIds: ["priority"], generation, fillDown: true }}`. The proposed optional flag defaults off. It uses the same column access grant and history owner. Existing setups keep their actions, messages and keyboard behavior. Reject malformed flags or incompatible controllers at configuration time. Use the existing button slot and localizable message mechanism, including singular forms, reasons and result announcements.
+- Enable with `rangeEdit={{ coverage: "complete", columnIds: ["priority"], generation, fillDown: true }}`. The optional flag defaults off. It uses the same column access grant and history owner. Existing setups keep their actions, messages and keyboard behavior. Reject malformed flags or incompatible controllers at configuration time. Use the existing button slot and localizable message mechanism, including singular forms, reasons and result announcements.
 - Keep the button in a stable place while opted in. When unavailable, expose the reason on focus and hover and associate it with the button. For example, “Select 2–16 cells in one editable column.” Determine shape from indexed endpoints without reading any values. Disable during composition, editing, pending commands or an unsettled report.
 - Use the top selected **data** cell in current display order. Ignore the drag direction, active endpoint, insertion order and checked rows. Include offscreen selected cells. Exclude headings, totals, filtered records and collapsed descendants. Allow a contiguous range across visible groups. Every remaining data cell below the source is a destination. Never skip locked or unchanged destinations.
 - Match the existing [range eligibility rules](../../../packages/react/src/range-edit/area.ts) for a single contiguous range in one displayed direct editable column on a complete local table. Keep whole-dataset, ambiguous whole-grid, hidden, synthetic, computed, custom editor, setter, disjoint, windowed, pivot and remote cases unavailable. Pinned data columns qualify. Enforce **2–16 cells including the source** and the existing 1 MiB working budget. Decline larger selections before enumeration.
@@ -37,11 +37,11 @@ The grant asserts read access to the stored values of the entire permitted colum
 
 ## Approved preview layout
 
-Keep the source, change count, matches and action row visible. Only the destination list scrolls. Fit short lists to their content. A long list shows about six rows at standard density. Keep the last row fully reachable. For unusually short viewports or very large text, allow the whole dialog to scroll as a fallback if even one row and the controls cannot fit. A long source value has its own labelled, keyboard-scrollable region if needed.
+Keep the source, change count, matches and action row visible. Only the destination list scrolls. Fit short lists to their content. A long list shows about six rows at standard density. Keep the last row fully reachable. For unusually short viewports or very large text, allow the whole dialog to scroll as a fallback if even one row and the controls cannot fit. A long source value has its own labelled, keyboard-scrollable region if needed. For multiline values or text longer than 48 code units, each proposal refers to the source instead of repeating the full text.
 
 Use the range editor's modal geometry, spacing and theme. Anchor below the action when possible, flip above if needed and center on small screens with at least 12 px of viewport clearance. Mirror placement in RTL. Outline the range and label its top cell **Source** only during a current Fill Down preview. Remove the label on close, invalidation or switching to Apply.
 
-## Proposed toolbar and keyboard behavior
+## Toolbar and keyboard behavior
 
 Keep the existing history controls in order. Group **Apply to selection** and **Fill Down** at the trailing edge, separated by 8 px. Both open a review, so use equally weighted neutral buttons. Reserve the primary action for confirmation inside the dialog. Keep Apply's existing styling when Fill Down is off. On narrow grids wrap the pair together below Undo and Redo, stacking if translated labels need more room. Preserve text labels, logical focus order, visible focus and 44 px minimum touch targets.
 
@@ -49,7 +49,7 @@ Use the existing Tab sequence. Keep the grid's configured Tab navigation and edi
 
 On open, focus the heading. Enter on the heading cannot commit. Tab visits overflowing read-only regions in order, then Cancel and the explicit confirmation. Omit non-scrolling regions from the Tab sequence. Arrow and Page keys scroll the focused list. Tab and Shift+Tab cycle in the dialog. During checks move focus to Cancel, disable repeat submission and keep Escape available. Announce the result once after confirmed publication. Return to the originating active cell when safe, using the focus fallback below if the view moved.
 
-## Proposed review and recovery
+## Review and recovery
 
 1. **Review.** Focus the named dialog heading on open. Describe the column, source row and value, destination count, changes and matches. Show a compact list in display order with each authorized row label, previous value and proposed value or “Already matches”. Use visible data ordinals when no safe row label exists. Use the captured value and type-sensitive history equality throughout. If all match, show “All 3 cells already match” and **Close** without submitting or invoking write callbacks. Verify that closing this preview releases the lease and preserves Redo.
 2. **Check.** A deliberate activation of **Fill 2 cells** starts validation. Keep Cancel available during asynchronous work. Mark the dialog busy, reject duplicate submission and announce “Checking 3 destinations”. Preserve the review until completion or invalidation.
@@ -98,4 +98,4 @@ On isolated runners measure 2- and 16-cell successes, a match-only selection, an
 
 ## Review boundary
 
-The proposed release covers an explicit downward copy of one existing scalar. Vertical dragging, series generation, clearing a range, multi-column fill, staged edits, remote mutation and saved views remain outside it. The companion simulates interactions on a fixed report. No production API is enabled by this proposal.
+The first release covers an explicit downward copy of one existing scalar. Vertical dragging, series generation, clearing a range, multi-column fill, staged edits, remote mutation and saved views remain outside it. The companion simulates interactions on a fixed report. The [Orders example](../../../apps/website/content/examples/fill-down/PriorityGrid.tsx) uses the production API.
