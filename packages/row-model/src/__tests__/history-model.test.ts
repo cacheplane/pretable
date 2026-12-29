@@ -551,7 +551,34 @@ test("rechecks a range after model derivations and before publishing any revisio
   expect(model.getState().snapshot.revision).toBe(1);
 });
 
-test.each(["dispose", "unchanged"])(
+test("publishes one model fill and replays the saved value after the source changes", async () => {
+  const model = createLocalRowModel({ rows, columns });
+  const history = createModelHistory(model, options);
+  const lease = history.begin("edit", {
+    mode: "fillDown",
+    columnId: "score",
+    key: "score",
+    isCurrent: () => true,
+    validate: ({ fields }) => fields.length === 1 && fields[0].rowId === 2,
+  })!;
+  lease.preflight(2, 1);
+  lease.capture(1);
+  lease.capture(2);
+  expect(await lease.submit([cell(2, { score: 1 })])).toMatchObject({
+    status: "committed",
+    changedFields: 1,
+  });
+  expect(history.supportsFillDown).toBe(true);
+  expect(model.getState().snapshot.revision).toBe(1);
+  expect(model.getState().snapshot.dataRowAt(0)?.row).toBe(rows[0]);
+  expect(await history.undo()).toMatchObject({ status: "committed" });
+  model.applyTransaction({ update: [{ id: 1, changes: { score: 99 } }] });
+  expect(await history.redo()).toMatchObject({ status: "committed" });
+  expect(model.getState().snapshot.dataRowAt(0)?.row.score).toBe(99);
+  expect(model.getState().snapshot.dataRowAt(1)?.row.score).toBe(1);
+});
+
+test.each(["dispose", "unchanged", "fill source"])(
   "guards %s during range model publication",
   async (mode) => {
     const source = rows.map((row) => ({ ...row }));
@@ -578,20 +605,27 @@ test.each(["dispose", "unchanged"])(
       },
     });
     const history = createModelHistory(model, options);
+    const fill = mode === "fill source";
     const lease = history.begin("edit", {
+      mode: fill ? "fillDown" : undefined,
       columnId: "score",
       key: "score",
       isCurrent: () => true,
       validate: () => true,
     })!;
-    lease.capture(1);
-    lease.capture(2);
+    lease.preflight(2, 1);
+    lease.capture(fill ? 2 : 1);
+    lease.capture(fill ? 1 : 2);
     derive = () => {
       if (mode === "dispose") history.dispose();
       else source[1]!.score = 4;
     };
     expect(
-      await lease.submit([cell(1, { score: 2 }), cell(2, { score: 2 })]),
+      await lease.submit(
+        fill
+          ? [cell(1, { score: 2 })]
+          : [cell(1, { score: 2 }), cell(2, { score: 2 })],
+      ),
     ).toMatchObject({ reason: mode === "dispose" ? "disposed" : "conflict" });
     expect(model.getState().snapshot.revision).toBe(0);
     expect(model.getState().snapshot.dataRowAt(0)?.row.score).toBe(1);

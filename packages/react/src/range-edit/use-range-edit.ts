@@ -12,7 +12,11 @@ import type {
   PretableRowModelSnapshot,
 } from "@pretable/core";
 import type { PretableSurfaceMessages } from "../pretable-surface";
-import { resolveRangeEdit, type RangeEditInput } from "./area";
+import {
+  resolveRangeEdit,
+  type RangeEditInput,
+  type RangeEditArea,
+} from "./area";
 import {
   beginRangeEdit,
   type RangeEditRequest,
@@ -59,6 +63,9 @@ interface Context<Row extends object> extends Omit<
   returnFocus: (focus: Address | null, park: boolean) => void;
   announce: (message: string) => void;
   label: Label;
+  fillLabel: Required<PretableSurfaceMessages>["fillDownLabel"];
+  composing: boolean;
+  publishingRows: boolean;
   formatHistory: (result: Completion) => string;
   track: () => () => void;
 }
@@ -67,6 +74,10 @@ interface Request<Row extends object> {
   session?: RangeEditSession<Id>;
   review?: RangeEditReview<Id>;
   key: string;
+  fillDown: boolean;
+  access?: () => boolean;
+  retryIds?: readonly Id[];
+  awaitingRows?: readonly Id[];
   submitted?: boolean;
   finished?: boolean;
 }
@@ -76,17 +87,24 @@ type Scope<Row extends object> = Pick<
 >;
 export interface RangeDialog<Row extends object> {
   scope: Scope<Row>;
+  identity?: number;
   column: RangeEditInput<Row, Id>["displayed"][number];
+  fillDown: boolean;
+  first: number;
   count: number;
   firstId: Id;
   lastId: Id;
   review?: RangeEditReview<Id>;
   checking?: boolean;
-  error?: "invalid" | "locked" | "stale" | "limit";
+  error?: "invalid" | "locked" | "stale" | "limit" | "conflict";
   rowId?: Id;
+  rowLabels?: readonly string[];
+  lockMessage?: string;
 }
 type Publication = {
   result: Completion;
+  access?: () => boolean;
+  fill?: { column: string; matched: number };
   ids: readonly Id[];
   park: boolean;
   revision: number;
@@ -100,6 +118,56 @@ function sameScope<Row extends object>(a: Scope<Row>, b: Scope<Row>) {
     a.grant?.columnIds.length === b.grant?.columnIds.length &&
     !!a.grant?.columnIds.every((id, i) => id === b.grant?.columnIds[i])
   );
+}
+
+// A policy can change independently of the grid's access grant. Only the
+// original owner can prove that a new review is still authorized.
+function captureAccess<Row extends object>(history?: History<Row>) {
+  const owner = history as
+    | (History<Row> & {
+        ɵcaptureFillDownAccess?(): (() => boolean) | undefined;
+      })
+    | undefined;
+  const verify = owner?.ɵcaptureFillDownAccess?.();
+  if (!verify) return;
+  // Once a check fails, cancellation must not revive the old authority.
+  let allowed = true;
+  return () => (allowed &&= verify());
+}
+
+function retryArea<Row extends object>(
+  req: Request<Row>,
+  now: Context<Row>,
+  ids: readonly Id[],
+) {
+  const start = req.context;
+  if (
+    !req.access?.() ||
+    !sameScope(start, now) ||
+    now.composing ||
+    start.beforeRowChange !== now.beforeRowChange ||
+    start.controlled !== now.controlled ||
+    !sameCells(start.selected, now.readSelection()) ||
+    !sameView(start.snapshot, now.snapshot) ||
+    !now.isCurrent()
+  )
+    return;
+  const area = resolveRangeEdit({
+    ...now,
+    operation: "fillDown",
+    ranges: now.selected.ranges,
+  });
+  if (
+    area &&
+    area.column === start.displayed.find((c) => c.id === req.key) &&
+    ids.length === area.count &&
+    ids.every(
+      (id, i) =>
+        now.snapshot.dataIndexOf({ kind: "data", rowId: id }) ===
+        area.first + i,
+    )
+  )
+    return area;
 }
 
 function acknowledged<Row extends object>(
@@ -137,6 +205,7 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
     selected,
     current,
     label,
+    fillLabel,
   } = ctx;
   const scope = useRef(ctx);
   const live = useRef(ctx);
@@ -145,6 +214,8 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
   // stack independently, even after navigation retires this bookmark.
   const bookmark = useRef<{
     commandId: number;
+    fillDown: boolean;
+    access?: () => boolean;
     mark: Bookmark;
     selected: Cells;
     current: Address | null;
@@ -162,11 +233,21 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
     grant && !busy && !status?.pending && !staleSelection
       ? resolveRangeEdit({ ...ctx, ranges: selected.ranges })
       : undefined;
+  const fillArea =
+    grant?.fillDown && area && !ctx.composing
+      ? resolveRangeEdit({
+          ...ctx,
+          ranges: selected.ranges,
+          operation: "fillDown",
+        })
+      : undefined;
+  const fillButton = useRef<HTMLButtonElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
   const ownsFocus = () =>
     !!modal.current?.contains(document.activeElement) ||
     document.activeElement === button.current ||
+    document.activeElement === fillButton.current ||
     document.activeElement === document.body;
   const resetFocus = useCallback(
     (focus: Address | null, park: boolean) => {
@@ -175,16 +256,29 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
     },
     [ctx],
   );
-  function cancel() {
+  const cancel = useCallback(() => {
     const req = request.current;
     if (!req) return;
     req.session?.cancel();
+    if (request.current !== req) return;
     request.current = null;
     setDialog(undefined);
     if (ownsFocus()) {
       // Returning focus from the native top layer must happen before
       // parking the viewport, otherwise close() restores the opener.
       modal.current?.close?.();
+      // The policy can change between renders or during lease cleanup.
+      // Never send a captured address to the new owner's focus callback.
+      if (
+        req.fillDown &&
+        (!req.access?.() ||
+          !live.current.grant?.fillDown ||
+          !live.current.completeLocalTable ||
+          !sameScope(req.context, live.current))
+      ) {
+        (fillButton.current ?? button.current)?.focus({ preventScroll: true });
+        return;
+      }
       resetFocus(
         req.context.current ??
           req.context.selected.anchor ??
@@ -193,13 +287,14 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
         true,
       );
     }
-  }
+  }, [resetFocus]);
   const valid = useCallback((req: Request<Row>) => {
     const start = req.context;
     const now = live.current;
     return (
       request.current === req &&
       sameScope(start, now) &&
+      (!req.fillDown || (now.grant?.fillDown === true && !now.composing)) &&
       now.completeLocalTable &&
       now.ready &&
       start.snapshot === now.snapshot &&
@@ -213,10 +308,21 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       now.isCurrent()
     );
   }, []);
-  function open() {
-    if (!area || !actions || request.current || waiting.current) return;
-    const { column, key, count, firstId, lastId } = area;
-    const req: Request<Row> = { context: ctx, key };
+  function open(area: RangeEditArea<Row> | undefined, previous?: Request<Row>) {
+    if (
+      !area ||
+      !actions ||
+      request.current !== (previous ?? null) ||
+      waiting.current
+    )
+      return;
+    const { column, key, first, count, firstId, lastId } = area;
+    const fillDown = area.operation === "fillDown";
+    const access = fillDown
+      ? (previous?.access ?? captureAccess(history))
+      : undefined;
+    if (request.current !== (previous ?? null) || live.current !== ctx) return;
+    const req: Request<Row> = { context: ctx, key, fillDown, access };
     request.current = req;
     const session = beginRangeEdit({
       area,
@@ -232,42 +338,87 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       !live.current.completeLocalTable
     ) {
       session?.cancel();
-      if (request.current === req) request.current = null;
+      if (request.current === req) {
+        if (previous) cancel();
+        else request.current = null;
+      }
       return;
     }
     req.session = session;
     ctx.announce("");
     setDialog({
       scope: { model: ctx.model, history, grant },
+      identity: status?.identityGeneration,
       column,
+      fillDown,
+      first,
       count,
       firstId,
       lastId,
     });
     void session.ready.then((review) => {
       if (request.current !== req) return;
+      // Resolve authorized labels once while this capture owns the lease.
+      // A replacement formatter must never receive IDs from an older policy.
+      const rowLabels: string[] = [];
+      if (review?.fillDown && !review.fillDown.sourceError) {
+        try {
+          for (const rowId of review.ids) {
+            if ((access && !access()) || !session.isCurrent()) break;
+            rowLabels.push(
+              fillLabel({
+                part: "row",
+                rowId,
+                ordinal: first + rowLabels.length + 1,
+              }),
+            );
+          }
+        } catch {
+          if (request.current === req) cancel();
+          return;
+        }
+        if (
+          rowLabels.length !== review.ids.length ||
+          (access && !access()) ||
+          !session.isCurrent()
+        ) {
+          if (request.current === req) cancel();
+          return;
+        }
+      }
+      if (request.current !== req) return;
       req.review = review;
+      const current = review && valid(req);
+      const limit = history?.getSnapshot().lastRefusal === "limit";
       setDialog(
         (d) =>
           d && {
             ...d,
-            review,
-            error:
-              review && valid(req)
-                ? undefined
-                : history?.getSnapshot().lastRefusal === "limit"
-                  ? "limit"
-                  : "stale",
+            review: current ? review : undefined,
+            rowLabels,
+            error: current ? undefined : limit ? "limit" : "stale",
           },
       );
     });
   }
-  async function submit(value: string | boolean) {
+  function reviewAgain() {
+    const req = request.current;
+    if (!req?.retryIds) return;
+    const next = retryArea(req, ctx, req.retryIds);
+    if (!next || history?.getSnapshot().pending) {
+      cancel();
+      return;
+    }
+    open(next, req);
+  }
+  async function submit(value?: string | boolean) {
     const req = request.current;
     if (!req?.session || req.submitted || !req.review) return;
     req.submitted = true;
     setDialog((d) => d && { ...d, error: undefined, checking: true });
-    const result = await req.session.submit(value);
+    const result = await (req.fillDown
+      ? req.session.submit()
+      : req.session.submit(value));
     if (request.current !== req) return;
     req.submitted = false;
     if (result.status === "noop") {
@@ -275,7 +426,18 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       ctx.announce(label({ part: "unchanged" }));
       return;
     }
-    const locked = result.status === "locked" && valid(req);
+    const current = valid(req);
+    const locked = result.status === "locked" && current;
+    const lockMessage =
+      locked && req.fillDown && (!req.access || req.access())
+        ? fillLabel({
+            part: "locked",
+            row: dialog?.rowLabels?.[req.review.ids.indexOf(result.rowId)],
+          })
+        : undefined;
+    if (request.current !== req) return;
+    if (req.fillDown && current && result.status === "invalid")
+      req.session.cancel();
     setDialog(
       (d) =>
         d && {
@@ -283,12 +445,17 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
           checking: false,
           error: locked
             ? "locked"
-            : result.status === "invalid" && valid(req)
+            : (result.status === "invalid" ||
+                  (req.fillDown &&
+                    result.status === "refused" &&
+                    result.reason === "refused")) &&
+                current
               ? "invalid"
               : result.status === "refused" && result.reason === "limit"
                 ? "limit"
                 : "stale",
-          rowId: locked ? result.rowId : undefined,
+          rowId: locked && !req.fillDown ? result.rowId : undefined,
+          lockMessage,
         },
     );
   }
@@ -311,6 +478,8 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
         const { ids, previousId, nextId } = req.review;
         bookmark.current = {
           commandId: result.commandId,
+          fillDown: req.fillDown,
+          access: req.access,
           selected: req.context.selected,
           current: req.context.current,
           mark: {
@@ -338,6 +507,16 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       previous?.release();
       const publication = {
         park: !!forward && ownsFocus(),
+        access: bookmark.current?.access ?? previous?.access,
+        fill:
+          forward && req.review?.fillDown
+            ? {
+                column:
+                  req.context.displayed.find((c) => c.id === req.key)?.header ??
+                  req.key,
+                matched: req.review.fillDown.matched,
+              }
+            : undefined,
         result,
         ids:
           previous && previous.ids !== ids
@@ -385,7 +564,10 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
     ) {
       if (req && ownsFocus()) {
         modal.current?.close?.();
-        button.current?.focus({ preventScroll: true });
+        (req.fillDown
+          ? (fillButton.current ?? button.current)
+          : button.current
+        )?.focus({ preventScroll: true });
       }
       req?.session?.cancel();
       request.current = null;
@@ -409,7 +591,8 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
     const reconciling = pending && pending.revision !== snapshot.revision;
     if (
       nav &&
-      (!actions?.rangeRows(nav.commandId) ||
+      ((nav.access && !nav.access()) ||
+        !actions?.rangeRows(nav.commandId) ||
         !sameView(nav.mark, snapshot) ||
         (!reconciling && !sameAddress(nav.current, current)) ||
         ((!reconciling || ctx.controlled) &&
@@ -425,6 +608,19 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
       // Release together with the grid write before the next paint. The
       // history listener is external to React and may precede the rows prop.
       setPending(null);
+      // Publication must still settle after a policy change. The old IDs,
+      // focus target and success message no longer belong to this viewer.
+      const canPresent = () => {
+        if (
+          !pending.access ||
+          (pending.access() && sameScope(ctx, live.current))
+        )
+          return true;
+        bookmark.current = null;
+        ctx.announce("");
+        return false;
+      };
+      if (!canPresent()) return;
       const retained = bookmark.current;
       if (retained) {
         const { mark } = retained;
@@ -436,7 +632,9 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
         );
         const park = pending.park && ownsFocus();
         const target =
-          result.direction === "undo" && selection.ranges[0]
+          !retained.fillDown &&
+          result.direction === "undo" &&
+          selection.ranges[0]
             ? selection.ranges[0].start
             : focus;
         bookmark.current = {
@@ -453,16 +651,125 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
           // expose its stale addresses to the clipboard or statistics.
           setStale(selected);
         ctx.publish(selection);
+        if (!canPresent()) return;
         resetFocus(target, park);
+        if (!canPresent()) return;
       }
-      ctx.announce(
+      const message =
         result.direction !== "edit"
           ? ctx.formatHistory(result)
-          : label({
-              part: "changed",
-              count: result.status === "committed" ? result.changedFields : 0,
-            }),
-      );
+          : pending.fill
+            ? fillLabel({
+                part: "filled",
+                ...pending.fill,
+                count: result.status === "committed" ? result.changedFields : 0,
+              })
+            : label({
+                part: "changed",
+                count: result.status === "committed" ? result.changedFields : 0,
+              });
+      if (canPresent()) ctx.announce(message);
+      return;
+    }
+    if (req?.fillDown && dialog) {
+      if (!grant.fillDown || (req.access && !req.access())) {
+        cancel();
+        ctx.announce("");
+        return;
+      }
+      if (valid(req)) {
+        if (!dialog.error && !req.submitted && !req.session?.isActive())
+          setDialog({
+            ...dialog,
+            review: undefined,
+            rowLabels: undefined,
+            error: status?.lastRefusal === "limit" ? "limit" : "stale",
+          });
+        return;
+      }
+      // Only a replaced selected row under the original view and permissions
+      // may start a new review. End the lease and drop the entire old capture.
+      const ids =
+        req.awaitingRows ??
+        ((!dialog.error || dialog.error === "stale") &&
+        req.review?.fillDown?.changed &&
+        !req.review.fillDown.sourceError
+          ? req.review.ids
+          : undefined);
+      const original = req.context.snapshot;
+      // The rows owner applies a new prop in a layout effect. This render
+      // still has the previous snapshot. Drop the lease and preview now,
+      // then verify the new snapshot on the ensuing render, at most once.
+      if (
+        ids &&
+        !req.awaitingRows &&
+        history?.kind === "rows" &&
+        req.context.rows !== ctx.rows &&
+        original.revision === snapshot.revision
+      ) {
+        req.session?.cancel();
+        if (request.current !== req) return;
+        request.current = {
+          context: req.context,
+          key: req.key,
+          fillDown: true,
+          access: req.access,
+          awaitingRows: ids,
+          finished: true,
+        };
+        setDialog({
+          ...dialog,
+          review: undefined,
+          rowLabels: undefined,
+          checking: false,
+          error: undefined,
+        });
+        return;
+      }
+      const changed =
+        ids &&
+        original.revision !== snapshot.revision &&
+        ids.some(
+          (_, i) =>
+            original.dataRowAt(dialog.first + i)?.row !==
+            snapshot.dataRowAt(dialog.first + i)?.row,
+        );
+      // The renderer can still display the previous revision after the
+      // model has accepted the rows. Never offer Review again until the
+      // model and the report are coherent.
+      if (
+        changed &&
+        req.awaitingRows &&
+        !ctx.ready &&
+        ctx.publishingRows &&
+        sameView(original, snapshot) &&
+        sameCells(req.context.selected, ctx.readSelection())
+      )
+        return;
+      const retry = changed ? retryArea(req, ctx, ids) : undefined;
+      if (!retry) {
+        cancel();
+        ctx.announce(fillLabel({ part: "stale" }));
+        return;
+      }
+      req.session?.cancel();
+      if (request.current !== req) return;
+      request.current = {
+        context: ctx,
+        key: req.key,
+        fillDown: true,
+        access: req.access,
+        retryIds: ids,
+        finished: true,
+      };
+      setDialog({
+        ...dialog,
+        review: undefined,
+        rowLabels: undefined,
+        error: "conflict",
+        checking: false,
+        rowId: undefined,
+      });
       return;
     }
     if (
@@ -482,6 +789,8 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
   }, [
     actions,
     ctx,
+    cancel,
+    fillLabel,
     current,
     dialog,
     grant,
@@ -496,14 +805,38 @@ export function useRangeEdit<Row extends object>(ctx: Context<Row>) {
   ]);
   // Do not even call an incoming formatter with the previous scope's IDs.
   const visible =
-    dialog && ctx.completeLocalTable && sameScope(dialog.scope, ctx)
+    dialog &&
+    ctx.completeLocalTable &&
+    sameScope(dialog.scope, ctx) &&
+    (!dialog.fillDown ||
+      (grant?.fillDown && dialog.identity === status?.identityGeneration))
       ? dialog
       : undefined;
   return {
     button,
     modal,
     dialog: visible,
-    open,
+    open: () => open(area),
+    openFill: () => open(fillArea),
+    reviewAgain,
+    fillButton,
+    fillLabel,
+    fillDown: !!grant?.fillDown,
+    fillReason:
+      grant?.fillDown && !fillArea
+        ? fillLabel({
+            part:
+              busy || ctx.composing || status?.pending || !ctx.ready
+                ? "busy"
+                : "unavailable",
+          })
+        : undefined,
+    sourceLabel:
+      visible?.review?.fillDown &&
+      !visible.error &&
+      !visible.review.fillDown.sourceError
+        ? fillLabel({ part: "source" })
+        : undefined,
     cancel,
     submit,
     enabled: !!area,

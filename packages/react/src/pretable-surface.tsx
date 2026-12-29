@@ -661,6 +661,42 @@ export interface PretableSurfaceMessages {
     lastId?: PretableRowId;
     rowId?: PretableRowId;
   }) => string;
+  /** Fill Down controls and feedback. Override "row" only with authorized labels. */
+  fillDownLabel?: (args: {
+    defaultLabel?: string;
+    part:
+      | "action"
+      | "unavailable"
+      | "busy"
+      | "source"
+      | "sourceValue"
+      | "row"
+      | "summary"
+      | "destinations"
+      | "to"
+      | "empty"
+      | "matches"
+      | "unchanged"
+      | "confirm"
+      | "checking"
+      | "blank"
+      | "invalid"
+      | "locked"
+      | "limit"
+      | "stale"
+      | "conflict"
+      | "reviewAgain"
+      | "filled";
+    column?: string;
+    /** Changed cells for summary, confirm and filled. Destination count otherwise. */
+    count?: number;
+    matched?: number;
+    /** Only provided for "row", together with its one-based visible data ordinal. */
+    rowId?: PretableRowId;
+    ordinal?: number;
+    /** Localized row label, for a lock explanation. */
+    row?: string;
+  }) => string;
   /** Name of the history action, including its next gesture when available. */
   historyAction?: (args: {
     direction: "undo" | "redo";
@@ -2418,6 +2454,13 @@ function LocalSurface<
               defaultLabel: defaultMessages.rangeEditLabel(args),
             })
         : defaultMessages.rangeEditLabel,
+      fillDownLabel: messages?.fillDownLabel
+        ? (args) =>
+            messages.fillDownLabel!({
+              ...args,
+              defaultLabel: defaultMessages.fillDownLabel(args),
+            })
+        : defaultMessages.fillDownLabel,
       historyAction: messages?.historyAction ?? defaultMessages.historyAction,
       historyAnnouncement:
         messages?.historyAnnouncement ?? defaultMessages.historyAnnouncement,
@@ -2589,6 +2632,7 @@ function LocalSurface<
   );
   const resolvedComponents = useResolvedComponents(components);
   const composition = useCompositionGuard();
+  const [rangeComposing, setRangeComposing] = useState(false);
   // The surface draws two checkboxes itself — the header select-all and the
   // row-select cell. Read off the resolved map rather than through
   // `usePretableComponents()`: this component is the one that PROVIDES that
@@ -6286,6 +6330,9 @@ function LocalSurface<
     displayed: columnsInVisualOrder,
     folded,
     completeLocalTable: showRange,
+    composing: rangeComposing,
+    publishingRows:
+      basePhase !== "unavailable" && summarySnapshot !== rowModelSnapshot,
     ready:
       basePhase === "ready" &&
       (!summaryCount || summarySnapshot === rowModelSnapshot) &&
@@ -6352,6 +6399,7 @@ function LocalSurface<
     },
     announce: announceHistory,
     label: effectiveMessages.rangeEditLabel,
+    fillLabel: effectiveMessages.fillDownLabel,
     formatHistory: effectiveMessages.historyAnnouncement,
     track: trackApplicationWrite,
   });
@@ -7456,8 +7504,14 @@ function LocalSurface<
         );
         emitFocusChange(entryRow.ref, columnId);
       }}
-      onCompositionStartCapture={composition.onCompositionStart}
-      onCompositionEndCapture={composition.onCompositionEnd}
+      onCompositionStartCapture={(event) => {
+        composition.onCompositionStart(event);
+        if (rangeEdit?.fillDown) setRangeComposing(true);
+      }}
+      onCompositionEndCapture={() => {
+        composition.onCompositionEnd();
+        setRangeComposing(false);
+      }}
       onKeyDown={(event) => {
         if (range.blocked()) {
           event.preventDefault();
@@ -8893,6 +8947,10 @@ function LocalSurface<
                 const inRange =
                   (!checked || !!outline) && inCellRange(rowId, column.id);
                 const cellIsSelected = checked || inRange;
+                const sourceLabel =
+                  inRange && rowId === outline?.firstId
+                    ? range.sourceLabel
+                    : undefined;
                 const cellEdit =
                   snapshot.editing &&
                   snapshot.editing.rowId === rowId &&
@@ -8973,6 +9031,7 @@ function LocalSurface<
                       isRowSelectCell ? "true" : undefined
                     }
                     data-pretable-selected={cellIsSelected ? "true" : "false"}
+                    data-pretable-range-source={sourceLabel}
                     data-pretable-range-edge={
                       inRange && outline
                         ? rowId === outline.firstId
@@ -9400,6 +9459,8 @@ function LocalSurface<
                       />
                     ) : match?.spans ? (
                       <FindText text={formattedValue} spans={match.spans} />
+                    ) : sourceLabel && !column.render && !renderBodyCell ? (
+                      <span data-pretable-source-text="">{formattedValue}</span>
                     ) : (
                       <MemoizedCellContent
                         rowId={rowId}

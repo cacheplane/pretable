@@ -120,3 +120,11 @@ createRowsHistory({
   // @ts-expect-error The range swap must be synchronous.
   compareAndSwapRange: async () => true,
 });
+
+if (history.supportsFillDown) {
+  const lease = history.begin("edit", { ...guard, mode: "fillDown" });
+  const current: boolean | undefined = lease?.isCurrent?.();
+  if (current) lease?.cancel();
+}
+// @ts-expect-error Only the downward copy mode is supported.
+history.begin("edit", { ...guard, mode: "fillUp" });

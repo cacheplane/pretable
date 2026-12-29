@@ -887,6 +887,7 @@ export interface PretableHistoryController<Row extends object, Id extends Pretab
     redo(): Promise<PretableHistoryResult>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    readonly supportsFillDown?: boolean;
     readonly supportsRangeEdit?: boolean;
     undo(): Promise<PretableHistoryResult>;
 }
@@ -924,6 +925,7 @@ export interface PretableHistoryLabel {
 export interface PretableHistoryLease<Row extends object, Id extends PretableRowId> {
     cancel(reason?: PretableHistoryRefusal): void;
     capture(rowId: Id, row?: Row): boolean;
+    isCurrent?(): boolean;
     preflight(rows: number, columns: number): boolean;
     // (undocumented)
     readonly remainingBytes: number;
@@ -967,6 +969,7 @@ export interface PretableHistoryRangeEdit<Id extends PretableRowId> {
     readonly isCurrent: () => boolean;
     // (undocumented)
     readonly key: string;
+    readonly mode?: "fillDown";
     readonly validate: (proposal: PretableHistoryProposal<Id>) => boolean | Promise<boolean>;
 }
 

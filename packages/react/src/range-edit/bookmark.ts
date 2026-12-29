@@ -59,7 +59,10 @@ export interface Bookmark extends Pick<
   query: Snapshot["query"];
   expansion: Snapshot["expansion"];
 }
-export function sameView(mark: Bookmark, snapshot: Snapshot) {
+export function sameView(
+  mark: Pick<Bookmark, "query" | "expansion">,
+  snapshot: Snapshot,
+) {
   return (
     ɵqueriesSemanticallyEqual(mark.query, snapshot.query) &&
     mark.expansion === snapshot.expansion

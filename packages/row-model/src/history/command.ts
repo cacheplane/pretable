@@ -58,16 +58,18 @@ export function rangeFields<Row extends object, Id extends PretableRowId>(
   range: RangeCapture<Id>,
   cells: readonly { rowId: Id; columnId: string; changes: Partial<Row> }[],
 ) {
-  const { key, columnId } = range;
+  const { key, columnId, before: captured, mode } = range;
   if (
-    cells.length < 2 ||
-    cells.length !== range.before.size ||
-    (range.count !== undefined && cells.length !== range.count)
+    captured.size < 2 ||
+    cells.length !== captured.size - (mode === "fillDown" ? 1 : 0) ||
+    (range.count !== undefined && captured.size !== range.count)
   )
     throw new Refusal("unsupported");
   const columnIds = Object.freeze([columnId]);
   const fields: PretableHistoryField<Id>[] = [];
-  for (const [rowId, before] of range.before) {
+  const destinations = captured.entries();
+  if (mode === "fillDown") destinations.next();
+  for (const [rowId, before] of destinations) {
     const cell = cells[fields.length]!;
     if (!Object.is(rowId, cell.rowId) || cell.columnId !== columnId)
       throw new Refusal("unsupported");
@@ -84,9 +86,13 @@ export function rangeFields<Row extends object, Id extends PretableRowId>(
 }
 
 export function checkRangeValue<Id extends PretableRowId>(
+  range: RangeCapture<Id>,
   fields: readonly PretableHistoryField<Id>[],
 ) {
-  const first = fields[0]!.after;
+  const first =
+    range.mode === "fillDown"
+      ? range.before.values().next().value!
+      : fields[0]!.after;
   if (
     !first.present ||
     first.value == null ||

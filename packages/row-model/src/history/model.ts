@@ -139,6 +139,7 @@ export function bindModelHistory<Row extends object, Id extends PretableRowId>(
       },
     },
     "model",
+    options,
   );
   const bound: PretableModelHistoryController<Row, Id> = Object.freeze({
     ...controller,

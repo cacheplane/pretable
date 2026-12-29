@@ -1,3 +1,4 @@
+/* global document, requestAnimationFrame -- mounted Chromium fixture */
 // A separate, mounted measurement. Include browser scheduling, validation wait,
 // focus restoration and the first animation frame with the correct summaries.
 import { createElement, useState } from "react";
@@ -20,7 +21,8 @@ async function until(predicate) {
   throw Error("Range frame never became current");
 }
 
-globalThis.rangeFrame = async function (wait, samples) {
+globalThis.rangeFrame = async function (operation, wait, samples) {
+  const fillDown = operation === "fillDown";
   const c = createColumnHelper();
   const rows = Array.from({ length: 5 }, (_, id) => ({
     id,
@@ -28,24 +30,29 @@ globalThis.rangeFrame = async function (wait, samples) {
     amount: id === 0 ? 100 : id === 4 ? null : 20,
   }));
   let delay = 0;
+  function validateDestination(_, { row }) {
+    if (!wait || row.id !== 1) return true;
+    const start = performance.now();
+    return new Promise((resolve) =>
+      setTimeout(() => {
+        delay += performance.now() - start;
+        resolve(true);
+      }, wait),
+    );
+  }
   const columns = [
     c.accessor("id", { type: "number" }),
     {
       ...c.accessor("status", { type: "enum", header: "Status" }),
       editable: true,
       options: [{ value: "Pending" }, { value: "Ready" }],
-      validate(_, { row }) {
-        if (!wait || row.id !== 1) return true;
-        const start = performance.now();
-        return new Promise((resolve) =>
-          setTimeout(() => {
-            delay += performance.now() - start;
-            resolve(true);
-          }, wait),
-        );
-      },
+      validate: validateDestination,
     },
-    c.accessor("amount", { type: "number", aggregate: "sum" }),
+    {
+      ...c.accessor("amount", { type: "number", aggregate: "sum" }),
+      editable: true,
+      validate: validateDestination,
+    },
   ];
   const model = createLocalRowModel({
     rows,
@@ -62,21 +69,24 @@ globalThis.rangeFrame = async function (wait, samples) {
     owner: "orders",
     policy: "allow-all",
   });
+  const columnId = fillDown ? "amount" : "status";
+  const firstId = fillDown ? 0 : 1;
   const rangeEdit = {
     generation: 0,
     coverage: "complete",
-    columnIds: ["status"],
+    columnIds: [columnId],
+    fillDown,
   };
   const selection = {
     ranges: [
       {
-        startRowId: 1,
+        startRowId: firstId,
         endRowId: 3,
-        startColumnId: "status",
-        endColumnId: "status",
+        startColumnId: columnId,
+        endColumnId: columnId,
       },
     ],
-    anchor: { rowId: 1, columnId: "status" },
+    anchor: { rowId: firstId, columnId },
   };
   const summaries = {
     filtered: { authority: "engine" },
@@ -104,7 +114,12 @@ globalThis.rangeFrame = async function (wait, samples) {
     el(
       `[data-pretable-summary-scope="${scope}"] [data-pretable-summary-column="amount"]`,
     )?.textContent?.trim();
-  const action = () => el("[data-pretable-range-action]");
+  const cell = (id) =>
+    el(
+      `[data-pretable-row-id="${id}"] [data-pretable-cell][data-pretable-column-id="${columnId}"]`,
+    );
+  const action = () =>
+    el(fillDown ? "[data-pretable-fill-down]" : "[data-pretable-range-action]");
   const observations = [];
   try {
     root.render(createElement(Grid));
@@ -116,10 +131,16 @@ globalThis.rangeFrame = async function (wait, samples) {
           summary("all") === "160",
       );
       action().click();
-      await until(() => el("dialog select") === document.activeElement);
-      const select = el("dialog select");
-      select.value = "Ready";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      if (fillDown) {
+        await until(
+          () => el("[data-pretable-fill-heading]") === document.activeElement,
+        );
+      } else {
+        await until(() => el("dialog select") === document.activeElement);
+        const select = el("dialog select");
+        select.value = "Ready";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
       const apply = () => el('[data-pretable-site="range-apply"]');
       await until(() => apply()?.disabled === false);
       delay = 0;
@@ -128,11 +149,14 @@ globalThis.rangeFrame = async function (wait, samples) {
       await until(
         () =>
           !el("dialog") &&
-          summary("filtered") === "100" &&
-          summary("all") === "160" &&
-          document.activeElement?.closest("[data-pretable-row-id]")?.dataset
-            .pretableRowId === "4" &&
-          model.getState().snapshot.visibleDataRowCount === 2,
+          summary("filtered") === (fillDown ? "400" : "100") &&
+          summary("all") === (fillDown ? "400" : "160") &&
+          cell(fillDown ? 0 : 4) === document.activeElement &&
+          (!fillDown ||
+            [0, 1, 2, 3].every(
+              (id) => cell(id)?.textContent?.trim() === "100",
+            )) &&
+          model.getState().snapshot.visibleDataRowCount === (fillDown ? 5 : 2),
       );
       observations.push({ elapsed: performance.now() - start, delay });
       if (i + 1 < samples) el('[data-pretable-site="history-undo"]').click();

@@ -138,3 +138,189 @@ test("a locked order blocks all three changes and Reset clears the lock", async 
   await apply.click();
   await report(remaining, "$100");
 });
+
+async function openPriorities(page: Page) {
+  await page.goto("/docs/grid/editing#fill-down", {
+    waitUntil: "domcontentloaded",
+  });
+  const scope = '[data-example-id="fill-down"]';
+  const example = page.locator(scope);
+  await example.scrollIntoViewIfNeeded();
+  await waitForGridReady(page, scope);
+  const grid = example.getByRole("grid", { name: "Order priorities" });
+  const button = (name: string) =>
+    example.getByRole("button", { name, exact: true });
+  const action = button("Fill Down");
+  const dialog = page.getByRole("dialog", { name: "Fill Down" });
+  const confirm = dialog.getByRole("button", { name: "Fill 2 cells" });
+  const priorities = columnParts(grid, "priority").cell;
+  await expect(priorities).toHaveText([
+    "Normal",
+    "High",
+    "Normal",
+    "High",
+    "Low",
+  ]);
+  return { grid, button, action, dialog, confirm, priorities };
+}
+
+test("Fill Down reviews before writing, keeps matches and supports a single Undo", async ({
+  page,
+}) => {
+  const { grid, button, action, dialog, confirm, priorities } =
+    await openPriorities(page);
+  await action.press("Space");
+  const heading = dialog.getByRole("heading", { name: "Fill Down" });
+  await expect(heading).toBeFocused();
+  await heading.press("Enter");
+  await expect(
+    dialog.getByRole("region", { name: /Source · Order 0002/ }),
+  ).toContainText("High");
+  await expect(dialog.getByRole("listitem")).toHaveText([
+    /Order 0003.*Normal.*High/,
+    /Order 0004.*Already matches/,
+    /Order 0005.*Low.*High/,
+  ]);
+  await heading.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(grid.locator("[data-pretable-range-source]")).toHaveCount(0);
+  await action.click();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(priorities).toHaveText([
+    "Normal",
+    "High",
+    "High",
+    "High",
+    "High",
+  ]);
+  await button("Undo edit").click();
+  await expect(priorities).toHaveText([
+    "Normal",
+    "High",
+    "Normal",
+    "High",
+    "Low",
+  ]);
+  await expect(grid.getByRole("gridcell", { selected: true })).toHaveCount(4);
+});
+
+test("Fill Down refuses a locked match and reopens a changed source without committing", async ({
+  page,
+}) => {
+  const { button, action, dialog, confirm, priorities } =
+    await openPriorities(page);
+  const close = dialog.getByRole("button", { name: "Close" });
+  await button("Locked match").click();
+  await action.click();
+  await confirm.click();
+  await expect(close).toBeFocused();
+  await expect(dialog).toContainText("Order 0004 is locked.");
+  await close.click();
+  await expect(priorities).toHaveText([
+    "Normal",
+    "High",
+    "Normal",
+    "High",
+    "Low",
+  ]);
+  await button("Source changes").click();
+  await action.click();
+  await confirm.click();
+  await expect(close).toBeFocused();
+  await dialog.getByRole("button", { name: "Review again" }).click();
+  await expect(
+    dialog.getByRole("region", { name: /Source · Order 0002/ }),
+  ).toContainText("Normal");
+  await expect(priorities).toHaveText([
+    "Normal",
+    "Normal",
+    "Normal",
+    "High",
+    "Low",
+  ]);
+  await confirm.click();
+  await expect(priorities).toHaveText(Array(5).fill("Normal"));
+  await button("Reset").click();
+  await expect(priorities).toHaveText([
+    "Normal",
+    "High",
+    "Normal",
+    "High",
+    "Low",
+  ]);
+  await expect(button("Undo")).toBeDisabled();
+});
+
+test("a narrow Fill Down review scrolls to the last destination by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const { button, action, dialog } = await openPriorities(page);
+  await button("16 cells").click();
+  await action.click();
+  const list = dialog.getByRole("list", { name: "15 destinations" });
+  await expect(list).toHaveAttribute("tabindex", "0");
+  // The guide's typography must not indent the destination list, clip
+  // proposed values or break a short priority across multiple lines.
+  expect(
+    await list.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  const normal = list.getByText("Normal", { exact: true }).first();
+  expect(
+    await normal.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    }),
+  ).toBe(1);
+  await page.keyboard.press("Tab");
+  await expect(list).toBeFocused();
+  await list.press("End");
+  await expect(list.getByText("Order 0017")).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("region", { name: /Source/ })).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(
+    dialog.getByRole("button", { name: /Fill \d+ cells/ }),
+  ).toBeInViewport({ ratio: 1 });
+  const box = (await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(12);
+  expect(box.x + box.width).toBeLessThanOrEqual(308);
+  await list.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("Fill Down points from the old value to the new one under RTL in the built guide", async ({
+  page,
+}) => {
+  const { action, dialog } = await openPriorities(page);
+  await page.locator('[data-example-id="fill-down"]').evaluate((example) => {
+    example.setAttribute("dir", "rtl");
+  });
+  await action.click();
+  const row = dialog.getByRole("listitem").first();
+  const before = row.getByText("Normal", { exact: true });
+  const after = row.getByText("High", { exact: true });
+  await expect(before).toBeVisible();
+  expect((await before.boundingBox())!.x).toBeGreaterThan(
+    (await after.boundingBox())!.x,
+  );
+  expect(
+    await row
+      .locator("svg")
+      .evaluate(
+        (arrow) =>
+          new DOMMatrix(
+            getComputedStyle(arrow).transform === "none"
+              ? undefined
+              : getComputedStyle(arrow).transform,
+          ).a,
+      ),
+  ).toBeLessThan(0);
+});

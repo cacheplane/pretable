@@ -13,12 +13,19 @@ export interface PretableRangeEdit {
   readonly columnIds: readonly string[];
   /** Advance when permissions or value semantics change. */
   readonly generation: number;
+  /** Also allow copying the stored top value to the 1–15 destinations below it. */
+  readonly fillDown?: boolean;
 }
 
 export function assertRangeEdit(
   grant: PretableRangeEdit,
   schema: readonly { readonly id: string }[],
-  history: { readonly supportsRangeEdit?: boolean } | undefined,
+  history:
+    | {
+        readonly supportsRangeEdit?: boolean;
+        readonly supportsFillDown?: boolean;
+      }
+    | undefined,
 ): void {
   if (history?.supportsRangeEdit !== true)
     throw new TypeError(
@@ -33,6 +40,12 @@ export function assertRangeEdit(
     throw new TypeError(
       "rangeEdit requires complete coverage, column IDs and a nonnegative access generation.",
     );
+  if (grant.fillDown !== undefined && typeof grant.fillDown !== "boolean")
+    throw new TypeError("rangeEdit.fillDown must be a boolean.");
+  if (grant.fillDown && history.supportsFillDown !== true)
+    throw new TypeError(
+      "Fill Down requires a history controller that guards the source.",
+    );
   const known = new Set(schema.map((c) => c.id));
   for (const id of grant.columnIds)
     if (typeof id !== "string" || isSyntheticColumnId(id) || !known.delete(id))
@@ -45,7 +58,10 @@ type Column<Row extends object> = PretableColumn<Row> & {
   readonly setValue?: unknown;
 };
 
+export type RangeEditOperation = "apply" | "fillDown";
+
 export interface RangeEditArea<Row extends object> {
+  readonly operation: RangeEditOperation;
   readonly column: PretableColumn<Row>;
   readonly key: string;
   readonly first: number;
@@ -56,6 +72,7 @@ export interface RangeEditArea<Row extends object> {
 
 export interface RangeEditInput<Row extends object, Id extends PretableRowId> {
   readonly grant: PretableRangeEdit | undefined;
+  readonly operation?: RangeEditOperation;
   readonly model: Pick<PretableRowModel<Row, Id, unknown>, "ɵcolumnSources">;
   readonly snapshot: Pick<
     PretableRowModelSnapshot<Row, Id, unknown>,
@@ -71,6 +88,7 @@ export interface RangeEditInput<Row extends object, Id extends PretableRowId> {
 /** Only two data-rank lookups. No values are read until review. */
 export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
   grant,
+  operation = "apply",
   model,
   snapshot,
   ranges,
@@ -80,6 +98,8 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
   ready,
 }: RangeEditInput<Row, Id>): RangeEditArea<Row> | undefined {
   if (!grant || !completeLocalTable || !ready || ranges.length !== 1) return;
+  const fillDown = operation === "fillDown";
+  if (fillDown && grant.fillDown !== true) return;
   const { start, end, datasetRowSpan } = ranges[0]!;
   const key = start.columnId;
   if (
@@ -99,6 +119,7 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
     column.setValue !== undefined ||
     column.renderEditor !== undefined ||
     column.formatEditValue !== undefined ||
+    (fillDown && column.parseEditValue !== undefined) ||
     !column.accessor ||
     column.value !== column.accessor ||
     !["text", "number", "date", "enum", "boolean"].includes(
@@ -119,6 +140,7 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
     first < 0 ||
     !Number.isSafeInteger(count) ||
     count < 2 ||
+    (fillDown && count > 16) ||
     first + count > snapshot.visibleDataRowCount ||
     (count === snapshot.visibleDataRowCount &&
       !displayed.some(
@@ -127,6 +149,7 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
   )
     return;
   return {
+    operation,
     column,
     key,
     first,

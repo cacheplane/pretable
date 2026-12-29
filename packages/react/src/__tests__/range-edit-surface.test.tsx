@@ -605,7 +605,7 @@ test("keeps model replay ownership after navigation and releases it on scope cha
   expect(sibling).toHaveBeenCalledOnce();
 });
 
-function rowsStore() {
+function rowsStore(generation?: () => number) {
   const source = new Map(rows.map((row) => [row.id, row]));
   const swap = ({ rows }: PretableHistoryBatch<Row, number>) => {
     for (const change of rows) source.set(change.rowId, change.row);
@@ -613,6 +613,7 @@ function rowsStore() {
   };
   const history = createRowsHistory<Row, number>({
     ...config,
+    policy: generation ? { generation, authorize: () => true } : "allow-all",
     getRow: (id) => source.get(id),
     getRowId: (row) => row.id,
     compareAndSwap: swap,
@@ -853,4 +854,678 @@ test("retires an interrupted review when Suspense restores the grid", async () =
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(action()).toHaveAttribute("aria-disabled", "false");
   expect(shared.history.getSnapshot().pending).toBeUndefined();
+});
+
+const fillGrant = { ...rangeEdit, fillDown: true };
+const fillAction = () => screen.getByRole("button", { name: "Fill Down" });
+const fillRows = rows.map((row) => ({
+  ...row,
+  status: row.id === 2 || row.id === 4 ? "High" : "Normal",
+}));
+function fillSetup(
+  source = fillRows,
+  locked = false,
+  validate?: () => true | Promise<true>,
+) {
+  const model = createLocalRowModel({
+    rows: source,
+    columns: [
+      column.accessor("status", {
+        type: "text",
+        header: "Priority",
+        validate,
+        editable: ({ row }) => !locked || row.id !== 4,
+      }),
+      amount,
+    ] as const,
+  });
+  return {
+    ...props,
+    rangeEdit: fillGrant,
+    state,
+    model,
+    history: createModelHistory(model, config),
+  };
+}
+async function reviewFill(name = "Fill 1 cell") {
+  fireEvent.click(fillAction());
+  return screen.findByRole("button", { name });
+}
+
+test("offers Fill Down only by request, explains disabled states and marks only a current source", async () => {
+  const shared = fillSetup();
+  const view = render(<PretableSurface {...shared} rangeEdit={rangeEdit} />);
+  expect(screen.queryByText("Fill Down")).toBeNull();
+  view.rerender(
+    <PretableSurface
+      {...shared}
+      state={{ selection: { anchor: null, ranges: [] } }}
+    />,
+  );
+  expect(fillAction()).toHaveAccessibleDescription(/2–16 cells/);
+  fireEvent.click(fillAction());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  view.rerender(<PretableSurface {...shared} />);
+  const cell = screen.getAllByRole("gridcell")[2]!;
+  fireEvent.click(cell);
+  fireEvent.compositionStart(cell);
+  expect(fillAction()).toHaveAttribute("aria-disabled", "true");
+  fireEvent.compositionEnd(cell);
+  const confirm = await reviewFill();
+  const dialog = screen.getByRole("dialog", { name: "Fill Down" });
+  expect(dialog).toHaveAccessibleDescription(
+    /Priority.*1 will change.*1 already matches.*Source.*Row 2.*High.*2 destinations/,
+  );
+  expect(cell).toHaveAttribute("data-pretable-range-source", "Source");
+  const heading = within(dialog).getByRole("heading");
+  expect(heading).toHaveFocus();
+  fireEvent.keyDown(heading, { key: "Enter" });
+  expect(shared.history.getSnapshot().undoCount).toBe(0);
+  fireEvent.keyDown(heading, { key: "Tab", shiftKey: true });
+  expect(confirm).toHaveFocus();
+  fireEvent.keyDown(confirm, { key: "Tab" });
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  fireEvent.keyDown(dialog, { key: "Escape", isComposing: true });
+  expect(dialog).toBeInTheDocument();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(cell).toHaveFocus();
+  expect(cell).not.toHaveAttribute("data-pretable-range-source");
+  await open();
+  expect(cell).not.toHaveAttribute("data-pretable-range-source");
+});
+
+test("fills a reversed selection, publishes and announces exactly once and restores the source with undo", async () => {
+  const shared = fillSetup();
+  const changed = vi.fn();
+  const generic = vi.fn(() => "generic");
+  const reversed = {
+    anchor: { ...selection.anchor, rowId: 4 },
+    ranges: [{ ...selection.ranges[0]!, startRowId: 4, endRowId: 2 }],
+  };
+  render(
+    <PretableSurface
+      {...shared}
+      state={{ selection: reversed }}
+      onSelectionChange={changed}
+      messages={{
+        historyAnnouncement: generic,
+        fillDownLabel: ({ part, defaultLabel, rowId }) =>
+          part === "row" ? "Order " + rowId : defaultLabel!,
+      }}
+    />,
+  );
+  const confirm = await reviewFill();
+  const list = screen.getByRole("list", { name: "2 destinations" });
+  expect(list).toHaveAttribute("tabindex", "-1");
+  const items = within(list).getAllByRole("listitem");
+  // Host prose rules often add indentation, margins and wider line boxes to lists.
+  expect(screen.getByRole("dialog").querySelector("ul,li,strong")).toBeNull();
+  expect(
+    items[0]?.querySelector("[data-pretable-fill-value]"),
+  ).toHaveTextContent("High");
+  expect(items[0]).toHaveTextContent(/Order 3.*Normal.*High/);
+  expect(items[1]).toHaveTextContent(/Order 4.*Already matches/);
+  fireEvent.click(confirm);
+  await screen.findByText("Filled 1 Priority cell. 1 already matched.");
+  expect(generic).not.toHaveBeenCalled();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(changed).toHaveBeenCalledWith(selection);
+  expect(shared.history.getSnapshot().undoCount).toBe(1);
+  await act(async () => {
+    await shared.history.undo();
+  });
+  expect(shared.model.getState().snapshot.dataRowAt(2)?.row.status).toBe(
+    "Normal",
+  );
+  expect(changed).toHaveBeenLastCalledWith(selection);
+  await act(async () => {
+    await shared.history.redo();
+  });
+  expect(shared.model.getState().snapshot.dataRowAt(2)?.row.status).toBe(
+    "High",
+  );
+});
+
+test.each(["blank", "locked", "matches"] as const)(
+  "shows Close only for %s and releases the lease",
+  async (kind) => {
+    const shared = fillSetup(
+      kind === "matches"
+        ? rows
+        : kind === "blank"
+          ? fillRows.map((row) =>
+              row.id === 2 ? { ...row, status: "  " } : row,
+            )
+          : fillRows,
+      true,
+    );
+    render(<PretableSurface {...shared} />);
+    if (kind === "locked") fireEvent.click(await reviewFill());
+    else fireEvent.click(fillAction());
+    const close = await screen.findByRole("button", { name: "Close" });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByRole("button")).toEqual([close]);
+    expect(dialog).toHaveTextContent(
+      kind === "matches"
+        ? /All 2 cells already match/
+        : kind === "blank"
+          ? /top cell is empty/
+          : /Row 4 is locked.*already match/,
+    );
+    if (kind !== "matches") expect(close).toHaveFocus();
+    fireEvent.click(close);
+    expect(shared.history.getSnapshot()).toMatchObject({
+      undoCount: 0,
+      pending: undefined,
+    });
+  },
+);
+
+test.each(["fresh", "revoke", "view", "selection", "cancel"] as const)(
+  "retires a pending Fill Down after %s and never retries automatically",
+  async (kind) => {
+    let release!: () => void;
+    const validate = vi
+      .fn((): true | Promise<true> => true)
+      .mockImplementationOnce(
+        () =>
+          new Promise<true>((resolve) => {
+            release = () => resolve(true);
+          }),
+      );
+    const shared = fillSetup(fillRows, false, validate);
+    const view = render(<PretableSurface {...shared} />);
+    const confirm = await reviewFill();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(validate).toHaveBeenCalledOnce());
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Checking 2 destinations",
+    );
+    if (kind === "view") {
+      await act(async () => {
+        await shared.model.setQuery({
+          filters: [],
+          sort: [{ columnId: "amount", direction: "asc" }],
+          rowGroups: [],
+        }).finished;
+      });
+    } else if (kind === "selection")
+      view.rerender(<PretableSurface {...shared} state={moved} />);
+    else if (kind === "cancel")
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    else {
+      act(() => {
+        shared.model.applyTransaction({
+          update: [{ id: 2, changes: { status: "Urgent" } }],
+        });
+      });
+      const again = await screen.findByRole("button", { name: "Review again" });
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).not.toHaveTextContent("High");
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+      if (kind === "revoke") {
+        const replacement = vi.fn(({ defaultLabel }) => defaultLabel);
+        view.rerender(
+          <PretableSurface
+            {...shared}
+            rangeEdit={{ ...fillGrant, generation: 2, columnIds: [] }}
+            messages={{ fillDownLabel: replacement }}
+          />,
+        );
+        expect(replacement).not.toHaveBeenCalledWith(
+          expect.objectContaining({ rowId: expect.anything() }),
+        );
+      } else {
+        fireEvent.click(again);
+        const fresh = await screen.findByRole("button", {
+          name: "Fill 2 cells",
+        });
+        expect(
+          screen.getByRole("heading", { name: "Fill Down" }),
+        ).toHaveFocus();
+        expect(screen.getByRole("dialog")).toHaveTextContent("Urgent");
+        expect(validate).toHaveBeenCalledOnce();
+        fireEvent.click(fresh);
+        await screen.findByText("Filled 2 Priority cells.");
+      }
+    }
+    await act(async () => release());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(shared.history.getSnapshot().pending).toBeUndefined();
+    expect(shared.history.getSnapshot().undoCount).toBe(
+      kind === "fresh" ? 1 : 0,
+    );
+  },
+);
+
+test("clears controlled endpoints when filling a filtered grouped report moves a destination past an unrelated row", async () => {
+  const model = createLocalRowModel({
+    rows: ["Normal", "Hidden", "High", "Normal", "High"].map(
+      (status, index) => ({
+        id: index + 1,
+        status,
+        amount: index === 3 ? 20 : 10,
+      }),
+    ),
+    columns,
+    initialExpansion: { kind: "expanded" },
+    query: {
+      sort: [{ columnId: "status", direction: "asc" }],
+      filters: [{ columnId: "status", operator: "notEquals", value: "Hidden" }],
+      rowGroups: [{ columnId: "amount" }],
+    },
+  });
+  const changed = vi.fn();
+  const selected = {
+    anchor: { ...selection.anchor, rowId: 5 },
+    ranges: [{ ...selection.ranges[0]!, startRowId: 5, endRowId: 4 }],
+  };
+  render(
+    <PretableSurface
+      {...props}
+      rangeEdit={fillGrant}
+      state={{ selection: selected }}
+      model={model}
+      history={createModelHistory(model, config)}
+      onSelectionChange={changed}
+    />,
+  );
+  const ids = () =>
+    Array.from(
+      { length: 4 },
+      (_, i) => model.getState().snapshot.dataRowAt(i)?.rowId,
+    );
+  expect(ids()).toEqual([3, 5, 1, 4]);
+  fireEvent.click(await reviewFill("Fill 2 cells"));
+  await screen.findByText("Filled 2 Status cells.");
+  expect(ids()).toEqual([1, 3, 5, 4]);
+  expect(changed).toHaveBeenLastCalledWith({ anchor: null, ranges: [] });
+  expect(fillAction()).toHaveAttribute("aria-disabled", "true");
+  expect(action()).toHaveAttribute("aria-disabled", "true");
+});
+
+test("blocks recapture when the policy changes after a source conflict", async () => {
+  let epoch = 0;
+  const model = createLocalRowModel({ rows: fillRows, columns });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: { generation: () => epoch, authorize: () => true },
+  });
+  const onFocusChange = vi.fn();
+  render(
+    <PretableSurface
+      {...props}
+      state={state}
+      rangeEdit={fillGrant}
+      model={model}
+      history={history}
+      onFocusChange={onFocusChange}
+    />,
+  );
+  await reviewFill();
+  act(() => {
+    model.applyTransaction({
+      update: [{ id: 2, changes: { status: "Restricted" } }],
+    });
+  });
+  const again = await screen.findByRole("button", { name: "Review again" });
+  onFocusChange.mockClear();
+  epoch++;
+  fireEvent.click(again);
+  expect(onFocusChange).not.toHaveBeenCalled();
+  expect(fillAction()).toHaveFocus();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(history.getSnapshot().undoCount).toBe(0);
+});
+
+test("never hands a pending preview's row IDs to a revoked grant's formatter", async () => {
+  const shared = fillSetup();
+  const view = render(<PretableSurface {...shared} />);
+  await reviewFill();
+  const replacement = vi.fn(({ defaultLabel }) => defaultLabel);
+  view.rerender(
+    <PretableSurface
+      {...shared}
+      rangeEdit={{ ...fillGrant, generation: 2, columnIds: [] }}
+      messages={{ fillDownLabel: replacement }}
+    />,
+  );
+  expect(replacement).not.toHaveBeenCalledWith(
+    expect.objectContaining({ rowId: expect.anything() }),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    view.container.querySelector("[data-pretable-range-source]"),
+  ).toBeNull();
+  expect(shared.history.getSnapshot().pending).toBeUndefined();
+});
+
+test("keeps a long source verbatim and includes offscreen destinations in keyboard order", async () => {
+  const value = "  urgent  ".repeat(70);
+  const source = Array.from({ length: 17 }, (_, i) => ({
+    id: 100 + i,
+    status: i === 0 ? value : "Normal",
+    amount: i,
+  }));
+  const shared = fillSetup(source);
+  const choose = (endRowId: number) => ({
+    selection: {
+      ranges: [{ ...selection.ranges[0]!, startRowId: 100, endRowId }],
+      anchor: { ...selection.anchor, rowId: 100 },
+    },
+  });
+  const view = render(<PretableSurface {...shared} state={choose(116)} />);
+  expect(fillAction()).toHaveAccessibleDescription(/2–16 cells/);
+  view.rerender(<PretableSurface {...shared} state={choose(115)} />);
+  const scrollHeight = vi
+    .spyOn(Element.prototype, "scrollHeight", "get")
+    .mockImplementation(function (this: Element) {
+      return this.matches(
+        "[data-pretable-fill-list],[data-pretable-fill-source]",
+      )
+        ? 500
+        : 0;
+    });
+  try {
+    const confirm = await reviewFill("Fill 15 cells");
+    const list = screen.getByRole("list", { name: "15 destinations" });
+    expect(list).toHaveAttribute("tabindex", "0");
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(15);
+    expect(items[14]).toHaveTextContent("Row 16");
+    expect(items[0]).toHaveTextContent(/Normal.*Source value/);
+    expect(list.textContent).not.toContain(value);
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("0 already match");
+    const region = screen.getByRole("region", { name: /Source.*Row 1$/ });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(
+      region.querySelector("[data-pretable-fill-value]")?.textContent,
+    ).toBe(value);
+    fireEvent.keyDown(confirm, { key: "Tab" });
+    expect(region).toHaveFocus();
+    fireEvent.keyDown(region, { key: "Tab", shiftKey: true });
+    expect(confirm).toHaveFocus();
+  } finally {
+    scrollHeight.mockRestore();
+  }
+});
+
+test("does not turn a lock refusal into a retry when data later changes", async () => {
+  const shared = fillSetup(fillRows, true);
+  render(<PretableSurface {...shared} />);
+  fireEvent.click(await reviewFill());
+  await screen.findByRole("button", { name: "Close" });
+  act(() => {
+    shared.model.applyTransaction({
+      update: [{ id: 2, changes: { status: "Urgent" } }],
+    });
+  });
+  expect(screen.queryByRole("button", { name: "Review again" })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("declines a new review if sorting moves an interior destination outside unchanged endpoints", async () => {
+  const shared = fillSetup();
+  await shared.model.setQuery({
+    sort: [{ columnId: "amount", direction: "asc" }],
+    filters: [],
+    rowGroups: [],
+  }).finished;
+  render(<PretableSurface {...shared} />);
+  await reviewFill();
+  act(() => {
+    shared.model.applyTransaction({
+      update: [{ id: 3, changes: { amount: 1000 } }],
+    });
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(shared.history.getSnapshot().pending).toBeUndefined();
+});
+
+test("protects row labels and focus callbacks when only the policy generation changes", async () => {
+  let epoch = 0;
+  const model = createLocalRowModel({ rows: fillRows, columns });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: { generation: () => epoch, authorize: () => true },
+  });
+  const shared = { ...props, state, rangeEdit: fillGrant, model, history };
+  const view = render(<PretableSurface {...shared} />);
+  await reviewFill();
+  expect(screen.getByRole("heading", { name: "Fill Down" })).toHaveFocus();
+  const onFocusChange = vi.fn();
+  epoch++;
+  const replacement = vi.fn(({ defaultLabel }) => defaultLabel);
+  view.rerender(
+    <PretableSurface
+      {...shared}
+      messages={{ fillDownLabel: replacement }}
+      onFocusChange={onFocusChange}
+    />,
+  );
+  expect(replacement).not.toHaveBeenCalledWith(
+    expect.objectContaining({ rowId: expect.anything() }),
+  );
+  expect(onFocusChange).not.toHaveBeenCalled();
+  expect(fillAction()).toHaveFocus();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(history.getSnapshot().pending).toBeUndefined();
+});
+
+test("keeps the active destination on Fill Down undo instead of resetting focus to the source", async () => {
+  const shared = fillSetup();
+  const onFocusChange = vi.fn();
+  render(<PretableSurface {...shared} onFocusChange={onFocusChange} />);
+  fireEvent.click(screen.getAllByRole("gridcell")[6]!);
+  fireEvent.click(await reviewFill());
+  await screen.findByText("Filled 1 Priority cell. 1 already matched.");
+  onFocusChange.mockClear();
+  await act(async () => {
+    await shared.history.undo();
+  });
+  expect(onFocusChange).toHaveBeenLastCalledWith({
+    ref: { kind: "data", rowId: 4 },
+    columnId: "status",
+  });
+});
+
+test.each(["source", "unrelated", "same"] as const)(
+  "reconciles application-owned rows before offering a fresh review (%s replacement)",
+  async (kind) => {
+    const { source, history } = rowsStore();
+    source.set(2, { ...source.get(2)!, status: "High" });
+    source.set(4, { ...source.get(4)!, status: "High" });
+    const shared = { ...props, columns, state, history, rangeEdit: fillGrant };
+    const show = () => (
+      <PretableSurface {...shared} rows={[...source.values()]} />
+    );
+    const view = render(show());
+    await reviewFill();
+    if (kind !== "same") {
+      const id = kind === "source" ? 2 : 5;
+      source.set(id, { ...source.get(id)!, status: "Urgent" });
+    }
+    view.rerender(show());
+    expect(history.getSnapshot().pending).toBeUndefined();
+    expect(history.getSnapshot().undoCount).toBe(0);
+    if (kind !== "source") {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      return;
+    }
+    const again = await screen.findByRole("button", { name: "Review again" });
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).not.toHaveTextContent("High");
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    fireEvent.click(again);
+    const confirm = await screen.findByRole("button", { name: "Fill 2 cells" });
+    expect(screen.getByRole("heading", { name: "Fill Down" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: /Source/ })).toHaveTextContent(
+      "Urgent",
+    );
+    expect(source.get(3)?.status).toBe("Pending");
+    expect(source.get(4)?.status).toBe("High");
+    expect(history.getSnapshot().undoCount).toBe(0);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(history.getSnapshot().undoCount).toBe(1));
+    expect(screen.queryByText("Filled 2 Status cells.")).toBeNull();
+    view.rerender(show());
+    await screen.findByText("Filled 2 Status cells.");
+    expect(source.get(3)?.status).toBe("Urgent");
+    expect(source.get(4)?.status).toBe("Urgent");
+  },
+);
+
+test("keeps publication blocked but suppresses selection, focus and feedback if policy changes before rows arrive", async () => {
+  let epoch = 1;
+  const { source, history } = rowsStore(() => epoch);
+  source.set(2, { ...source.get(2)!, status: "High" });
+  const onSelectionChange = vi.fn();
+  const onFocusChange = vi.fn();
+  const shared = {
+    ...props,
+    columns,
+    state,
+    history,
+    rangeEdit: fillGrant,
+    onSelectionChange,
+    onFocusChange,
+  };
+  const initial = [...source.values()];
+  const view = render(<PretableSurface {...shared} rows={initial} />);
+  fireEvent.click(await reviewFill("Fill 2 cells"));
+  await waitFor(() => expect(history.getSnapshot().undoCount).toBe(1));
+  epoch++;
+  view.rerender(<PretableSurface {...shared} rows={[...initial]} />);
+  expect(fillAction()).toHaveAttribute("aria-disabled", "true");
+  view.rerender(<PretableSurface {...shared} rows={[...source.values()]} />);
+  await waitFor(() =>
+    expect(fillAction()).toHaveAttribute("aria-disabled", "false"),
+  );
+  expect(screen.queryByText(/Filled 2/)).toBeNull();
+  expect(onSelectionChange).not.toHaveBeenCalled();
+  expect(onFocusChange).not.toHaveBeenCalled();
+});
+
+test("retires the model-owned Fill Down bookmark before undo after a policy change", async () => {
+  let epoch = 1;
+  const model = createLocalRowModel({ rows: fillRows, columns });
+  const history = createModelHistory(model, {
+    owner: "orders",
+    policy: { generation: () => epoch, authorize: () => true },
+  });
+  const onSelectionChange = vi.fn();
+  const onFocusChange = vi.fn();
+  render(
+    <PretableSurface
+      {...props}
+      state={state}
+      history={history}
+      model={model}
+      rangeEdit={fillGrant}
+      onSelectionChange={onSelectionChange}
+      onFocusChange={onFocusChange}
+    />,
+  );
+  fireEvent.click(await reviewFill());
+  await screen.findByText("Filled 1 Status cell. 1 already matched.");
+  onSelectionChange.mockClear();
+  onFocusChange.mockClear();
+  epoch++;
+  await act(async () => {
+    await history.undo();
+  });
+  expect(history.getSnapshot().redoCount).toBe(1);
+  expect(onSelectionChange).not.toHaveBeenCalled();
+  expect(onFocusChange).not.toHaveBeenCalled();
+});
+
+test.each([2, 4])(
+  "drops the preview if row formatter %i replaces the source without rendering",
+  async (replaceAt) => {
+    const { source, history } = rowsStore();
+    source.set(2, { ...source.get(2)!, status: "High" });
+    const ids: unknown[] = [];
+    render(
+      <PretableSurface
+        {...props}
+        columns={columns}
+        rows={[...source.values()]}
+        state={state}
+        history={history}
+        rangeEdit={fillGrant}
+        messages={{
+          fillDownLabel: ({ part, rowId, defaultLabel }) => {
+            if (part === "row") {
+              ids.push(rowId);
+              if (rowId === replaceAt)
+                source.set(2, { ...source.get(2)!, status: "Urgent" });
+            }
+            return defaultLabel!;
+          },
+        }}
+      />,
+    );
+    await act(async () => fireEvent.click(fillAction()));
+    await waitFor(() => expect(ids).toContain(replaceAt));
+    expect(ids.at(-1)).toBe(replaceAt);
+    expect(history.getSnapshot().pending).toBeUndefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(history.getSnapshot().undoCount).toBe(0);
+  },
+);
+
+test.each(["selection", "focus", "message"] as const)(
+  "suppresses later feedback if the %s callback revokes publication access",
+  async (kind) => {
+    let epoch = 1;
+    const model = createLocalRowModel({ rows: fillRows, columns });
+    const history = createModelHistory(model, {
+      owner: "orders",
+      policy: { generation: () => epoch, authorize: () => true },
+    });
+    const onSelectionChange = vi.fn(() => {
+      if (kind === "selection") epoch++;
+    });
+    const onFocusChange = vi.fn(() => {
+      if (kind === "focus") epoch++;
+    });
+    render(
+      <PretableSurface
+        {...props}
+        state={state}
+        history={history}
+        model={model}
+        rangeEdit={fillGrant}
+        onSelectionChange={onSelectionChange}
+        onFocusChange={onFocusChange}
+        messages={{
+          fillDownLabel: ({ part, defaultLabel }) => {
+            if (kind === "message" && part === "filled") epoch++;
+            return defaultLabel!;
+          },
+        }}
+      />,
+    );
+    fireEvent.click(await reviewFill());
+    await waitFor(() => expect(onSelectionChange).toHaveBeenCalledOnce());
+    expect(history.getSnapshot().undoCount).toBe(1);
+    if (kind === "selection") expect(onFocusChange).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Filled 1 Status/)).toBeNull();
+  },
+);
+
+test("mirrors the Fill Down comparison arrow using the toolbar direction regardless of language", async () => {
+  render(<PretableSurface {...fillSetup()} />);
+  const button = fillAction();
+  button.style.direction = "rtl";
+  await reviewFill();
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveAttribute("data-pretable-fill-rtl");
+  button.style.direction = "ltr";
+  fireEvent(window, new Event("resize"));
+  expect(dialog).not.toHaveAttribute("data-pretable-fill-rtl");
 });

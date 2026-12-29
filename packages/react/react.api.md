@@ -1501,6 +1501,7 @@ export interface PretableHistoryController<Row extends object, Id extends Pretab
     redo(): Promise<PretableHistoryResult>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    readonly supportsFillDown?: boolean;
     readonly supportsRangeEdit?: boolean;
     undo(): Promise<PretableHistoryResult>;
 }
@@ -1538,6 +1539,7 @@ export interface PretableHistoryLabel {
 export interface PretableHistoryLease<Row extends object, Id extends PretableRowId> {
     cancel(reason?: PretableHistoryRefusal): void;
     capture(rowId: Id, row?: Row): boolean;
+    isCurrent?(): boolean;
     preflight(rows: number, columns: number): boolean;
     // (undocumented)
     readonly remainingBytes: number;
@@ -1572,6 +1574,7 @@ export interface PretableHistoryRangeEdit<Id extends PretableRowId> {
     readonly isCurrent: () => boolean;
     // (undocumented)
     readonly key: string;
+    readonly mode?: "fillDown";
     readonly validate: (proposal: PretableHistoryProposal<Id>) => boolean | Promise<boolean>;
 }
 
@@ -2324,6 +2327,7 @@ export interface PretableRangeEdit {
     readonly columnIds: readonly string[];
     // (undocumented)
     readonly coverage: "complete";
+    readonly fillDown?: boolean;
     readonly generation: number;
 }
 
@@ -3825,6 +3829,16 @@ export interface PretableSurfaceMessages {
         omissions: readonly PretableCsvOmission[];
     }) => string;
     exportFailedAnnouncement?: () => string;
+    fillDownLabel?: (args: {
+        defaultLabel?: string;
+        part: "action" | "unavailable" | "busy" | "source" | "sourceValue" | "row" | "summary" | "destinations" | "to" | "empty" | "matches" | "unchanged" | "confirm" | "checking" | "blank" | "invalid" | "locked" | "limit" | "stale" | "conflict" | "reviewAgain" | "filled";
+        column?: string;
+        count?: number;
+        matched?: number;
+        rowId?: PretableRowId;
+        ordinal?: number;
+        row?: string;
+    }) => string;
     // (undocumented)
     findAnnouncement?: (input: {
         position: string;

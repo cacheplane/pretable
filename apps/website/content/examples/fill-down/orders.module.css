@@ -1,0 +1,135 @@
+.orders {
+  container: orders / inline-size;
+  --pretable-radius-frame: 14px;
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: var(--pretable-radius-frame);
+  background: var(--pretable-bg-grid);
+  color: var(--pretable-text-header);
+  font: 12px/1.5 var(--pretable-font-sans);
+}
+
+.toolbar,
+.title,
+.scenarios [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.toolbar {
+  justify-content: space-between;
+  padding: 8px 16px 0;
+}
+
+.title svg {
+  color: var(--pretable-focus-ring);
+}
+
+.title strong {
+  color: var(--pretable-text-cell);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.scenarios {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.scenarios [role="group"] {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--pretable-bg-header);
+}
+
+.toolbar button,
+.scenarios button {
+  min-block-size: 34px;
+  padding-inline: 10px;
+  border-radius: var(--pretable-radius-control);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.scenarios button {
+  flex: auto;
+}
+
+.toolbar button,
+.scenarios button[aria-pressed="true"] {
+  color: var(--pretable-text-cell);
+  background: var(--pretable-bg-grid);
+  border-color: var(--pretable-rule-strong);
+}
+
+.toolbar button:hover,
+.scenarios button:hover {
+  border-color: var(--pretable-focus-ring);
+}
+
+.orders
+  [aria-readonly="true"][data-pretable-cell]:not(
+    [data-pretable-range-source]
+  )::after {
+  content: "Locked";
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.orders [data-pretable-history] {
+  font-size: 13px;
+}
+
+.orders [data-pretable-scroll-viewport] {
+  border-radius: 0;
+}
+
+@media (pointer: coarse) {
+  .toolbar button,
+  .scenarios button {
+    min-block-size: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .scenarios button[aria-pressed="true"] {
+    text-decoration: underline;
+  }
+}
+
+@container orders (380px <= width < 640px) {
+  .scenarios [role="group"] {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@container orders (width < 380px) {
+  .title span {
+    display: none;
+  }
+  .orders [data-pretable-scroll-viewport] {
+    --pretable-cell-padding-x: 8px;
+  }
+  .scenarios [role="group"] {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .scenarios button {
+    padding-inline: 2px;
+  }
+}
+
+[data-example-pane]:has([role="tabpanel"][aria-hidden="false"] > .orders) {
+  height: auto !important;
+}
+
+[role="tabpanel"]:has(> .orders) {
+  position: relative;
+}

@@ -50,12 +50,14 @@ function setup({
   grouped = false,
   columnId = "status",
   edit = {},
+  prepareRows,
   options = {},
 }: {
   length?: number;
   grouped?: boolean;
   columnId?: string;
   edit?: Partial<PretableColumn<Order>>;
+  prepareRows?: (rows: Order[]) => void;
   options?: Partial<PretableModelHistoryOptions<number>>;
 } = {}) {
   const rows: Order[] = Array.from({ length }, (_, i) => ({
@@ -66,6 +68,7 @@ function setup({
     amount: 20,
     day: "2024-01-01",
   }));
+  prepareRows?.(rows);
   const model = createLocalRowModel({
     rows,
     columns,
@@ -570,3 +573,356 @@ test.each([
     edit.cancel();
   },
 );
+
+const fillGrant = { ...grant, fillDown: true };
+function fillSetup(options: Parameters<typeof setup>[0] = {}, end = 4) {
+  const fixture = setup(options);
+  const area = resolveRangeEdit({
+    ...fixture.input,
+    grant: fillGrant,
+    operation: "fillDown",
+    ranges: [range(end, 2, options.columnId)],
+  })!;
+  return { ...fixture, start: { ...fixture.start, area } };
+}
+
+test("Fill Down requires an explicit boolean grant and a source-aware controller", () => {
+  const { input, history } = setup();
+  expect(() => assertRangeEdit(fillGrant, columns, history)).not.toThrow();
+  const legacy = { supportsRangeEdit: true };
+  expect(() =>
+    assertRangeEdit({ ...grant, fillDown: false }, columns, legacy),
+  ).not.toThrow();
+  expect(() => assertRangeEdit(fillGrant, columns, legacy)).toThrow(TypeError);
+  for (const fillDown of [1, "yes", null]) {
+    expect(() =>
+      assertRangeEdit({ ...grant, fillDown } as typeof grant, columns, history),
+    ).toThrow(TypeError);
+  }
+  expect(resolveRangeEdit({ ...input, operation: "fillDown" })).toBeUndefined();
+  expect(resolveRangeEdit({ ...input, grant: fillGrant })?.operation).toBe(
+    "apply",
+  );
+});
+
+test("Fill Down rejects custom conversions and oversized selections before enumeration", () => {
+  const { input } = setup({ length: 18 });
+  const read = vi.fn(input.snapshot.dataRowAt);
+  const args = {
+    ...input,
+    grant: fillGrant,
+    operation: "fillDown" as const,
+    snapshot: { ...input.snapshot, dataRowAt: read },
+  };
+  const status = input.displayed[2]!;
+  const displayed = [{ ...status, parseEditValue: (raw: string) => raw }];
+  expect(
+    resolveRangeEdit({ ...args, displayed, operation: "apply" }),
+  ).toBeDefined();
+  expect(resolveRangeEdit({ ...args, displayed })).toBeUndefined();
+  expect(
+    resolveRangeEdit({
+      ...args,
+      displayed: [{ ...status, formatEditValue: () => "x" }],
+    }),
+  ).toBeUndefined();
+  expect(resolveRangeEdit({ ...args, ranges: [range(17, 1)] })).toBeUndefined();
+  expect(resolveRangeEdit({ ...args, ranges: [range(16, 1)] })?.count).toBe(16);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("reverse Fill Down previews the top locked source and checks only ordered destinations, including matches", async () => {
+  const editable = vi.fn(({ row }: { row: Order }) => row.id !== 2);
+  const validate = vi.fn(
+    (_value: unknown, { row }: { row: Order }) => row.id !== 2 || "locked",
+  );
+  const authorize = vi.fn(() => true);
+  const beforeRowChange = vi.fn();
+  const { start, model, history } = fillSetup({
+    edit: { editable, validate },
+    options: { policy: { generation: () => 1, authorize } },
+  });
+  const session = beginRangeEdit({ ...start, beforeRowChange })!;
+  const review = await session.ready;
+  expect(review).toMatchObject({
+    ids: [2, 3, 4],
+    previousId: 1,
+    nextId: 5,
+    fillDown: {
+      source: { rowId: 2, value: "Pending" },
+      destinations: [
+        { rowId: 3, value: "Ready", matches: false },
+        { rowId: 4, value: "Pending", matches: true },
+      ],
+      changed: 1,
+      matched: 1,
+    },
+  });
+  expect(editable).not.toHaveBeenCalled();
+  expect(Object.isFrozen(review!.fillDown!.destinations[0])).toBe(true);
+  expect(await session.submit()).toMatchObject({
+    status: "committed",
+    accepted: 2,
+    changedFields: 1,
+  });
+  expect(editable.mock.calls.map(([input]) => input.row.id)).toEqual([3, 4]);
+  expect(
+    validate.mock.calls.map(([value, input]) => [value, input.row.id]),
+  ).toEqual([
+    ["Pending", 3],
+    ["Pending", 4],
+  ]);
+  const destinations = [3, 4].map((rowId) =>
+    expect.objectContaining({ rowId }),
+  );
+  expect(beforeRowChange).toHaveBeenCalledExactlyOnceWith(destinations);
+  expect(authorize).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ fields: destinations }),
+  );
+  const status = () => model.getState().snapshot.dataRowAt(2)?.row.status;
+  expect(status()).toBe("Pending");
+  await history.undo();
+  expect(status()).toBe("Ready");
+  await history.redo();
+  expect(status()).toBe("Pending");
+});
+
+test.each([
+  ["active", false, true],
+  ["amount", 0, 10],
+  ["amount", -0, 0],
+  ["day", "2024-02-29", "2024-03-01"],
+  ["team", "  spaced  ", ""],
+  ["status", "Ready", "Pending"],
+] as const)(
+  "two-cell Fill Down copies the stored %s scalar exactly",
+  async (columnId, value, previous) => {
+    const { start, model } = fillSetup(
+      {
+        columnId,
+        prepareRows(rows) {
+          Object.assign(rows[1]!, { [columnId]: value });
+          Object.assign(rows[2]!, { [columnId]: previous });
+        },
+      },
+      3,
+    );
+    const session = beginRangeEdit(start)!;
+    expect((await session.ready)?.fillDown?.source.value).toBe(value);
+    expect(await session.submit()).toMatchObject({
+      status: "committed",
+      changedFields: 1,
+    });
+    expect(model.getState().snapshot.dataRowAt(2)?.row[columnId]).toBe(value);
+  },
+);
+
+test.each([
+  ["team", undefined, "blank"],
+  ["team", null, "blank"],
+  ["team", "", "blank"],
+  ["team", " \t ", "blank"],
+  ["amount", Infinity, "invalid"],
+  ["active", "false", "invalid"],
+  ["day", "2025-02-29", "invalid"],
+  ["status", "Unknown", "invalid"],
+] as const)(
+  "blocks %s source %s before checking editability",
+  async (columnId, value, sourceError) => {
+    const editable = vi.fn(() => true);
+    const { start, history } = fillSetup({
+      columnId,
+      edit: { editable },
+      prepareRows(rows) {
+        if (value === undefined) Reflect.deleteProperty(rows[1]!, columnId);
+        else Object.assign(rows[1]!, { [columnId]: value });
+      },
+    });
+    const session = beginRangeEdit(start)!;
+    expect((await session.ready)?.fillDown?.sourceError).toBe(sourceError);
+    expect(await session.submit()).toEqual({ status: "invalid" });
+    expect(editable).not.toHaveBeenCalled();
+    session.cancel();
+    expect(history.getSnapshot()).toMatchObject({ undoCount: 0 });
+    expect(history.getSnapshot().pending).toBeUndefined();
+  },
+);
+
+test("a locked matching destination blocks a mixed fill", async () => {
+  const { start, history, model } = fillSetup({
+    edit: { editable: ({ row }) => row.id !== 4 },
+  });
+  const session = beginRangeEdit(start)!;
+  await session.ready;
+  expect(await session.submit()).toEqual({ status: "locked", rowId: 4 });
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(model.getState().snapshot.revision).toBe(0);
+});
+
+test("an all-match preview skips write hooks and closing preserves Redo", async () => {
+  const editable = vi.fn(() => false);
+  const validate = vi.fn(() => true as const);
+  const authorize = vi.fn(() => true);
+  const beforeRowChange = vi.fn();
+  const { input, start, model, history } = fillSetup({
+    columnId: "active",
+    edit: { editable, validate },
+    options: { policy: { generation: () => 1, authorize } },
+  });
+  const apply = beginRangeEdit({
+    ...start,
+    area: resolveRangeEdit({ ...input, ranges: [range()] })!,
+  })!;
+  await apply.submit("Ready");
+  await history.undo();
+  authorize.mockClear();
+  const session = beginRangeEdit({
+    ...start,
+    snapshot: model.getState().snapshot,
+    beforeRowChange,
+  })!;
+  expect((await session.ready)?.fillDown).toMatchObject({
+    changed: 0,
+    matched: 2,
+  });
+  session.cancel();
+  for (const hook of [editable, validate, authorize, beforeRowChange])
+    expect(hook).not.toHaveBeenCalled();
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(history.getSnapshot().redoCount).toBe(1);
+  expect(await history.redo()).toMatchObject({ status: "committed" });
+});
+
+test("cancelling Fill Down interrupts a hung validator and releases the lease", async () => {
+  let entered!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const { start, history } = fillSetup({
+    edit: {
+      validate: () => {
+        entered();
+        return new Promise(() => {});
+      },
+    },
+  });
+  const session = beginRangeEdit(start)!;
+  expect((await session.ready)?.fillDown).toBeDefined();
+  const pending = session.submit();
+  await waiting;
+  expect(await session.submit()).toMatchObject({ reason: "busy" });
+  session.cancel();
+  expect(await pending).toMatchObject({
+    status: "refused",
+    reason: "cancelled",
+  });
+  expect(history.getSnapshot().pending).toBeUndefined();
+  expect(history.getSnapshot().undoCount).toBe(0);
+});
+
+test("replacing the source with an equal row during validation blocks Fill Down", async () => {
+  const validate = vi.fn(async () => {
+    rows[1] = { ...rows[1]! };
+    return true as const;
+  });
+  const { start, rows } = fillSetup({ edit: { validate } });
+  const swap = vi.fn(() => false);
+  const history = createRowsHistory<Order, number>({
+    owner: "orders",
+    getRowId: (row) => row.id,
+    getRow: (id) => rows[id - 1],
+    compareAndSwap: swap,
+    compareAndSwapRange: swap,
+    policy: "allow-all",
+  });
+  const session = beginRangeEdit({ ...start, history })!;
+  expect(await session.submit()).toMatchObject({
+    status: "refused",
+    reason: "stale",
+  });
+  expect(swap).not.toHaveBeenCalled();
+  expect(validate).toHaveBeenCalledTimes(1);
+});
+
+test("normalizing all destinations away from the previewed value blocks Fill Down before veto", async () => {
+  const { start, history } = fillSetup({
+    options: {
+      normalize: ({ fields }) =>
+        fields.map((field) => ({
+          ...field,
+          after: { present: true, value: "Ready" },
+        })),
+    },
+  });
+  const beforeRowChange = vi.fn();
+  const session = beginRangeEdit({ ...start, beforeRowChange })!;
+  expect(await session.submit()).toMatchObject({ status: "refused" });
+  expect(beforeRowChange).not.toHaveBeenCalled();
+  expect(history.getSnapshot().undoCount).toBe(0);
+});
+
+test("Fill Down charges the typed preview against the working budget", async () => {
+  const { start, history } = fillSetup({
+    columnId: "team",
+    prepareRows(rows) {
+      rows[1]!.team = "x".repeat(300000);
+    },
+  });
+  const session = beginRangeEdit(start)!;
+  expect(await session.ready).toBeUndefined();
+  expect(history.getSnapshot().lastRefusal).toBe("limit");
+});
+
+test("a policy change during capture prevents disclosure of the Fill Down review", async () => {
+  let generation = 1;
+  const { start, history } = fillSetup({
+    options: {
+      policy: { generation: () => generation, authorize: () => true },
+    },
+  });
+  const session = beginRangeEdit({
+    ...start,
+    snapshot: {
+      dataRowAt(i) {
+        if (i === 3) generation++;
+        return start.snapshot.dataRowAt(i);
+      },
+    },
+  })!;
+  expect(await session.ready).toBeUndefined();
+  expect(history.getSnapshot().lastRefusal).toBe("stale");
+});
+
+test("revoking access before the review promise settles suppresses the captured preview", async () => {
+  let generation = 1;
+  const { start, history } = fillSetup({
+    options: {
+      policy: { generation: () => generation, authorize: () => true },
+    },
+  });
+  const session = beginRangeEdit(start)!;
+  generation++;
+  expect(await session.ready).toBeUndefined();
+  expect(history.getSnapshot().pending).toBeUndefined();
+});
+
+test("a veto that revokes permission releases even if its promise never settles", async () => {
+  let generation = 1;
+  const { start, history } = fillSetup({
+    options: {
+      policy: { generation: () => generation, authorize: () => true },
+    },
+  });
+  const session = beginRangeEdit({
+    ...start,
+    beforeRowChange() {
+      generation++;
+      return new Promise(() => {});
+    },
+  })!;
+  expect(await session.submit()).toMatchObject({
+    status: "refused",
+    reason: "stale",
+  });
+  expect(history.getSnapshot().pending).toBeUndefined();
+});

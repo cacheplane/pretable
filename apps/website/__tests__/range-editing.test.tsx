@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { expect, test } from "vitest";
 import Demo from "../content/examples/range-editing/demo";
+import FillDemo from "../content/examples/fill-down/demo";
 
 test("one edit moves three orders out of Pending and one Undo restores the range", async () => {
   render(<Demo />);
@@ -93,8 +94,15 @@ test("a locked order blocks the entire range until Reset starts a fresh example"
   const lock = screen.getByRole("checkbox", { name: "Lock 0003" });
   const button = (name: string) => screen.getByRole("button", { name });
   const submit = async () => {
-    fireEvent.click(button("Apply to selection"));
-    const field = await screen.findByRole("combobox", { name: "Status" });
+    const action = button("Apply to selection");
+    await waitFor(() =>
+      expect(action).toHaveAttribute("aria-disabled", "false"),
+    );
+    fireEvent.click(action);
+    const dialog = screen.getByRole("dialog", { name: "Apply to selection" });
+    const field = await within(dialog).findByRole("combobox", {
+      name: "Status",
+    });
     fireEvent.change(field, { target: { value: "Ready" } });
     fireEvent.click(button("Apply"));
   };
@@ -123,4 +131,101 @@ test("a locked order blocks the entire range until Reset starts a fresh example"
     "aria-disabled",
     "false",
   );
+});
+
+function openPriorities() {
+  render(<FillDemo />);
+  const button = (name: string) => screen.getByRole("button", { name });
+  const priorities = () =>
+    Array.from(
+      screen
+        .getByRole("grid")
+        .querySelectorAll(
+          '[role="gridcell"][data-pretable-column-id="priority"]',
+        ),
+      (cell) => cell.textContent,
+    );
+  async function review() {
+    fireEvent.click(button("Fill Down"));
+    return screen.findByRole("button", { name: "Fill 2 cells" });
+  }
+  return { button, priorities, review };
+}
+
+const original = ["Normal", "High", "Normal", "High", "Low"];
+
+test("Fill Down previews all destinations and Undo restores only the changed priorities", async () => {
+  const { button, priorities, review } = openPriorities();
+  expect(priorities()).toEqual(original);
+  const confirm = await review();
+  const dialog = screen.getByRole("dialog", { name: "Fill Down" });
+  expect(
+    within(dialog).getByRole("region", { name: /Source · Order 0002/ }),
+  ).toHaveTextContent("High");
+  const items = within(dialog).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent(/Order 0003.*Normal.*High/);
+  expect(items[1]).toHaveTextContent(/Order 0004.*Already matches/);
+  expect(items[2]).toHaveTextContent(/Order 0005.*Low.*High/);
+  expect(priorities()).toEqual(original);
+  fireEvent.click(confirm);
+  await screen.findByText("Filled 2 Priority cells. 1 already matched.");
+  const filled = ["Normal", "High", "High", "High", "High"];
+  expect(priorities()).toEqual(filled);
+  fireEvent.click(button("Undo edit"));
+  await waitFor(() => expect(priorities()).toEqual(original));
+  fireEvent.click(button("Redo edit"));
+  await waitFor(() => expect(priorities()).toEqual(filled));
+  fireEvent.click(button("Reset"));
+  expect(priorities()).toEqual(original);
+  expect(button("Undo")).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a locked match blocks the fill and a changed source needs a second decision", async () => {
+  const { button, priorities, review } = openPriorities();
+  fireEvent.click(button("Locked match"));
+  fireEvent.click(await review());
+  const close = await screen.findByRole("button", { name: "Close" });
+  expect(screen.getByRole("dialog")).toHaveTextContent("Order 0004 is locked.");
+  fireEvent.click(close);
+  expect(priorities()).toEqual(original);
+  fireEvent.click(button("Source changes"));
+  fireEvent.click(await review());
+  const again = await screen.findByRole("button", { name: "Review again" });
+  expect(button("Close")).toHaveFocus();
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("High");
+  fireEvent.click(again);
+  const confirm = await screen.findByRole("button", { name: "Fill 2 cells" });
+  expect(
+    screen.getByRole("region", { name: /Source · Order 0002/ }),
+  ).toHaveTextContent("Normal");
+  const changed = ["Normal", "Normal", "Normal", "High", "Low"];
+  expect(priorities()).toEqual(changed);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(priorities()).toEqual(Array(5).fill("Normal")));
+  fireEvent.click(button("Undo edit"));
+  await waitFor(() => expect(priorities()).toEqual(changed));
+});
+
+test("a full range previews fifteen destinations, while blank and matching ranges offer only Close", async () => {
+  const { button } = openPriorities();
+  fireEvent.click(button("16 cells"));
+  fireEvent.click(button("Fill Down"));
+  const list = await screen.findByRole("list", { name: "15 destinations" });
+  expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent(
+    "Order 0017",
+  );
+  fireEvent.click(button("Cancel"));
+  for (const [scenario, reason] of [
+    ["Blank source", "The top cell is empty."],
+    ["All match", "All 3 cells already match."],
+  ] as const) {
+    fireEvent.click(button(scenario));
+    fireEvent.click(button("Fill Down"));
+    const close = await screen.findByRole("button", { name: "Close" });
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(reason);
+    expect(within(dialog).getAllByRole("button")).toEqual([close]);
+    fireEvent.click(close);
+    expect(button("Undo")).toHaveAttribute("aria-disabled", "true");
+  }
 });

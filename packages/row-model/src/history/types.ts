@@ -59,6 +59,8 @@ export interface PretableHistoryBatch<
 
 /** One direct field in one displayed column, captured in review order. @public */
 export interface PretableHistoryRangeEdit<Id extends PretableRowId> {
+  /** Fill Down guards the first captured row and copies its exact value to every following row. */
+  readonly mode?: "fillDown";
   readonly columnId: string;
   readonly key: string;
   /** Pure, synchronous check of the originating surface, selection and report. */
@@ -74,7 +76,7 @@ export interface PretableHistoryRangeBatch<
   Row extends object,
   Id extends PretableRowId,
 > extends PretableHistoryBatch<Row, Id> {
-  /** Includes unchanged targets, in capture order. */
+  /** Includes the Fill Down source and unchanged destinations in capture order. */
   readonly targets: readonly {
     readonly rowId: Id;
     readonly version: unknown;
@@ -194,7 +196,9 @@ export interface PretableHistoryLease<
   Id extends PretableRowId,
 > {
   readonly remainingBytes: number;
-  /** Call once before mapping a clipped paste rectangle. False terminates the request. */
+  /** Fill Down only. Recheck policy, origin and captured values and versions, ending a stale request. */
+  isCurrent?(): boolean;
+  /** Call once before mapping a clipped paste or capturing a Fill Down selection (2–16 rows including source, one column). False terminates the request. */
   preflight(rows: number, columns: number): boolean;
   /**
    * Optionally record final cell counts once validation completes, before
@@ -230,6 +234,8 @@ export interface PretableHistoryController<
   readonly hasPolicy: boolean;
   /** True only for an owner capable of guarded atomic range edits. */
   readonly supportsRangeEdit?: boolean;
+  /** True when the range writer also guards a read-only Fill Down source. */
+  readonly supportsFillDown?: boolean;
   subscribe(listener: () => void): () => void;
   /** Return true if a pending request was cancelled before the synchronous write. */
   cancelPending(): boolean;
@@ -248,7 +254,8 @@ export interface PretableHistoryController<
   /**
    * Claim a forward gesture. Returns undefined when busy, disposed or
    * unsupported. For an edit with range checks, capture every target in order
-   * before validation and submit one cell per target in the same order.
+   * before validation and submit one cell per destination in the same order.
+   * Fill Down captures the source first and omits it from submission.
    */
   begin(
     gesture: "edit" | "paste",

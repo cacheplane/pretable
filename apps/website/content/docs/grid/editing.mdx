@@ -31,7 +31,34 @@ whole change and all five orders remain Pending. Choose **Close**, then
 **Reset** to try again. Changing the lock or resetting starts a fresh
 example with an empty history.
 
-### Enable range editing
+## Fill Down
+
+**Fill Down** copies the top selected value into the cells below it.
+**Apply to selection** lets you enter a new value for the entire range,
+including the top cell. Neither action uses the clipboard.
+
+Choose **Fill Down** to review the four selected **Priority** cells.
+Order 0002 supplies **High**. Order 0004 already matches, so **Fill 2 cells**
+changes only 0003 and 0005. Choose **Undo edit** to restore **Normal** and
+**Low** together.
+
+<Example id="fill-down" />
+
+Try **Locked match**. Even though 0004 already has High priority, its lock
+blocks the entire fill. With **Source changes**, the example changes 0002
+to Normal while checking the first fill. **Review again** shows the new
+differences and waits for another confirmation. Each scenario starts with
+fresh data and history. **Reset** returns to the four original cells.
+
+To select from the bottom up, focus order 0005’s Priority and press
+Shift+Up three times. Order 0002 is still the source. Use Tab or Shift+Tab
+to reach **Fill Down**, then Enter or Space to open it. Focus starts on
+the heading, where Enter has no effect. Tab through any scrolling regions
+and the buttons. Try **16 cells** and use the arrow or Page keys in the
+destination list. Escape or **Cancel** stops a fill even during checks.
+The grid leaves Cmd/Ctrl+D to the browser.
+
+## Enable range editing
 
 Pass `rangeEdit` and a matching [history controller](/docs/grid/undo-redo)
 to `Pretable` or `PretableSurface`. The example uses `createModelHistory`
@@ -42,7 +69,12 @@ with a local row model. Open **Code** for the column definitions and setup.
   ariaLabel="Orders"
   model={model}
   history={history}
-  rangeEdit={{ coverage: "complete", columnIds: ["status"], generation: 0 }}
+  rangeEdit={{
+    coverage: "complete",
+    columnIds: ["priority"],
+    generation: 0,
+    fillDown: true,
+  }}
   viewportHeight={380}
 />
 ```
@@ -50,20 +82,36 @@ with a local row model. Open **Code** for the column definitions and setup.
 - Set `coverage: "complete"` only when all records are available locally and
   the grid processes them locally. Manual windows, managed remote data,
   external processing, pivot output and drill-through are unsupported.
-- List each permitted column once in `columnIds`. Only include fields the
-  user may read and edit. Keep masked values out of the list. Selection,
-  search and export permissions grant no edit access.
+- List each permitted column once in `columnIds`. This grants read access
+  to **every stored value** in that column. Omit columns with masking or
+  row-specific read restrictions. Selection, search and export permissions
+  grant no edit access.
+- Set `fillDown: true` to add the button beside **Apply to selection**.
+  It defaults to `false`. The history controller must advertise
+  `supportsFillDown: true` so it can guard the source against changes.
+  Use `messages.fillDownLabel` to localize the review and
+  `messages.rangeEditLabel` for the shared **Cancel**, **Close** and
+  boolean labels. For `part === "row"` in `fillDownLabel`,
+  return an authorized label such as `Order ${rowId}` only if the user may
+  see the ID. The default uses the visible row number.
 - Start `generation` at a nonnegative integer and increase it whenever
   permissions or value semantics change. Replace and dispose of the old
   controller when the access scope changes. Use the history policy to
   authorize edits and replay, including changes to filtered-out records.
 
-Use a direct, editable field created with `column.accessor("status", …)`.
+Use a direct, editable field created with `column.accessor("priority", …)`.
 The built-in text, number, date, enum and boolean editors support one
 nonempty scalar value. Use the same permitted enum choices for every
 target. For booleans choose true or false explicitly. Identity fields,
 computed setters and columns with `renderEditor` or `formatEditValue`
 are excluded.
+
+Fill Down also excludes columns with `parseEditValue`. It copies the stored
+value exactly, preserving text spacing, finite numbers including zero,
+booleans including false, valid `YYYY-MM-DD` dates and current enum keys.
+A missing, null, empty, whitespace-only or invalid source blocks the fill.
+An empty destination can receive a value. A readable, locked source can
+supply a value because it receives no write.
 
 ### Review and recovery
 
@@ -76,13 +124,28 @@ In controlled mode, pass
 the accepted selection back through `state.selection`. The 1 MiB
 preparation limit can reject a smaller range. Select fewer cells and retry.
 
-Only **Apply** submits the draft. **Cancel** or Escape stops the request
+In **Apply to selection**, only **Apply** submits the draft. **Cancel** or Escape stops the request
 until confirmation, including during validation. Correct invalid input in
 the dialog. If an order is locked, a record changes or the selection goes
 stale, the entire edit fails. Close the dialog, resolve the conflict and
 review the current selection again. The grid checks every target, even
 one that already has the new value. Only changed fields enter history.
 An ordinary [paste](/docs/grid/paste) can still accept some cells and reject others.
+
+For Fill Down, the 2–16 cells include the source. The top data cell in
+display order supplies the value, even across groups. Pinned columns
+qualify. If all destinations match, **Close** ends the review without
+running write checks or clearing Redo. Otherwise every destination,
+including a match, must pass editability, validation and authorization.
+Batch checks receive only destinations. Normalization must preserve the
+exact source value.
+
+If data changes before the write, no cells are filled. **Review again**
+opens a fresh preview only when access, the owner, the view and the
+ordered selection still qualify. Otherwise, make a fresh selection.
+After a successful fill, Redo replays the saved value even if the
+source changes later. A conflict on a changed destination blocks the
+whole replay.
 
 ### Application-owned rows
 
@@ -105,7 +168,8 @@ compareAndSwapRange(batch) {
 ```
 
 Call `batch.isCurrent()` once, then check every version in `batch.targets`,
-including unchanged rows. If you supply `getVersion`, compare the corresponding
+including the Fill Down source and unchanged destinations. The source
+never appears in `batch.rows`. If you supply `getVersion`, compare the corresponding
 stored tokens instead. Replace all changed `batch.rows` in the same synchronous
 operation. Run no callbacks between the guard, the version checks and the
 atomic swap. Return `false` without writing if any check fails. Notify
