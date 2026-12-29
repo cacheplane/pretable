@@ -934,8 +934,230 @@ describe("guarded range edits", () => {
       for (const { rowId } of cells) lease.capture(rowId, rows.get(rowId));
       return lease;
     }
-    return { begin, history, rows, writes, edit, options };
+    function fill(
+      ids: Id[],
+      validate: PretableHistoryRangeEdit<Id>["validate"] = range.validate,
+    ) {
+      const lease = history.begin("edit", {
+        ...range,
+        mode: "fillDown",
+        validate,
+      })!;
+      expect(lease.preflight(ids.length, 1)).toBe(true);
+      for (const id of ids) expect(lease.capture(id)).toBe(true);
+      return lease;
+    }
+    return { begin, fill, history, rows, writes, edit, options };
   }
+
+  const fillCell = (rowId: Id, note = "Pending") => ({
+    rowId,
+    columnId: "status",
+    changes: { note },
+  });
+
+  it("allows fresh review after a data change only under the same access", () => {
+    let epoch = 1;
+    const { history, fill, rows } = setup({
+      policy: {
+        generation: () => epoch,
+        authorize: () => true,
+      },
+    });
+    const capture = (
+      history as typeof history & {
+        ɵcaptureFillDownAccess(): (() => boolean) | undefined;
+      }
+    ).ɵcaptureFillDownAccess;
+    const sameAccess = capture()!;
+    const lease = fill([1, "1"]);
+    rows.set(1, { ...rows.get(1)!, note: "Changed" });
+    expect(lease.isCurrent?.()).toBe(false);
+    expect(sameAccess()).toBe(true);
+    epoch++;
+    expect(sameAccess()).toBe(false);
+    const beforeBarrier = capture()!;
+    history.barrier();
+    expect(beforeBarrier()).toBe(false);
+    const beforeDisposal = capture()!;
+    history.dispose();
+    expect(beforeDisposal()).toBe(false);
+    expect(capture()).toBeUndefined();
+  });
+
+  it("guards the source and one destination for a two-cell fill", async () => {
+    let targets: Id[] = [];
+    const { history, fill, rows, writes } = setup({
+      compareAndSwapRange(this: PretableRowsHistoryOptions<Row, Id>, batch) {
+        targets = batch.targets.map((target) => target.rowId);
+        return (
+          batch.isCurrent() &&
+          batch.targets.every(
+            ({ rowId, version }) => rows.get(rowId) === version,
+          ) &&
+          this.compareAndSwap(batch)
+        );
+      },
+    });
+    const source = rows.get(1)!;
+    source.locked = true;
+    expect(await fill([1, "1"]).submit([fillCell("1")])).toMatchObject({
+      status: "committed",
+      accepted: 1,
+      changedFields: 1,
+    });
+    expect(history.supportsFillDown).toBe(true);
+    expect(targets).toEqual([1, "1"]);
+    expect(rows.get(1)).toBe(source);
+    expect(rows.get("1")?.note).toBe("Pending");
+    expect(writes[0].fields.map((field) => field.rowId)).toEqual(["1"]);
+  });
+
+  it("checks matching destinations before pruning and never replays the source or matches", async () => {
+    const calls: Id[][] = [];
+    const check = ({ fields }: PretableHistoryProposal<Id>) => {
+      calls.push(fields.map((field) => field.rowId));
+      return true;
+    };
+    const { history, fill, rows, writes } = setup({
+      normalize(proposal) {
+        check(proposal);
+        return proposal.fields;
+      },
+      policy: { generation: () => 1, authorize: check },
+    });
+    rows.set(2, { id: 2, price: 2, note: "Pending" });
+    rows.set(3, { id: 3, price: 3 });
+    const match = rows.get(2);
+    const ids = ["1", 2, 3];
+    expect(
+      await fill([1, ...ids], check).submit(ids.map((id) => fillCell(id))),
+    ).toMatchObject({
+      status: "committed",
+      accepted: 3,
+      changedFields: 2,
+    });
+    expect(calls).toEqual([ids, ids, ids]);
+    expect(rows.get(2)).toBe(match);
+    expect(await history.undo()).toMatchObject({ status: "committed" });
+    expect(rows.get("1")?.note).toBe("Ready");
+    expect(rows.get(3)).not.toHaveProperty("note");
+    for (const id of [1, 2]) rows.set(id, { ...rows.get(id)!, note: "Later" });
+    history.externalChange([1, 2].map((rowId) => ({ rowId, key: "note" })));
+    expect(await history.redo()).toMatchObject({ status: "committed" });
+    expect(rows.get(3)?.note).toBe("Pending");
+    expect(rows.get(2)?.note).toBe("Later");
+    expect(calls.slice(3)).toEqual([
+      ["1", 3],
+      ["1", 3],
+    ]);
+    for (const write of writes)
+      expect(write.fields.map((field) => field.rowId)).toEqual(["1", 3]);
+    rows.set(3, { ...rows.get(3)!, note: "Changed" });
+    expect(await history.undo()).toMatchObject({ reason: "conflict" });
+    expect(rows.get("1")?.note).toBe("Pending");
+  });
+
+  it("refuses an equal-value source replacement inside the range writer", async () => {
+    const { fill, history, rows } = setup({
+      compareAndSwapRange(batch) {
+        rows.set(1, { ...rows.get(1)! });
+        return batch.isCurrent();
+      },
+    });
+    expect(await fill([1, "1"]).submit([fillCell("1")])).toMatchObject({
+      reason: "stale",
+    });
+    expect(rows.get("1")?.note).toBe("Ready");
+    expect(history.getSnapshot().undoCount).toBe(0);
+  });
+
+  it("refuses a locked match without clearing redo", async () => {
+    let denied = false;
+    const { fill, edit, history, rows } = setup({
+      policy: {
+        generation: () => 1,
+        authorize({ fields }) {
+          denied = fields.some(({ rowId }) => rowId === 2);
+          return !denied;
+        },
+      },
+    });
+    rows.set(2, { id: 2, price: 2, note: "Pending" });
+    await edit(5);
+    await history.undo();
+    expect(
+      await fill([1, "1", 2]).submit([fillCell("1"), fillCell(2)]),
+    ).toMatchObject({ reason: "refused" });
+    expect(denied).toBe(true);
+    expect(history.getSnapshot().canRedo).toBe(true);
+    expect(rows.get("1")?.note).toBe("Ready");
+  });
+
+  it("requires the entire ordered tail and exact source scalar before and after normalization", async () => {
+    let normalized = 0;
+    let validated = false;
+    const { fill, rows, writes } = setup({
+      normalize({ fields }) {
+        normalized++;
+        return fields.map((field) => ({
+          ...field,
+          after: { present: true as const, value: "Other" },
+        }));
+      },
+    });
+    rows.set(2, { id: 2, price: 2 });
+    const first = fillCell("1");
+    const last = fillCell(2);
+    for (const invalid of [
+      [last, first],
+      [first],
+      [first, first],
+      [fillCell(1), last],
+      [fillCell(1), first, last],
+      [first, last, last],
+      [fillCell("1", "Other"), fillCell(2, "Other")],
+      [first, fillCell(2, "Pending ")],
+    ]) {
+      expect(await fill([1, "1", 2]).submit(invalid)).toMatchObject({
+        status: "refused",
+      });
+    }
+    expect(normalized).toBe(0);
+    const lease = fill([1, "1", 2], () => (validated = true));
+    expect(await lease.submit([first, last])).toMatchObject({
+      reason: "refused",
+    });
+    expect(normalized).toBe(1);
+    expect(validated).toBe(false);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("preflights the full fill selection, including the source and its cost", async () => {
+    const { history, rows, fill } = setup();
+    const begin = () => history.begin("edit", { ...range, mode: "fillDown" })!;
+    expect(begin().capture(1)).toBe(false);
+    expect(begin().preflight(1, 1)).toBe(false);
+    expect(begin().preflight(17, 1)).toBe(false);
+    expect(history.getSnapshot().lastRefusal).toBe("limit");
+    const short = begin();
+    short.preflight(3, 1);
+    short.capture(1);
+    short.capture("1");
+    expect(await short.submit([fillCell("1")])).toMatchObject({
+      status: "refused",
+    });
+    const ids = Array.from({ length: 15 }, (_, i) => i + 2);
+    for (const id of ids) rows.set(id, { id, price: 2 });
+    expect(
+      await fill([1, ...ids]).submit(ids.map((id) => fillCell(id))),
+    ).toMatchObject({ changedFields: 15 });
+    rows.get(1)!.note = "x".repeat(524288);
+    const oversized = begin();
+    oversized.preflight(2, 1);
+    expect(oversized.capture(1)).toBe(false);
+    expect(history.getSnapshot().lastRefusal).toBe("limit");
+  });
 
   it("preserves the store receiver when a range writer delegates the swap", async () => {
     const { begin, rows, writes } = setup({
@@ -1019,6 +1241,7 @@ describe("guarded range edits", () => {
   it("withholds range leases for legacy stores and paste", () => {
     const { history } = store();
     expect(history.supportsRangeEdit).toBe(false);
+    expect(history.supportsFillDown).toBe(false);
     expect(history.begin("edit", range)).toBeUndefined();
     expect(setup().history.begin("paste", range)).toBeUndefined();
   });

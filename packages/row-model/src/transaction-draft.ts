@@ -630,6 +630,7 @@ function updateChangedGroups<
   >,
   passesNext: (record: RowRecord<TRow, TRowId, TColumns>) => boolean,
   operation: "apply-transaction" | "set-rows",
+  stableOrder = false,
 ) {
   if (
     input.queryPlan === input.root.queryPlan &&
@@ -637,15 +638,15 @@ function updateChangedGroups<
     after.every((record, i) => {
       const old = before[i]!;
       return (
-        !passesNext(record) &&
+        (stableOrder ||
+          (!passesNext(record) && rowPassesFilter(input.root, record.rowId))) &&
         old.rowId === record.rowId &&
         old.sourceOrder === record.sourceOrder &&
         sameKeyValues(old.metadata.groupPath, record.metadata.groupPath) &&
         record.metadata.groupPath.every((key) => key.value != null) &&
         record.metadata.aggregateLeaves.every((leaf) =>
           isScalarBuiltinAggregator(leaf.aggregate),
-        ) &&
-        rowPassesFilter(input.root, record.rowId)
+        )
       );
     })
   ) {
@@ -653,7 +654,9 @@ function updateChangedGroups<
       previous,
       before,
       after,
-      { kind: "exits", operation },
+      stableOrder
+        ? { kind: "stable", operation, passes: passesNext }
+        : { kind: "exits", operation },
       input.instrumentation,
     );
   }
@@ -1385,7 +1388,11 @@ export function applyFlatTransactionDraft<
             previousGroups,
             groupedRemovals,
             groupedInsertions,
-            { kind: "stable", passes: passesNext },
+            {
+              kind: "stable",
+              operation: "apply-transaction",
+              passes: passesNext,
+            },
             input.instrumentation,
           )
         : updateChangedGroups(
@@ -1899,6 +1906,9 @@ export function replaceFlatRowsDraft<
               input,
               passesNext,
               "set-rows",
+              // sameFlatOrder already checked source order, filter membership
+              // and sort keys for every replacement above.
+              removedRecords.length === 0 && orderChangedRecords.length === 0,
             ),
           );
     // Set-rows is O(n) already, so the flat bitset is simply rebuilt from the

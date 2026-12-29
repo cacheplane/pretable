@@ -990,24 +990,26 @@ class ScalarAggregateCell<
   TValue,
   TDependency,
 > implements AggregateTree<TId, TRow, TValue, TDependency, number | null> {
-  readonly #kind: ScalarBuiltinAggregatorName;
-  readonly #columnId: string;
-  readonly #state: ScalarCellState;
-  #output: number | null = null;
-  #finalized = false;
+  // Use one private field so ES2018 stores each new cell in just one
+  // WeakMap. Only the memoized result changes after construction.
+  readonly #data: {
+    readonly kind: ScalarBuiltinAggregatorName;
+    readonly columnId: string;
+    readonly state: ScalarCellState;
+    output: number | null;
+    finalized: boolean;
+  };
 
   constructor(
     kind: ScalarBuiltinAggregatorName,
     columnId: string,
     state: ScalarCellState,
   ) {
-    this.#kind = kind;
-    this.#columnId = columnId;
-    this.#state = state;
+    this.#data = { kind, columnId, state, output: null, finalized: false };
   }
 
   get size(): number {
-    return this.#state.size;
+    return this.#data.state.size;
   }
 
   firstId(): TId | undefined {
@@ -1017,10 +1019,11 @@ class ScalarAggregateCell<
   insertOrReplace(
     leaf: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): AggregateTree<TId, TRow, TValue, TDependency, number | null> {
+    const { kind, columnId, state } = this.#data;
     return new ScalarAggregateCell(
-      this.#kind,
-      this.#columnId,
-      scalarStateWith(this.#state, this.#kind, leaf, 1),
+      kind,
+      columnId,
+      scalarStateWith(state, kind, leaf, 1),
     );
   }
 
@@ -1029,20 +1032,22 @@ class ScalarAggregateCell<
     removedLeaf?: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): AggregateTree<TId, TRow, TValue, TDependency, number | null> {
     void id;
-    const leaf = requireRemovedLeaf(this.#columnId, this.#state, removedLeaf);
+    const { kind, columnId, state } = this.#data;
+    const leaf = requireRemovedLeaf(columnId, state, removedLeaf);
     return new ScalarAggregateCell(
-      this.#kind,
-      this.#columnId,
-      scalarStateWith(this.#state, this.#kind, leaf, -1),
+      kind,
+      columnId,
+      scalarStateWith(state, kind, leaf, -1),
     );
   }
 
   finalize(): number | null {
-    if (!this.#finalized) {
-      this.#output = finalizeScalarState(this.#kind, this.#state);
-      this.#finalized = true;
+    const data = this.#data;
+    if (!data.finalized) {
+      data.output = finalizeScalarState(data.kind, data.state);
+      data.finalized = true;
     }
-    return this.#output;
+    return data.output;
   }
 
   asTransient(): TransientAggregateTree<
@@ -1052,11 +1057,8 @@ class ScalarAggregateCell<
     TDependency,
     number | null
   > {
-    return new TransientScalarAggregateCell(
-      this.#kind,
-      this.#columnId,
-      this.#state,
-    );
+    const { kind, columnId, state } = this.#data;
+    return new TransientScalarAggregateCell(kind, columnId, state);
   }
 }
 

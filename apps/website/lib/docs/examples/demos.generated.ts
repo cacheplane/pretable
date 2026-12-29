@@ -33,6 +33,7 @@ import editorTextDemo from "../../../content/examples/editor-text/demo";
 import exportCsvDemo from "../../../content/examples/export-csv/demo";
 import exportExcelDemo from "../../../content/examples/export-excel/demo";
 import exportPreviewDemo from "../../../content/examples/export-preview/demo";
+import fillDownDemo from "../../../content/examples/fill-down/demo";
 import findDemo from "../../../content/examples/find/demo";
 import firstGridDemo from "../../../content/examples/first-grid/demo";
 import gridLevelRenderersDemo from "../../../content/examples/grid-level-renderers/demo";
@@ -112,6 +113,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "export-csv": exportCsvDemo,
   "export-excel": exportExcelDemo,
   "export-preview": exportPreviewDemo,
+  "fill-down": fillDownDemo,
   find: findDemo,
   "first-grid": firstGridDemo,
   "grid-level-renderers": gridLevelRenderersDemo,

@@ -44,6 +44,44 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
       changed: `${count} ${count === 1 ? "cell" : "cells"} changed`,
       unchanged: "No cells changed",
     })[part],
+  fillDownLabel: ({ part, column, count, matched, ordinal, row }) => {
+    const cells = count === 1 ? "cell" : "cells";
+    const destinations = `${count} ${count === 1 ? "destination" : "destinations"}`;
+    return {
+      action: "Fill Down",
+      unavailable: "Select 2–16 cells in one editable column.",
+      busy: "Finish editing and wait for the table to be ready.",
+      source: "Source",
+      sourceValue: "Source value",
+      row: `Row ${ordinal}`,
+      summary:
+        `${column} · ${count} will change` +
+        (matched
+          ? ` · ${matched} already ${matched === 1 ? "matches" : "match"}`
+          : ""),
+      destinations,
+      to: "to",
+      empty: "Empty",
+      matches: "Already matches",
+      unchanged:
+        count === 1
+          ? "1 cell already matches."
+          : `All ${count} cells already match.`,
+      confirm: `Fill ${count} ${cells}`,
+      checking: `Checking ${destinations}…`,
+      blank: "The top cell is empty. Select a value to fill down.",
+      invalid:
+        "No cells were filled. Select a valid value for every destination.",
+      locked: `${row} is locked. No cells were filled. All destinations must be editable, even those that already match.`,
+      limit: "The values exceed the history limit. Select a smaller range.",
+      stale:
+        "The selection or report changed. No cells were filled. Select the cells again.",
+      conflict:
+        "The data changed. No cells were filled. Review the new values before continuing.",
+      reviewAgain: "Review again",
+      filled: `Filled ${count} ${column} ${cells}.${matched ? " " + matched + " already matched." : ""}`,
+    }[part];
+  },
   historyAction: ({ direction, next }) => {
     const verb = direction === "undo" ? "Undo" : "Redo";
     if (!next) return verb;

@@ -27,29 +27,60 @@ const heap = () => {
 async function time(action) {
   const original = globalThis.setTimeout;
   const turns = [];
+  let wait = 0;
   let start = performance.now();
   globalThis.setTimeout = (callback, delay, ...args) => {
     const handle = original(() => {
       start = performance.now();
+      wait += start - scheduled;
       callback(...args);
     }, delay);
-    turns.push(performance.now() - start);
+    const scheduled = performance.now();
+    turns.push(scheduled - start);
     return handle;
   };
   try {
     const result = await action();
     turns.push(performance.now() - start);
-    return { result, command: turns[0], worst: Math.max(...turns) };
+    return {
+      result,
+      command: turns.reduce((a, b) => a + b, 0),
+      wait,
+      worst: Math.max(...turns),
+    };
   } finally {
     globalThis.setTimeout = original;
   }
 }
 
-function fixture({ grouped, owner, size }) {
+function fixture({ operation, grouped, owner, size }) {
+  const fillDown = operation === "fillDown";
+  const external = owner === "rows";
+  const columnId = fillDown ? "amount" : "status";
+  let scenario, sourceChanged, current;
+
   const c = createColumnHelper();
   const columns = [
     c.accessor("team", { type: "text" }),
-    c.accessor("status", { type: "text" }),
+    // A local model guards against reentrant transactions. Simulate a host
+    // mutating the captured scalar during derivation, before final validation.
+    fillDown && !external
+      ? c.accessor(
+          "status",
+          (row) => {
+            if (
+              scenario === "staleSource" &&
+              row.amount === 100 &&
+              row !== source
+            ) {
+              source.amount = 101;
+              sourceChanged = true;
+            }
+            return row.status;
+          },
+          { type: "text" },
+        )
+      : c.accessor("status", { type: "text" }),
     c.accessor("amount", { type: "number", aggregate: "sum" }),
   ];
   let rows = Array.from({ length: size }, (_, id) => ({
@@ -58,6 +89,17 @@ function fixture({ grouped, owner, size }) {
     status: "Pending",
     amount: 20,
   }));
+  const teams = [...new Set(rows.map((r) => r.team))].sort();
+  const expected = grouped
+    ? teams.flatMap((team) => rows.filter((r) => r.team === team))
+    : rows;
+  const boundary = grouped ? expected.findIndex((r) => r.team !== teams[0]) : 1;
+  const secondCount = grouped
+    ? expected.filter((row) => row.team === teams[1]).length
+    : 0;
+  const sourceIndex = grouped ? boundary - 1 : 1;
+  const source = expected[sourceIndex];
+  if (fillDown) source.amount = 100;
   const model = createLocalRowModel({
     columns,
     rows,
@@ -70,34 +112,48 @@ function fixture({ grouped, owner, size }) {
   });
   model.acquireSummaryScopes(["filtered", "all"]);
   const snapshot = () => model.getState().snapshot;
-  let scenario = "apply",
-    current = true;
-  const never = new Promise(() => {});
-  let validating = false;
+  let edits, validations, authorizations, swaps, targets;
   const displayed = columns.map((column) => ({
     ...column,
-    editable: () => scenario !== "locked",
+    editable: () => {
+      edits++;
+      return scenario !== "locked";
+    },
     validate: (value) => {
-      validating = true;
-      return scenario === "cancel" ? never : value === "Ready";
+      validations++;
+      if (scenario === "cancel") return new Promise(() => {});
+      return value === (fillDown ? 100 : "Ready");
     },
   }));
-  const grant = { coverage: "complete", generation: 0, columnIds: ["status"] };
+  const grant = {
+    coverage: "complete",
+    generation: 0,
+    columnIds: [columnId],
+    fillDown,
+  };
   const options = {
     owner: 1,
     policy: {
       generation: () => 1,
       authorize: () => {
+        authorizations++;
         if (scenario === "late") current = false;
         return true;
       },
     },
   };
   function swap(batch) {
+    swaps++;
+    targets = batch.targets;
     const next = rows.slice();
     for (const { rowId, row, previousRow } of batch.rows) {
       if (rows[rowId] !== previousRow) return false;
       next[rowId] = row;
+    }
+    if (scenario === "staleSource") {
+      // Replace just the read dependency, keeping its scalar identical.
+      rows[source.id] = { ...source };
+      sourceChanged = true;
     }
     if (
       batch.isCurrent &&
@@ -108,7 +164,6 @@ function fixture({ grouped, owner, size }) {
     rows = next;
     return true;
   }
-  const external = owner === "rows";
   const history = external
     ? createRowsHistory({
         ...options,
@@ -119,13 +174,39 @@ function fixture({ grouped, owner, size }) {
       })
     : createModelHistory(model, options);
   assertRangeEdit(grant, columns, history);
-  const teams = [...new Set(rows.map((r) => r.team))].sort();
-  const expected = grouped
-    ? teams.flatMap((team) => rows.filter((r) => r.team === team))
-    : rows;
-  const boundary = grouped ? expected.findIndex((r) => r.team !== teams[0]) : 1;
   let offset = 1;
+  function verifyFill(changed) {
+    const s = snapshot();
+    const total = size * 20 + (1 + changed) * 80;
+    check(
+      s.visibleDataRowCount === size &&
+        s.getSummary("filtered")?.values.amount === total &&
+        s.getSummary("all")?.values.amount === total,
+      "Incorrect fill totals",
+    );
+    if (grouped) {
+      check(
+        s.rowAt(0).aggregates.amount === boundary * 20 + 80 &&
+          s.rowAt(boundary + 1).aggregates.amount ===
+            secondCount * 20 + changed * 80,
+        "Incorrect fill group totals",
+      );
+    }
+    check(s.dataRowAt(sourceIndex).row === source, "Source was replaced");
+    for (let i = offset - 1; i <= offset + 16; i++) {
+      const id = expected[i].id;
+      const value = i >= sourceIndex && i <= sourceIndex + changed ? 100 : 20;
+      const actual = s.dataRowAt(i);
+      check(
+        actual.rowId === id &&
+          actual.row.amount === value &&
+          (!external || rows[id] === actual.row),
+        "Incorrect filled row " + id,
+      );
+    }
+  }
   function verify(count) {
+    if (fillDown) return verifyFill(count);
     const s = snapshot();
     check(s.visibleDataRowCount === size - count, "Incorrect matching count");
     // Keep the oracle outside the timed work. The same total alone could
@@ -159,18 +240,25 @@ function fixture({ grouped, owner, size }) {
   }
   async function attempt(n, mode) {
     current = true;
-    validating = false;
-    offset = grouped && n < boundary ? boundary - Math.floor(n / 2) : 1;
+    sourceChanged = false;
+    edits = validations = authorizations = swaps = 0;
+    targets = undefined;
+    offset = fillDown
+      ? sourceIndex + (mode === "match" ? 1 : 0)
+      : grouped && n < boundary
+        ? boundary - Math.floor(n / 2)
+        : 1;
     scenario = mode;
     const before = snapshot();
     const prior = history.getSnapshot();
     const edge = (i) => ({
       rowId: before.dataRowAt(i).rowId,
-      columnId: "status",
+      columnId,
     });
     const ranges = [{ start: edge(offset), end: edge(offset + n - 1) }];
     const open = await time(async () => {
       const area = resolveRangeEdit({
+        operation,
         model,
         displayed,
         grant,
@@ -179,6 +267,10 @@ function fixture({ grouped, owner, size }) {
         ready: true,
         ranges,
       });
+      if (fillDown && n > 16) {
+        check(!area, "Oversized fill admitted");
+        return {};
+      }
       check(area?.count === n, "Unexpected selection");
       const session = beginRangeEdit({
         area,
@@ -196,13 +288,37 @@ function fixture({ grouped, owner, size }) {
           review.ids.every((id, i) => id === expected[i + offset].id),
         "Wrong review targets",
       );
+    if (fillDown && n <= 16) {
+      const preview = review?.fillDown;
+      const match = mode === "match";
+      check(
+        preview?.source.rowId === expected[offset].id &&
+          preview.source.value === (match ? 20 : 100) &&
+          preview.changed === (match ? 0 : n - 1) &&
+          preview.matched === (match ? n - 1 : 0) &&
+          preview.destinations.length === n - 1 &&
+          preview.destinations.every(
+            (cell, i) =>
+              cell.rowId === review.ids[i + 1] &&
+              cell.value === 20 &&
+              cell.matches === match,
+          ),
+        "Incorrect fill review",
+      );
+    }
+    // A user confirms in a later task. Exclude that pause from command work.
     await pause();
     const apply = await time(async () => {
+      if (!session) return { status: "limit" };
       if (!review) return history.getSnapshot().lastResult;
-      const answer = session.submit("Ready");
+      if (mode === "match") {
+        session.cancel();
+        return { status: "matched" };
+      }
+      const answer = fillDown ? session.submit() : session.submit("Ready");
       if (mode === "cancel") {
         await Promise.resolve();
-        check(validating, "Cancellation missed the validator");
+        check(validations === 1, "Cancellation missed the validator");
         session.cancel();
       }
       const outcome = await answer;
@@ -211,27 +327,39 @@ function fixture({ grouped, owner, size }) {
     });
     const result = apply.result;
     const status = result.reason ?? result.status;
-    const last = history.getSnapshot().lastResult;
-    check(
-      !history.getSnapshot().pending && last.pendingBytes <= 1048576,
-      "Unreleased or oversized lease",
-    );
+    const after = history.getSnapshot();
+    const bytes = session ? after.lastResult.pendingBytes : 0;
+    check(!after.pending && bytes <= 1048576, "Unreleased or oversized lease");
     const success = status === "committed";
-    if (success) {
+    if (external && fillDown && (success || mode === "staleSource"))
       check(
-        mode === "apply" &&
-          result.changedFields === n &&
+        swaps === 1 &&
+          targets?.length === n &&
+          targets.every((target, i) => target.rowId === review.ids[i]) &&
+          targets[0].version === source,
+        "Missing source or destination guard",
+      );
+    if (success) {
+      const changed = fillDown ? n - 1 : n;
+      check(
+        mode === (fillDown ? "fill" : "apply") &&
+          result.changedFields === changed &&
+          edits === changed &&
+          validations === changed &&
+          after.undoCount === prior.undoCount + 1 &&
           snapshot().revision === before.revision + 1,
         "Unexpected commit",
       );
-      verify(n);
-      for (const id of review.ids) {
-        check(
-          snapshot().dataIndexOf({ kind: "data", rowId: id }) === -1,
-          "Target still visible",
-        );
-        if (external) check(rows[id].status === "Ready", "Missing owner write");
-      }
+      verify(changed);
+      if (!fillDown)
+        for (const id of review.ids) {
+          check(
+            snapshot().dataIndexOf({ kind: "data", rowId: id }) === -1,
+            "Target still visible",
+          );
+          if (external)
+            check(rows[id].status === "Ready", "Missing owner write");
+        }
       const undone = await history.undo();
       check(undone.status === "committed", "Undo failed");
       if (external) model.setRows(rows);
@@ -241,14 +369,36 @@ function fixture({ grouped, owner, size }) {
         late: "stale",
         cancel: "cancelled",
         apply: "limit",
+        fill: "limit",
+        match: "matched",
+        staleSource: external ? "stale" : "conflict",
       };
       check(
         status === expected[mode],
         "Unexpected " + mode + " outcome " + status,
       );
+      if (mode === "staleSource") {
+        check(sourceChanged, "Missed final source conflict");
+        // Remove only the injected conflict for the next iteration.
+        if (external) rows[source.id] = source;
+        else source.amount = 100;
+      }
+      if (mode === "cancel")
+        check(
+          !authorizations && !swaps,
+          "Cancelled validator reached the writer",
+        );
+      if (mode === "match" || status === "limit") {
+        check(
+          !edits && !validations && !authorizations && !swaps,
+          "Unexpected write callbacks",
+        );
+        if (!session) check(after === prior, "Oversized fill acquired a lease");
+      }
       check(
         snapshot() === before &&
-          prior.redoCount === history.getSnapshot().redoCount,
+          prior.undoCount === after.undoCount &&
+          prior.redoCount === after.redoCount,
         "Refusal changed state",
       );
     }
@@ -258,7 +408,9 @@ function fixture({ grouped, owner, size }) {
       open: open.command,
       apply: apply.command,
       max: Math.max(open.worst, apply.worst),
-      bytes: last.pendingBytes,
+      command: open.command + apply.command,
+      wait: open.wait + apply.wait,
+      bytes,
     };
   }
   return {
@@ -273,6 +425,7 @@ function fixture({ grouped, owner, size }) {
 }
 
 globalThis.profile = async ({
+  operation,
   owner,
   grouped,
   size,
@@ -280,19 +433,28 @@ globalThis.profile = async ({
   samples,
   counts,
 }) => {
-  const work = fixture({ owner, grouped, size });
+  const work = fixture({ operation, owner, grouped, size });
   try {
     while (!work.ready()) await pause();
     const records = [];
-    for (const [n, mode] of [
-      ...counts.map((n) => [n, "apply"]),
-      [3, "locked"],
-      [16, "locked"],
-      [16, "late"],
-      [16, "cancel"],
-      [3, "late"],
-      [3, "cancel"],
-    ]) {
+    const scenarios =
+      operation === "fillDown"
+        ? [
+            ...counts.map((n) => [n, "fill"]),
+            [16, "match"],
+            [16, "staleSource"],
+            [16, "cancel"],
+          ]
+        : [
+            ...counts.map((n) => [n, "apply"]),
+            [3, "locked"],
+            [16, "locked"],
+            [16, "late"],
+            [16, "cancel"],
+            [3, "late"],
+            [3, "cancel"],
+          ];
+    for (const [n, mode] of scenarios) {
       const cold = await work.attempt(n, mode);
       const measured = [];
       for (let i = 0; i < warmup + samples; i++) {
@@ -309,6 +471,8 @@ globalThis.profile = async ({
         samples,
         openP95: p95(measured.map((v) => v.open)),
         applyP95: p95(measured.map((v) => v.apply)),
+        commandP95: p95(measured.map((v) => v.command)),
+        waitP95: p95(measured.map((v) => v.wait)),
         max: Math.max(...measured.map((v) => v.max)),
         overruns: measured.filter((v) => v.max > 8).length,
         bytes: cold.bytes,
@@ -316,7 +480,8 @@ globalThis.profile = async ({
     }
     const retained = [heap()];
     for (let round = 0; round < 3; round++) {
-      for (let i = 0; i < 20; i++) await work.attempt(3, "cancel");
+      for (let i = 0; i < 20; i++)
+        await work.attempt(operation === "fillDown" ? 16 : 3, "cancel");
       retained.push(heap());
     }
     return { records, retained };

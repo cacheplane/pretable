@@ -4308,3 +4308,234 @@
     }
   }
 }
+
+@layer pretable {
+  :where([data-pretable-range-pair]) {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-inline-start: auto;
+    max-inline-size: 100%;
+  }
+  :where(
+    [data-pretable-range-pair] button,
+    [data-pretable-fill-dialog] button
+  ) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-inline-size: 100%;
+  }
+  :where([data-pretable-range-pair] button) {
+    flex: 1 0 auto;
+    margin: 0;
+    border-color: var(--pretable-rule-strong);
+    background: var(--pretable-bg-grid);
+    color: var(--pretable-text-cell);
+  }
+  :where([data-pretable-range-pair] button:hover) {
+    background: var(--pretable-bg-hover);
+    text-decoration: none;
+  }
+  :where([data-pretable-range-pair] button[aria-disabled="true"]) {
+    color: var(--pretable-text-dim);
+    background: var(--pretable-bg-toolbar);
+    border-color: var(--pretable-rule);
+    cursor: default;
+  }
+  :where([data-pretable-range-pair] [role="tooltip"]) {
+    display: none;
+    position: absolute;
+    z-index: 10;
+    inset-inline-end: 0;
+    inset-block-start: calc(100% + 4px);
+    inline-size: max-content;
+    max-inline-size: 100%;
+    padding: 6px 10px;
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-tooltip);
+    border: 1px solid var(--pretable-rule-strong);
+    border-radius: var(--pretable-radius-control);
+    box-shadow: var(--pretable-shadow-overlay);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+  :where(
+    [data-pretable-fill-down][aria-expanded="false"]:is(:focus, :hover)
+      + [role="tooltip"]
+  ) {
+    display: block;
+  }
+  :where([data-pretable-range-source]) {
+    justify-content: flex-start;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  :where([data-pretable-source-text]) {
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  :where([data-pretable-range-source])::after {
+    content: attr(data-pretable-range-source);
+    flex: none;
+    order: -1;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+    padding-inline: 6px;
+    border-radius: var(--pretable-radius-control);
+    background: var(--pretable-bg-grid);
+    color: var(--pretable-text-cell);
+    font-size: var(--pretable-font-size-header);
+    font-weight: 600;
+  }
+  :where([data-pretable-fill-dialog]) {
+    width: min(358px, calc(100vw - 24px));
+  }
+  /* Shrink the list before letting the whole dialog scroll. Keep at least
+     one destination available even when the viewport is unusually short. */
+  :where([data-pretable-fill-dialog] > div) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-height: inherit;
+    padding: 20px;
+  }
+  :where([data-pretable-fill-dialog] > div > *) {
+    flex: none;
+    min-inline-size: 0;
+  }
+  :where([data-pretable-fill-heading]) {
+    font-size: 18px;
+  }
+  :where([data-pretable-fill-dialog] [role="status"]:empty) {
+    display: none;
+  }
+  :where([data-pretable-fill-source], [data-pretable-fill-list]) {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  :where(
+    [data-pretable-fill-source],
+    [data-pretable-fill-list] > [role="listitem"]
+  ) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+  }
+  :where([data-pretable-fill-source]) {
+    align-items: safe center;
+    margin-block-start: 6px;
+    padding: 10px 12px;
+    max-height: 6em;
+    border-radius: var(--pretable-radius-control);
+    background: var(--pretable-bg-selected);
+    color: var(--pretable-text-selected);
+  }
+  :where(
+    [data-pretable-fill-source] > *,
+    [data-pretable-fill-list] > [role="listitem"] > *
+  ) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  :where([data-pretable-fill-source="long"]) {
+    display: block;
+  }
+  :where([data-pretable-fill-source="long"] [data-pretable-fill-value]) {
+    display: block;
+    margin-block-start: 4px;
+  }
+  :where([data-pretable-fill-list]) {
+    flex: 0 1 auto;
+    padding: 0;
+    margin: 0;
+    min-height: 42px;
+    max-height: 252px;
+  }
+  :where([data-pretable-fill-list] > [role="listitem"]) {
+    box-sizing: border-box;
+    min-height: 42px;
+    padding: 9px 4px;
+    border-block-end: 1px solid var(--pretable-rule);
+  }
+  :where([data-pretable-fill-list] > [role="listitem"] > :last-child) {
+    color: var(--pretable-text-dim);
+    margin-inline-start: auto;
+  }
+  /* Keep the comparison together. When it needs a second line, share its
+     available width between the values after reserving room for the arrow. */
+  :where([data-pretable-fill-list] > [role="listitem"] > div) {
+    display: grid;
+    grid-template-columns: minmax(0, auto) max-content minmax(0, auto);
+    align-items: center;
+    gap: 8px;
+  }
+  :where([data-pretable-fill-value], [data-pretable-fill-list] bdi) {
+    white-space: break-spaces;
+    min-inline-size: 0;
+  }
+  :where([data-pretable-fill-value]) {
+    font-weight: 600;
+  }
+  :where([data-pretable-fill-list] [data-pretable-fill-value]) {
+    color: var(--pretable-text-cell);
+  }
+  :where(
+    [data-pretable-fill-dialog][data-pretable-fill-rtl]
+      [data-pretable-fill-list]
+      svg
+  ) {
+    transform: scaleX(-1);
+  }
+  :where(
+    [data-pretable-fill-dialog] :focus-visible,
+    [data-pretable-range-pair] button:focus-visible
+  ) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: 2px;
+  }
+  @container (max-width: 520px) {
+    :where([data-pretable-range-pair]) {
+      flex-basis: 100%;
+    }
+    :where([data-pretable-range-pair] button) {
+      flex-basis: auto;
+    }
+  }
+  @container (max-width: 340px) {
+    :where([data-pretable-range-pair] button) {
+      padding-inline: 6px;
+    }
+    :where([data-pretable-range-pair] svg) {
+      display: none;
+    }
+  }
+  @media (max-width: 390px), (max-height: 420px) {
+    :where([data-pretable-fill-dialog] > div) {
+      padding: 12px;
+      gap: 6px;
+    }
+    :where([data-pretable-fill-source]) {
+      margin: 0;
+      padding: 6px 8px;
+    }
+  }
+  @media (forced-colors: active) {
+    :where([data-pretable-range-pair] button[aria-disabled="true"]) {
+      color: GrayText;
+      border-color: GrayText;
+    }
+    :where([data-pretable-fill-source]) {
+      border: 1px solid Highlight;
+    }
+  }
+}

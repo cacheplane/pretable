@@ -2026,6 +2026,7 @@ export function updateScalarGroups<
   batch:
     | {
         kind: "stable";
+        operation: "set-rows" | "apply-transaction";
         passes: (row: RowRecord<TRow, TRowId, TColumns>) => boolean;
       }
     | { kind: "exits"; operation: "set-rows" | "apply-transaction" },
@@ -2050,7 +2051,7 @@ export function updateScalarGroups<
     levelCount: previous.levelCount,
     aggregateFilteredRows: previous.aggregateFilteredRows,
     reusable: previous.groups,
-    operation: batch.kind === "exits" ? batch.operation : "apply-transaction",
+    operation: batch.operation,
     instrumentation,
   };
 

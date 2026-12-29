@@ -83,3 +83,26 @@ const missingGeneration = {
 } as const;
 // @ts-expect-error The host must report an access generation.
 <Pretable {...local} rangeEdit={missingGeneration} />;
+
+const fill = {
+  ...rangeEdit,
+  fillDown: true,
+} satisfies import("@pretable/react").PretableRangeEdit;
+<PretableSurface {...rangeRows} rangeEdit={fill} />;
+<Pretable {...local} rangeEdit={fill} />;
+// @ts-expect-error Fill Down remains an explicit boolean opt-in.
+<Pretable {...local} rangeEdit={{ ...rangeEdit, fillDown: "true" }} />;
+// @ts-expect-error A window cannot grant complete local coverage.
+<PretableSurface
+  {...rangeRows}
+  rangeEdit={fill}
+  resultMeta={{ window: { start: 0, hasMore: true } }}
+/>;
+<PretableSurface
+  {...local}
+  rangeEdit={fill}
+  messages={{
+    fillDownLabel: ({ part, ordinal, defaultLabel }) =>
+      part === "row" ? `Record ${ordinal}` : (defaultLabel ?? ""),
+  }}
+/>;

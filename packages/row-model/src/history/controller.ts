@@ -64,6 +64,10 @@ export function createHistory<
 >(
   options: PretableRowsHistoryOptions<Row, Id>,
   kind: Kind,
+  access: Pick<
+    PretableRowsHistoryOptions<Row, Id>,
+    "owner" | "policy"
+  > = options,
 ): {
   controller: PretableHistoryController<Row, Id, Kind>;
   prepareExternalChange: () => ExternalChange<Id> | undefined;
@@ -210,8 +214,9 @@ export function createHistory<
     active = req;
     try {
       if (range) {
-        const { key, columnId, isCurrent, validate } = range;
+        const { mode, key, columnId, isCurrent, validate } = range;
         if (
+          (mode !== undefined && mode !== "fillDown") ||
           typeof key !== "string" ||
           typeof columnId !== "string" ||
           typeof isCurrent !== "function" ||
@@ -219,7 +224,14 @@ export function createHistory<
         )
           throw new Refusal("unsupported");
         req.budget.charge(64 + scalarBytes(key) + scalarBytes(columnId));
-        req.range = { key, columnId, isCurrent, validate, before: new Map() };
+        req.range = {
+          mode,
+          key,
+          columnId,
+          isCurrent,
+          validate,
+          before: new Map(),
+        };
       }
       req.generation = generation();
       req.budget.charge(scalarBytes(owner) + scalarBytes(req.generation));
@@ -235,6 +247,12 @@ export function createHistory<
       throw new Refusal("unsupported");
     if (req.range && req.range.before.size >= MAX_RANGE_TARGETS)
       throw new Refusal("limit");
+    if (
+      req.range?.mode === "fillDown" &&
+      (req.range.count === undefined ||
+        req.range.before.size >= req.range.count)
+    )
+      throw new Refusal("unsupported");
     if (!req.rows.has(id)) req.budget.capture(id);
     const row = options.getRow(id);
     if (!row) throw new Refusal("missing");
@@ -445,6 +463,7 @@ export function createHistory<
       fields.length &&
       (direction === "edit" || direction === "paste")
     ) {
+      if (req.range?.mode === "fillDown") checkRangeValue(req.range, fields);
       resume(req, options.normalize(req.proposal), afterNormalization);
     } else validate(req, fields);
   }
@@ -462,7 +481,7 @@ export function createHistory<
 
   function validate(req: Request, fields: readonly PretableHistoryField<Id>[]) {
     if (!req.range) return prepareWrite(req, fields);
-    checkRangeValue(fields);
+    checkRangeValue(req.range, fields);
     checkOrigin(req);
     req.proposal = Object.freeze({ ...req.proposal!, fields });
     resume(req, req.range.validate(req.proposal), afterValidation);
@@ -619,6 +638,7 @@ export function createHistory<
     };
   }
   const controller: PretableHistoryController<Row, Id, Kind> & {
+    ɵcaptureFillDownAccess(): (() => boolean) | undefined;
     ɵmatchesPublication(
       id: Id,
       snapshot: { ɵmatchesSourceRow?(id: Id, expected: Row): boolean },
@@ -626,6 +646,32 @@ export function createHistory<
   } = {
     kind,
     supportsRangeEdit: typeof compareAndSwapRange === "function",
+    supportsFillDown: typeof compareAndSwapRange === "function",
+    // A fresh review can outlive the rejected lease. Retain only authority
+    // tokens here, never the old request, rows or proposed values.
+    ɵcaptureFillDownAccess() {
+      if (disposed || !compareAndSwapRange) return;
+      const identity = identityGeneration;
+      try {
+        const epoch = generation();
+        return () => {
+          try {
+            return (
+              !disposed &&
+              Object.is(epoch, generation()) &&
+              Object.is(owner, access.owner) &&
+              policy === access.policy &&
+              identity === identityGeneration &&
+              !disposed
+            );
+          } catch {
+            return false;
+          }
+        };
+      } catch {
+        return;
+      }
+    },
     ɵmatchesPublication(id, snapshot) {
       const expected = disposed ? undefined : options.getRow(id);
       return (
@@ -781,6 +827,22 @@ export function createHistory<
           return req.promise;
         },
       };
+      if (req.range?.mode === "fillDown") {
+        let probing = false;
+        lease.isCurrent = () => {
+          if (active !== req || req.confirming || probing) return false;
+          probing = true;
+          try {
+            check(req);
+            return true;
+          } catch (error) {
+            finish(req, refused(reason(error)));
+            return false;
+          } finally {
+            probing = false;
+          }
+        };
+      }
       return lease;
     },
     undo: () => replay("undo"),

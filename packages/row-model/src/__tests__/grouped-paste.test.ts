@@ -271,3 +271,120 @@ for (const method of ["applyTransaction", "setRows"] as const) {
     },
   );
 }
+
+test.each([false, true])(
+  "setRows batches repeated 16-cell fills once per touched group (all=%s)",
+  (aggregateFilteredRows) => {
+    const rows = Array.from({ length: 64 }, (_, id) => ({
+      id,
+      team: String(id % 2),
+      region: "west",
+      score: id === 0 ? -1 : 1,
+    }));
+    const { model, diagnostics } = createInstrumentedLocalRowModel({
+      rows,
+      columns,
+      aggregateFilteredRows,
+      initialExpansion: { kind: "expanded" },
+      query: {
+        rowGroups: [{ columnId: "region" }, { columnId: "team" }],
+        sort: [{ columnId: "team", direction: "asc" }],
+        filters: [{ columnId: "score", operator: "gt", value: 0 }],
+      },
+    });
+    const original = model.getState().snapshot;
+    for (const score of [2, 1, 3]) {
+      const filled = rows.map((row) =>
+        row.id < 16 ? { ...row, score: row.id === 0 ? -score : score } : row,
+      );
+      diagnostics.resetWork();
+      model.setRows(filled);
+      const work = diagnostics.read().work;
+      expect(work.rowsEvaluated).toBe(16);
+      // Only the parent and two children, including their measured tree paths.
+      expect(work.groupNodesCopied).toBeLessThanOrEqual(3 * 4);
+      expect(work.orderNodesCopied).toBe(0);
+      const next = model.getState().snapshot;
+      const hidden = aggregateFilteredRows ? -score : 0;
+      expect(next.rowAt(0)).toMatchObject({
+        aggregates: { score: 48 + 15 * score + hidden },
+      });
+      expect(next.rowAt(1)).toMatchObject({
+        aggregates: { score: 24 + 7 * score + hidden },
+      });
+      expect(next.dataRowAt(0)?.row).toBe(filled[2]);
+      expect(original.dataRowAt(0)?.row).toBe(rows[2]);
+    }
+    // A later removal must subtract the last replacement's contribution.
+    model.applyTransaction({ remove: [2] });
+    expect(model.getState().snapshot.rowAt(0)).toMatchObject({
+      aggregates: { score: 48 + 14 * 3 - (aggregateFilteredRows ? 3 : 0) },
+    });
+    model.dispose();
+  },
+);
+
+test.each([
+  "sort",
+  "source order",
+  "filter entry",
+  "group move",
+  "ID replacement",
+  "blank group",
+  "ordered aggregate",
+])("setRows preserves grouped replacement semantics for %s", (change) => {
+  const rows = [1, 1, 2].map((score, id) => ({
+    id,
+    score: change === "filter entry" && id === 0 ? -1 : score,
+    region: "west",
+    team: "a",
+  }));
+  const options = {
+    columns: [
+      helper.accessor(
+        "team",
+        (row) => (change === "blank group" ? null : row.team),
+        { type: "text" },
+      ),
+      helper.accessor("score", {
+        type: "number",
+        aggregate: change === "ordered aggregate" ? "min" : "sum",
+      }),
+    ],
+    initialExpansion: { kind: "expanded" },
+    query: {
+      rowGroups: [{ columnId: "team" }],
+      sort:
+        change === "sort"
+          ? [{ columnId: "score", direction: "asc" } as const]
+          : [],
+      filters: [{ columnId: "score", operator: "gt", value: 0 }],
+    },
+  } as const;
+  const { model, diagnostics } = createInstrumentedLocalRowModel({
+    rows,
+    ...options,
+  });
+  const nextRows = [
+    {
+      ...rows[0]!,
+      score: 3,
+      team: change === "group move" ? "b" : "a",
+      id: change === "ID replacement" ? 5 : 0,
+    },
+    ...rows.slice(1),
+  ];
+  if (change === "source order") nextRows.reverse();
+  diagnostics.resetWork();
+  model.setRows(nextRows);
+  expect(diagnostics.read().work.orderNodesCopied).toBeGreaterThan(0);
+  const rebuilt = createInstrumentedLocalRowModel({
+    rows: nextRows,
+    ...options,
+  }).model;
+  expect(model.getState().snapshot.range(0, 10)).toEqual(
+    rebuilt.getState().snapshot.range(0, 10),
+  );
+  rebuilt.dispose();
+  model.dispose();
+});

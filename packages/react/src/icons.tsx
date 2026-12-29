@@ -56,6 +56,14 @@ export function RedoIcon(props: IconProps) {
   );
 }
 
+export function FillDownIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 2.5h10 M8 5v8.5 M4.5 10 8 13.5l3.5-3.5" />
+    </Glyph>
+  );
+}
+
 export function RangeEditIcon(props: IconProps) {
   return (
     <Glyph {...props}>
