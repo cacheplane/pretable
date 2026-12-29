@@ -1,6 +1,6 @@
 # Pretable roadmap
 
-Last reviewed on 2026-12-28 (UTC)
+Last reviewed on 2026-12-29 (UTC)
 
 Pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
@@ -20,7 +20,7 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.32.0`. The shipped grid includes local
+The aligned public-package baseline is `0.33.0`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
@@ -31,10 +31,11 @@ measures and drill-through for each value and total. Complete local tables
 can show selection statistics independently of report totals and use
 [Find](https://pretable.ai/docs/grid/find) to visit matching cells without
 changing the report. [Quick Filter][quick-guide] narrows the report to rows
-matching every search term across approved columns. With [range editing][range-guide]
-and history enabled, readers can apply one value to 2–16 cells in a single
-editable column and undo the change in one step. Complete tables and applied
-pivots can be exported to a single typed Excel worksheet.
+matching every search term across approved columns. With history enabled,
+a reader can [apply a value][range-guide] to 2–16 cells in one local column
+or use [Fill Down][down-guide] to copy the top value to the cells below.
+Either edit takes one Undo. Complete tables and applied pivots can be
+exported to a single typed Excel worksheet.
 For server data, applications can supply a flat window of rows or use a
 managed remote model for read-only grouped browsing with optional live values.
 
@@ -167,6 +168,20 @@ See the current [core changelog](packages/core/CHANGELOG.md),
   grouped reports of 10,002 records. The longest measured warm turn was
   6.26 ms against the 8 ms budget. Larger attempts through 10,000 cells
   tested refusal. The existing 1 MiB preparation budget still applies.
+- **0.33.0** added [Fill Down][down-guide] in
+  [#697](https://github.com/cacheplane/pretable/pull/697).
+  [#698](https://github.com/cacheplane/pretable/pull/698) released all four
+  packages. Enable `rangeEdit.fillDown` on a complete local table with
+  history. The top selected cell supplies the typed value, even when the
+  reader selects upward. Review 1–15 destinations in display order. In
+  Orders, 0002 supplies High, 0004 already matches and only 0003 and 0005
+  change. One Undo restores both. A lock on 0004 blocks the whole change.
+  If the source changes before confirmation, a fresh review is required.
+  The [isolated Chromium run][down-bench] covered flat and grouped reports
+  of 10,002 rows with both history owners. After [two performance fixes][down-fixes],
+  the longest measured Fill Down turn was 4.75 ms and Apply peaked at
+  6.01 ms. Both stayed within 8 ms. All 21 range-editing checks passed
+  against the release deployment across Chromium, WebKit and Firefox.
 
 ## Grouped remote browsing
 
@@ -220,60 +235,61 @@ overall rate together. The grouped orders example still uses manual Refresh.
 
 ## Recommended next feature
 
-**Start with Fill Down, then add a vertical fill handle.** A reader who
-already has the right value in the first selected cell should be able to
-copy it down without retyping it or replacing the clipboard. For example,
-select four Priority cells with High at the top. Fill Down would keep that
-source intact and preview High for the three destinations. One Undo would
-restore only the values that changed.
+**Add a vertical fill handle.** In Orders, select the Priority cell for
+0002 and drag its corner down to 0005. Show the proposed range
+as the pointer moves. On release, open the same [Fill Down review][down-guide]
+with two changes and one match. Choose **Fill 2 cells** to commit.
 
-[AG Grid supports copying the top row down a selection][cells] and a
-[fill handle][fill] that can repeat values or extend a numerical pattern.
-Pretable already has [tiled paste](https://pretable.ai/docs/grid/paste#shape-mismatch)
-and [atomic range editing][range-guide]. Filling from one source can reuse
-the latter's validation, confirmation and replay. Series generation needs
-distinct values per destination. [Batch editing][batch] needs a separate
-decision about which pending values appear in filters, totals and exports.
+This removes the separate range selection and toolbar steps for pointer
+users. The existing action remains the keyboard and touch alternative.
+The main design risk is distinguishing a fill from ordinary
+[drag selection][marquee], especially while rows scroll out of view.
+The value, validation, history and recovery rules already ship in 0.33.0.
+Group selection would require a new rule for collapsed records, and batch
+editing would introduce pending values throughout the report.
 
 ### Proposed scope for design review
 
-1. **Define the source.** Use the top data cell in display order even when
-   the reader selects upward. Start with 2–16 selected cells, including
-   the source, in one permitted local column. Skip group headings, summaries,
-   filtered and collapsed records. Include offscreen cells in the selection.
-   Keep windows, managed remote data, pivots and disjoint ranges out of scope.
-2. **Review the change.** Show the source, value and number of destinations.
-   Offer a keyboard-accessible Fill Down action alongside Apply to selection.
-   Preserve browser shortcuts, editing, composition and clipboard behavior.
-   Decide how to handle blanks and custom parsers before implementation.
-3. **Protect the source and destinations.** Check the source version and
-   read permission through confirmation. Never rewrite the source. Validate
-   every destination, including cells already equal to the source. Cancel
-   on a change in selection, report or access. One conflict blocks the write.
-   A no-op leaves history intact.
-4. **Prove the result.** Check both history owners, reverse selections,
-   grouped and sorted reports, filtering, focus recovery, totals and replay.
-   Measure the longest processing turn and command p95 against 8 ms. Report
-   time to the correct frame separately. Keep the cap until larger successful
-   writes pass the same checks.
-5. **Add the gesture.** Preview the destination while dragging vertically,
-   including across virtualized rows. Verify edge scrolling, Escape, pointer
-   cancellation and touch. Keep an equivalent action for keyboard users.
-   Treat shrinking a selection, clearing values and generating series as
-   separate decisions.
+1. **Keep the gesture distinct.** Show a handle only on an eligible single
+   cell with Fill Down enabled. Dragging the cell body still selects a range.
+   Keep normal scrolling and text editing available. Test the hit area at
+   high zoom, in pinned columns and in right-to-left layouts.
+2. **Preview without writing.** Extend downward in one column by up to 15
+   displayed data rows. Skip group headers, summaries and hidden records.
+   Show when the drag exceeds the limit and block an oversized drop.
+   Returning to the source, pressing Escape or losing the pointer cancels
+   the drag and restores the original selection.
+3. **Reuse the guarded review.** Keep selection and focus tied to row IDs
+   through edge scrolling. Cancel if the report or permissions change.
+   Keep the existing all-or-nothing check, even for a locked destination
+   that already matches. Confirm once and publish one undoable change.
+   Keep manual windows, managed remote grids and pivots out of scope.
+4. **Prove it on the grid.** Exercise cancellation, virtualized rows,
+   variable heights, filtered groups, locked matches, focus return and
+   Undo with both history owners. Measure drag feedback and time to the
+   correct frame separately from command p95 and the longest processing
+   turn. Retain the 8 ms limits and the 16-cell ceiling.
 
-### What follows Fill Down
+AG Grid's [fill handle][fill] skips noneditable cells. Pretable should
+keep refusing a mixed fill so the review always describes the whole change.
+AG Grid also extends numeric patterns and can clear cells when a range
+shrinks. Decide those behaviors separately, along with horizontal fill,
+multiple source cells and larger successful edits.
 
-1. **Group selection.** Start with [matching descendants][group-selection]
-   in local groups. For [unloaded remote rows][remote-selection], define
-   version-bound selection rules, exceptions and what survives Refresh.
-2. **Batch editing.** Let readers stage independent changes and commit or
-   discard them together. Define the treatment of drafts in the report and
-   history before adding remote writes.
-3. **Deeper analysis.** Support a second field on a pivot axis with bounded
-   output, correct totals and drill-through. Extend the filter builder with
-   [type-ahead expressions][advanced-filter]. Server pivots and structural
-   live updates each need a separate provider contract.
+### What follows the handle
+
+1. **Local group selection.** Let a reader check all [matching descendants][group-selection]
+   of a group, including collapsed rows, and see a mixed state after an
+   exception. Define how filter changes affect the checked set. Selecting
+   [unloaded remote rows][remote-selection] also needs version-bound rules.
+2. **Batch editing.** Stage different changes and commit or discard them
+   together. Decide which values appear in filters, totals, copy and exports
+   while a [batch][batch] is open. Remote writes additionally need conflict
+   and retry handling.
+3. **Deeper analysis.** Start with a second [pivot dimension][pivot] on one
+   axis. Bound the output and preserve totals and drill-through. Extend
+   the filter builder with [type-ahead expressions][advanced-filter].
+   Server pivots and structural live updates each need a provider contract.
 
 **Saved views remain deferred.** Portable documents, migrations, storage and
 view management are outside this sequence.
@@ -299,6 +315,9 @@ view management are outside this sequence.
   result announcement, silence after revocation and focus recovery with
   VoiceOver and NVDA. Repeat with native IME and physical touch. The hosted
   example passed keyboard Apply and Undo at 200% and 400% Chromium zoom.
+  For [Fill Down][down-checks], check the spoken source, changed and
+  matching counts, scrolling through 15 destinations and focus after
+  **Review again**. Verify native composition and physical touch.
 - **Profile larger live responses before expanding remote updates.** In
   [single observations of the mounted grid](status/remote-datasets/live-validation.md#mounted-grid),
   a visible update took about 80 ms for 100-row blocks and about one second
@@ -327,22 +346,22 @@ This comparison covers AG Grid Community and Enterprise. Links in the last
 column describe AG Grid capabilities. The order below groups related gaps.
 The [recommended sequence](#recommended-next-feature) sets the priorities.
 
-| Area                           | Pretable 0.32.0                                                                                                | Remaining gap                                                                                                                                                             |
+| Area                           | Pretable 0.33.0                                                                                                | Remaining gap                                                                                                                                                             |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Find                           | Local Find with highlights, counts and keyboard navigation across offscreen rows and columns                   | [Case-sensitive search, direct jumps by match number and API events][find]                                                                                                |
 | Quick Filter                   | All terms across approved visible columns before grouping on complete local tables                             | [Custom parsing, matching and filtering before or after pivot aggregation][quick-filter]. Hidden fields stay excluded by design.                                          |
 | Column filters                 | Typed column menus, a nested AND/OR builder and pivot filter descriptions                                      | [Type-ahead expressions][advanced-filter], [filters below headers][floating-filter] and provider-specific operator controls                                               |
 | Selection statistics           | Distinct cell and numeric counts across authorized local ranges, plus four metrics for a single numeric column | [Configurable aggregate lists and custom status panels][status]. Remote and pivot statistics need separate scope and access rules.                                        |
-| Range editing                  | [One reversible value across 2–16 local cells in a single column][range-guide], plus tiled paste               | [Copy down, clearing and multi-column bulk editing][cells], [drag fill and series generation][fill] and larger atomic selections                                          |
+| Range editing                  | [Apply][range-guide] and [Fill Down][down-guide] for 2–16 local cells in one column, plus tiled paste          | [Drag fill and series generation][fill], [clearing ranges and multi-column edits][cells] and larger atomic selections                                                     |
 | Other editing                  | Typed single-cell saves, atomic range writes, validated paste and local undo/redo                              | [Staged edits with commit or cancel][batch], [cut][clipboard] and [row reordering][row-drag]                                                                              |
-| Local group selection          | Group headers expand and collapse. Readers select data rows individually or use Select all.                    | [Select all descendants or just the matching descendants of a group][group-selection]                                                                                     |
+| Local group selection          | Individual rows, checked spans and Select all with exclusions. Group headers toggle expansion.                 | [Select all or matching descendants of a group][group-selection] with a mixed state for partial selection                                                                 |
 | Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection.               | [Select unloaded rows and groups][remote-selection] with explicit exceptions and clear scope                                                                              |
 | Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates                            | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result                                               |
 | Analytics                      | One local row dimension, one column dimension and one to four measures with totals and drill-through           | Multiple [pivot dimensions][pivot], [custom pivot aggregations][custom-aggregation], [server pivots][remote-pivot] and version-bound server drill-through                 |
 | Export                         | Local and remote CSV, plus a typed single-sheet workbook for complete local tables and applied pivots          | [Multiple worksheets][excel-sheets], [Excel tables][excel-tables] and [PDF export][pdf]. Server-generated workbooks need a separate provider contract.                    |
 | Layout                         | Grouped headers on record grids, column pinning, resizing, reordering and variable row heights                 | [Row numbers][row-numbers], [row pinning][row-pinning], spanning [rows][row-spanning] or [columns][spanning] and [grouped headers][column-groups] in managed remote grids |
 | Hierarchy                      | Grouping by field values and pivot record inspection                                                           | [Parent-child trees][tree] and [embedded detail grids][detail]                                                                                                            |
-| Controls                       | Header menus, tool panels, cell renderers and keyboard navigation to unloaded targets                          | [Toolbar actions][toolbar], [cell context menus][context], [cell and header tooltips][tooltips] and [server pagination][pagination]                                       |
+| Controls                       | Built-in grid actions, header menus, tool panels, cell renderers and keyboard navigation to unloaded targets   | [Custom toolbar items and menus][toolbar], [cell context menus][context], [cell and header tooltips][tooltips] and [server pagination][pagination]                        |
 | Localization and accessibility | Locale formatting, customizable messages and keyboard tests                                                    | [Packaged translations][locales] and broader assistive-technology evidence                                                                                                |
 
 Integrated charts and formula engines remain outside the current product
@@ -352,6 +371,11 @@ scope. Additional framework renderers require a separate product decision.
 [statistics-review]: status/milestones/2026-12-26-selection-statistics/README.md#visual-and-browser-review
 [find-bench]: status/milestones/2026-12-27-find/README.md#isolated-runner-results
 [find-review]: status/milestones/2026-12-27-find/README.md#orders-walkthrough
+[marquee]: https://pretable.ai/docs/grid/selection
+[down-guide]: https://pretable.ai/docs/grid/editing#fill-down
+[down-bench]: https://github.com/cacheplane/pretable/actions/runs/52575663254
+[down-fixes]: status/milestones/2026-12-29-fill-down/README.md#grouped-results-and-follow-up
+[down-checks]: status/milestones/2026-12-29-fill-down/README.md#local-checks-before-commit
 [range-guide]: https://pretable.ai/docs/grid/editing#apply-to-selection
 [range-bench]: status/milestones/2026-12-28-range-editing/README.md#browser-measurements
 [range-checks]: status/milestones/2026-12-28-range-editing/README.md#interaction-checks
