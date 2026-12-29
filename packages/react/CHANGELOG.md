@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.33.0
+
+### Minor Changes
+
+- Enable `rangeEdit.fillDown` to review and copy the top selected value to up to 15 cells below it in one editable column. A single Undo restores the changed cells. The local history controller checks the source and every destination before publishing the fill. ([#697](https://github.com/cacheplane/pretable/pull/697))
+
+### Patch Changes
+
+- Updated dependencies [[`1d4b503`](https://github.com/cacheplane/pretable/commit/1d4b503a014dbacc11215395fbcb491d42506613)]:
+  - @pretable/core@0.33.0
+  - @pretable/ui@0.33.0
+
 ## 0.32.0
 
 ### Minor Changes
