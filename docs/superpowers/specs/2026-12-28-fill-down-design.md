@@ -1,6 +1,6 @@
 # Fill Down
 
-Proposed for review · December 28, 2026 · Pretable 0.32.0
+Interaction review · December 29, 2026 · Pretable 0.32.0
 
 [Roadmap](../../../ROADMAP.md#recommended-next-feature) · [Range editing](./2026-12-28-range-editing-design.md) · [History](https://pretable.ai/docs/grid/undo-redo)
 
@@ -16,7 +16,7 @@ Select Priority on orders 0002–0005, in either direction. Choose **Fill Down**
 | 0004  | High   | Already matches   | High   | High   |
 | 0005  | Low    | Change            | High   | Low    |
 
-The companion uses a fixed five-order report with simulated validation and alternate selections. The production interaction uses existing grid selections. The table shows values as committed until the publication succeeds.
+The companion uses fixed four- and sixteen-cell selections with simulated validation. The production interaction uses existing grid selections. The table shows values as committed until the publication succeeds.
 
 ## One explicit action
 
@@ -33,19 +33,33 @@ Copy the stored scalar exactly. Accept nonblank text with its original spacing, 
 
 A missing, null, empty, whitespace-only or invalid source blocks Fill Down. Explain “The top cell is empty. Select a value to fill down.” for blanks. Leave data and history intact. An empty destination may receive a valid value.
 
-The grant asserts read access to the stored values of the entire permitted column. Hosts with masking or row-specific read restrictions must leave that column out. Advance the grant generation before access or semantics change. A readable source may itself be locked against edits. It requires no write permission and receives no write callback. Each destination must be independently writable, including an already matching one.
+The grant asserts read access to the stored values of the entire permitted column. Hosts with masking or row-specific read restrictions must leave that column out. Advance the grant generation before access or semantics change. A readable source may itself be locked against edits. It requires no write permission and receives no write callback. If at least one value would change, each destination must be independently writable, including an already matching one. An all-match preview ends after authorized reads. It skips editability and write checks, so an existing lock does not override the all-match message.
 
-## Review and recovery
+## Approved preview layout
 
-Use the range editor's modal geometry, spacing and theme. Anchor below the action when possible, flip above if needed and center on small screens with at least 12 px of viewport clearance. Mirror placement in RTL. Allow vertical scrolling, wrapping and zoom. Keep the action row reachable. Outline the selected range and mark the source with a text label as well as color.
+Keep the source, change count, matches and action row visible. Only the destination list scrolls. Fit short lists to their content. A long list shows about six rows at standard density. Keep the last row fully reachable. For unusually short viewports or very large text, allow the whole dialog to scroll as a fallback if even one row and the controls cannot fit. A long source value has its own labelled, keyboard-scrollable region if needed.
+
+Use the range editor's modal geometry, spacing and theme. Anchor below the action when possible, flip above if needed and center on small screens with at least 12 px of viewport clearance. Mirror placement in RTL. Outline the range and label its top cell **Source** only during a current Fill Down preview. Remove the label on close, invalidation or switching to Apply.
+
+## Proposed toolbar and keyboard behavior
+
+Keep the existing history controls in order. Group **Apply to selection** and **Fill Down** at the trailing edge, separated by 8 px. Both open a review, so use equally weighted neutral buttons. Reserve the primary action for confirmation inside the dialog. Keep Apply's existing styling when Fill Down is off. On narrow grids wrap the pair together below Undo and Redo, stacking if translated labels need more room. Preserve text labels, logical focus order, visible focus and 44 px minimum touch targets.
+
+Use the existing Tab sequence. Keep the grid's configured Tab navigation and editor behavior. In the simple companion, Shift+Tab from the active cell reaches Fill Down. Additional controls and wrap-rows mode can change that path. Provide a discoverable button without binding a global shortcut. The companion's **Focus selected cell** link is a testing aid only.
+
+On open, focus the heading. Enter on the heading cannot commit. Tab visits overflowing read-only regions in order, then Cancel and the explicit confirmation. Omit non-scrolling regions from the Tab sequence. Arrow and Page keys scroll the focused list. Tab and Shift+Tab cycle in the dialog. During checks move focus to Cancel, disable repeat submission and keep Escape available. Announce the result once after confirmed publication. Return to the originating active cell when safe, using the focus fallback below if the view moved.
+
+## Proposed review and recovery
 
 1. **Review.** Focus the named dialog heading on open. Describe the column, source row and value, destination count, changes and matches. Show a compact list in display order with each authorized row label, previous value and proposed value or “Already matches”. Use visible data ordinals when no safe row label exists. Use the captured value and type-sensitive history equality throughout. If all match, show “All 3 cells already match” and **Close** without submitting or invoking write callbacks. Verify that closing this preview releases the lease and preserves Redo.
 2. **Check.** A deliberate activation of **Fill 2 cells** starts validation. Keep Cancel available during asynchronous work. Mark the dialog busy, reject duplicate submission and announce “Checking 3 destinations”. Preserve the review until completion or invalidation.
-3. **Decline.** One locked, invalid or changed row blocks the entire fill. Name an affected row only when still authorized. Explain how to recover and focus **Close**. For an external source change, discard the old preview and say “The source changed. Review the selection again.” Never substitute a newly read source under an old confirmation.
+3. **Decline.** One locked, invalid or changed row blocks the entire fill. Name an affected row only when still authorized. Explain how to recover and focus **Close**. For a locked match, explain that all destinations must be editable, even ones that already match. A blank source, lock or invalid value offers Close and guidance for changing the selection. Never offer to skip a cell.
 4. **Cancel.** Escape or Cancel releases the request, even if a validator never settles. Selection, report, schema, owner or grant changes also invalidate it. On access loss or disposal remove sensitive content immediately, clear any retained preview and suppress late announcements. On other view changes close the review with a neutral explanation. Ignore stale completions.
 5. **Publish.** After a successful synchronous swap, cancellation is over. Publish rows, sorting, grouping, filters and summaries coherently. Keep Find, statistics and exports from exposing mixed revisions. Announce once, for example “Filled 2 Priority cells. 1 already matched.” Report any later presentation fault separately.
 
 Tab stays within the dialog. Enter and Space activate focused buttons. Leave Cmd/Ctrl+D, text input, IME, clipboard and editor shortcuts alone. Escape during composition belongs to the editor. On close, return to the original active address when safe. Never pull focus away from a control the reader deliberately moved to.
+
+**Review again** is available only for a data-version conflict when the owner, access, selection, column and ordered selected row IDs still qualify under the same view definition. End the old lease, discard all old values and explain that no cells were filled. Focus **Close** first. Review again takes a fresh capture under current permissions, shows the new differences and requires another explicit confirmation. It cannot retry a write. If eligibility cannot be proven, close and request a fresh selection. Revocation takes precedence and removes all protected feedback. A post-commit display error must never offer to repeat the write.
 
 ## Transaction and history
 
@@ -61,16 +75,20 @@ Preserve the active address if visible, otherwise prefer the nearest surviving s
 
 ## Acceptance criteria
 
-| Scenario                                                | Observable result                                                                                                   |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Select 0005 up to 0002, then fill                       | 0002 remains the source. Only 0003 and 0005 change. Undo and Redo each take one action.                             |
-| Select 0002–0003, then fill                             | One guarded write, with the same source protection as a longer range.                                               |
-| Lock 0004, which already matches                        | The entire fill is refused. Existing Redo survives.                                                                 |
-| Replace the source while checking, even with equal text | The new source version blocks confirmation. No destination changes.                                                 |
-| Fill a filtered, grouped report sorted by Priority      | Target IDs come from the original display order. Totals reconcile once. Interleaved unrelated rows stay unselected. |
-| Select 16, then 17 cells                                | At most 15 writes succeed. The larger selection declines without enumerating it.                                    |
-| Interrupt pending validation, revoke access or dispose  | No late mutation, leaked value, duplicate announcement or retained lease.                                           |
-| Normalize all destinations to a different scalar        | No write. A changed preview needs a fresh decision.                                                                 |
+| Scenario                                                | Observable result                                                                                                     |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Select 0005 up to 0002, then fill                       | 0002 remains the source. Only 0003 and 0005 change. Undo and Redo each take one action.                               |
+| Select 0002–0003, then fill                             | One guarded write, with the same source protection as a longer range.                                                 |
+| All destinations match, including a locked one          | Show the all-match result with Close. No editability callbacks, write attempt or change to Redo.                      |
+| Lock 0004, which already matches                        | The entire fill is refused. Existing Redo survives.                                                                   |
+| Replace the source while checking, even with equal text | The new source version blocks confirmation. No destination changes.                                                   |
+| Review again after a conflict                           | A new preview receives focus. Closing it leaves data and Redo intact. Revocation before recapture prevents reopening. |
+| Scroll 15 destinations by keyboard                      | The last row, source, totals of changed and matching cells and actions remain visible together at normal height.      |
+| Open Apply after cancelling Fill Down                   | The source marker is gone. Apply still addresses the entire selection.                                                |
+| Fill a filtered, grouped report sorted by Priority      | Target IDs come from the original display order. Totals reconcile once. Interleaved unrelated rows stay unselected.   |
+| Select 16, then 17 cells                                | At most 15 writes succeed. The larger selection declines without enumerating it.                                      |
+| Interrupt pending validation, revoke access or dispose  | No late mutation, leaked value, duplicate announcement or retained lease.                                             |
+| Normalize all destinations to a different scalar        | No write. A changed preview needs a fresh decision.                                                                   |
 
 Exercise both owners against an eager reference. Include invalid types, blank sources, false, zero, custom conversions, duplicate labels, large values, hidden and offscreen rows, a read-only source, a locked match, reentrancy inside confirmation, repeated cancellation, failed replay, controlled selection and loss of focus. Prove existing editing, range editing, paste, history, virtual window and remote behavior unchanged.
 
