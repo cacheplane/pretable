@@ -334,10 +334,14 @@ function* iterateEntries<K extends MapKey, V>(
 }
 
 class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
-  readonly #size: number;
-  readonly #root: Node<K, V> | null;
-  readonly #hash: HashFunction<K>;
-  readonly #instrumentation: LocalRowModelInstrumentation | undefined;
+  // The ES2018 build emits one WeakMap per private field. Keep each
+  // persistent version private with a single entry on this hot path.
+  readonly #data: {
+    readonly size: number;
+    readonly root: Node<K, V> | null;
+    readonly hash: HashFunction<K>;
+    readonly instrumentation: LocalRowModelInstrumentation | undefined;
+  };
 
   constructor(
     size: number,
@@ -345,85 +349,79 @@ class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
     hash: HashFunction<K>,
     instrumentation?: LocalRowModelInstrumentation,
   ) {
-    this.#size = size;
-    this.#root = root;
-    this.#hash = hash;
-    this.#instrumentation = instrumentation;
+    this.#data = { size, root, hash, instrumentation };
   }
 
   get size(): number {
-    return this.#size;
+    return this.#data.size;
   }
 
   get(key: K): V | undefined {
-    return lookupEntry(this.#root, this.#hash(key) >>> 0, key)?.[1];
+    const { root, hash } = this.#data;
+    return lookupEntry(root, hash.call(this, key) >>> 0, key)?.[1];
   }
 
   has(key: K): boolean {
-    return lookupEntry(this.#root, this.#hash(key) >>> 0, key) !== undefined;
+    const { root, hash } = this.#data;
+    return lookupEntry(root, hash.call(this, key) >>> 0, key) !== undefined;
   }
 
   set(key: K, value: V): PersistentMap<K, V> {
+    const { size, root, hash, instrumentation } = this.#data;
     const change = setNode(
-      this.#root,
+      root,
       0,
-      this.#hash(key) >>> 0,
+      hash.call(this, key) >>> 0,
       key,
       value,
       null,
-      this.#instrumentation,
+      instrumentation,
     );
     if (!change.changed) return this;
     return new PersistentHashMap(
-      this.#size + change.sizeDelta,
+      size + change.sizeDelta,
       change.node,
-      this.#hash,
-      this.#instrumentation,
+      hash,
+      instrumentation,
     );
   }
 
   delete(key: K): PersistentMap<K, V> {
+    const { size, root, hash, instrumentation } = this.#data;
     const change = deleteNode(
-      this.#root,
+      root,
       0,
-      this.#hash(key) >>> 0,
+      hash.call(this, key) >>> 0,
       key,
       null,
-      this.#instrumentation,
+      instrumentation,
     );
     if (!change.changed) return this;
     return new PersistentHashMap(
-      this.#size + change.sizeDelta,
+      size + change.sizeDelta,
       change.node,
-      this.#hash,
-      this.#instrumentation,
+      hash,
+      instrumentation,
     );
   }
 
   asTransient(): TransientMap<K, V> {
-    return new TransientHashMap(
-      this.#size,
-      this.#root,
-      this.#hash,
-      this.#instrumentation,
-    );
+    const { size, root, hash, instrumentation } = this.#data;
+    return new TransientHashMap(size, root, hash, instrumentation);
   }
 
   entries(): IterableIterator<readonly [K, V]> {
-    return iterateEntries(this.#root);
+    return iterateEntries(this.#data.root);
   }
 
   [inspectPersistentPath](key: K): readonly object[] {
-    return nodePath(this.#root, this.#hash(key) >>> 0);
+    const { root, hash } = this.#data;
+    return nodePath(root, hash.call(this, key) >>> 0);
   }
 
   [attachInstrumentation](instrumentation: LocalRowModelInstrumentation) {
-    return new PersistentHashMap(
-      this.#size,
-      this.#root,
-      this.#hash,
-      instrumentation,
-    );
+    const { size, root, hash } = this.#data;
+    return new PersistentHashMap(size, root, hash, instrumentation);
   }
 }
 
