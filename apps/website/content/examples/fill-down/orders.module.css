@@ -9,6 +9,7 @@
 }
 
 .toolbar,
+.actions,
 .title,
 .scenarios [role="group"] {
   display: flex;
@@ -75,8 +76,9 @@
 .orders
   [aria-readonly="true"][data-pretable-cell]:not(
     [data-pretable-range-source]
-  )::after {
+  )::before {
   content: "Locked";
+  order: 1;
   margin-inline-start: auto;
   font-size: 11px;
   font-weight: 600;
@@ -120,6 +122,9 @@
   .scenarios [role="group"] {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
+  }
+  .toolbar button {
+    padding-inline: 6px;
   }
   .scenarios button {
     padding-inline: 2px;

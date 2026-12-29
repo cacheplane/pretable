@@ -24,6 +24,7 @@ const rangeEdit = {
   columnIds: ["priority"],
   generation: 0,
   fillDown: true,
+  fillHandle: true,
 } as const;
 
 function createOrders(scenario: Scenario) {
@@ -76,13 +77,25 @@ function Report({ scenario }: { scenario: Scenario }) {
       {
         startRowId: "0002",
         startColumnId: "priority",
-        endRowId: scenario === "16 cells" ? "0017" : "0005",
+        endRowId:
+          scenario === "Try dragging"
+            ? "0002"
+            : scenario === "16 cells"
+              ? "0017"
+              : "0005",
         endColumnId: "priority",
       },
     ],
   });
   const [grid, setGrid] = useState<Grid | null>(null);
   const host = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (grid && scenario === "Try dragging")
+      host.current
+        ?.querySelector<HTMLElement>('[role="gridcell"][aria-selected="true"]')
+        ?.focus();
+  }, [grid, scenario]);
 
   useEffect(() => {
     if (!grid || typeof ResizeObserver === "undefined") return;
@@ -150,25 +163,36 @@ export function PriorityGrid() {
           <strong>Orders</strong>
           <span>West · Q1–Q2</span>
         </div>
-        <button type="button" onClick={() => restart("Four cells")}>
-          Reset
-        </button>
+        <div className={styles.actions}>
+          <button type="button" onClick={() => restart("Try dragging")}>
+            Try dragging
+          </button>
+          <button type="button" onClick={() => restart("Four cells")}>
+            Reset
+          </button>
+        </div>
       </div>
       <Report key={run} scenario={scenario} />
       <div className={styles.scenarios}>
         <div role="group" aria-label="Try a scenario">
-          {(Object.keys(scenarios) as Scenario[]).map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={scenario === name}
-              onClick={() => restart(name)}
-            >
-              {name}
-            </button>
-          ))}
+          {(Object.keys(scenarios) as (keyof typeof scenarios)[]).map(
+            (name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={scenario === name}
+                onClick={() => restart(name)}
+              >
+                {name}
+              </button>
+            ),
+          )}
         </div>
-        <div aria-live="polite">{scenarios[scenario]}</div>
+        <div aria-live="polite">
+          {scenario === "Try dragging"
+            ? "Drag the corner square from 0002 to 0005, or press Shift+Down three times and choose Fill Down."
+            : scenarios[scenario]}
+        </div>
       </div>
     </div>
   );

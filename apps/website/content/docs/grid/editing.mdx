@@ -42,7 +42,31 @@ Order 0002 supplies **High**. Order 0004 already matches, so **Fill 2 cells**
 changes only 0003 and 0005. Choose **Undo edit** to restore **Normal** and
 **Low** together.
 
+Choose **Try dragging** to start with just **High** in order 0002.
+With a mouse or pen, drag the corner square down to 0005. The dashed
+outline marks three destinations. Release to review the changes. The
+priorities stay as they are until you choose **Fill 2 cells**.
+
 <Example id="fill-down" />
+
+### Drag to review
+
+Click a single Priority cell to reveal its handle. The cell must be fully
+visible, focused and have a data row below it. Drag down to copy one value
+to 1–15 destinations in the same column. Moving sideways keeps the original
+column. Dragging from the cell body makes a regular selection.
+
+Hold near the bottom edge to scroll. From 0002, try going as far as 0018.
+That is one too many. Move back to 0017 to review 15 destinations. Releasing
+beyond the limit, outside the grid or back on the source cancels the drag.
+Escape during a drag keeps the single cell. **Cancel** in the review keeps
+the new range.
+
+On touch screens, use the preselected **Four cells** range and tap
+**Fill Down**. Touch scrolling stays available. With a keyboard, choose
+**Try dragging**, press Shift+Down three times and use Shift+Tab to reach
+**Fill Down**. If Shift+Tab skips buttons in Safari on macOS, use
+Option+Shift+Tab. Press Enter or Space to review.
 
 Try **Locked match**. Even though 0004 already has High priority, its lock
 blocks the entire fill. With **Source changes**, the example changes 0002
@@ -74,6 +98,7 @@ with a local row model. Open **Code** for the column definitions and setup.
     columnIds: ["priority"],
     generation: 0,
     fillDown: true,
+    fillHandle: true,
   }}
   viewportHeight={380}
 />
@@ -94,6 +119,10 @@ with a local row model. Open **Code** for the column definitions and setup.
   boolean labels. For `part === "row"` in `fillDownLabel`,
   return an authorized label such as `Order ${rowId}` only if the user may
   see the ID. The default uses the visible row number.
+- Set `fillHandle: true` alongside `fillDown: true` to enable dragging.
+  The handle is off by default and hidden on touch-only devices.
+  Use `messages.fillDownLabel` for the handle hint, counts and cancellation
+  messages.
 - Start `generation` at a nonnegative integer and increase it whenever
   permissions or value semantics change. Replace and dispose of the old
   controller when the access scope changes. Use the history policy to
@@ -120,9 +149,13 @@ The grid includes offscreen records in display order and skips group
 headings and filtered or collapsed records. Checked rows, whole rows,
 Select All and separate ranges do not qualify. If only one data column
 is visible, selecting every row in it counts as Select All.
-In controlled mode, pass
-the accepted selection back through `state.selection`. The 1 MiB
-preparation limit can reject a smaller range. Select fewer cells and retry.
+The 1 MiB preparation limit can reject a smaller range. Select fewer
+cells and retry.
+
+In controlled mode, return the exact range and source anchor from
+`onSelectionChange` through `state.selection` on the first render after
+a drop. Only then does the review open automatically. If the app changes,
+rejects or delays the selection, select the range and choose **Fill Down**.
 
 In **Apply to selection**, only **Apply** submits the draft. **Cancel** or Escape stops the request
 until confirmation, including during validation. Correct invalid input in

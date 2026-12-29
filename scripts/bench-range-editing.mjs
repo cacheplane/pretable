@@ -37,9 +37,9 @@ try {
     content: mounted.find((chunk) => chunk.isEntry).code,
   });
   await demo.waitForFunction(() => typeof globalThis.rangeFrame === "function");
-  for (const operation of ["apply", "fillDown"])
+  for (const operation of ["apply", "fillDown", "fillHandle"])
     for (const wait of [0, 20]) {
-      const frames = await demo.evaluate(
+      const { frames, retained } = await demo.evaluate(
         ([op, ms, count]) => globalThis.rangeFrame(op, ms, count),
         [operation, wait, diagnostic ? 2 : 20],
       );
@@ -50,12 +50,20 @@ try {
           (frame) => frame.elapsed >= frame.delay && frame.delay >= wait - 1,
         ),
       );
-      console.log(JSON.stringify({ operation, wait, frames }));
+      if (operation === "fillHandle") {
+        assert.equal(retained.length, 4);
+        assert(retained.every((v) => Number.isFinite(v) && v > 0));
+        for (const frame of frames) {
+          assert(frame.releaseToReview > 0, "Missing accepted handle drop");
+          assert(frame.pointerToPreview > 0, "Missing handle preview");
+        }
+      }
+      console.log(JSON.stringify({ operation, wait, frames, retained }));
     }
   await demo.close();
   const failures = [];
   console.log(browser.version(), diagnostic ? "diagnostic" : "isolated");
-  for (const operation of ["apply", "fillDown"])
+  for (const operation of ["apply", "fillDown", "fillHandle"])
     for (const owner of ["model", "rows"])
       for (const grouped of [false, true]) {
         const page = await browser.newPage();
@@ -104,7 +112,7 @@ try {
         console.log(JSON.stringify({ ...args, ...measurements }));
         assert.deepEqual(errors, []);
         assert(measurements.retained.every((v) => Number.isFinite(v) && v > 0));
-        if (operation === "fillDown")
+        if (operation !== "apply")
           assert.deepEqual(
             measurements.records.map((r) => [r.n, r.mode, r.status]),
             [

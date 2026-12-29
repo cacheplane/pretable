@@ -9,6 +9,11 @@ import {
   beginRangeEdit,
   resolveRangeEdit,
 } from "../packages/react/src/range-edit/index.ts";
+import { sameCells } from "../packages/react/src/range-edit/bookmark.ts";
+import {
+  fillEndpoint,
+  resolveFillSource,
+} from "../packages/react/src/range-edit/fill-handle.ts";
 
 function check(ok, detail) {
   if (!ok) throw Error(detail);
@@ -54,7 +59,8 @@ async function time(action) {
 }
 
 function fixture({ operation, grouped, owner, size }) {
-  const fillDown = operation === "fillDown";
+  const fillHandle = operation === "fillHandle";
+  const fillDown = fillHandle || operation === "fillDown";
   const external = owner === "rows";
   const columnId = fillDown ? "amount" : "status";
   let scenario, sourceChanged, current;
@@ -130,6 +136,7 @@ function fixture({ operation, grouped, owner, size }) {
     generation: 0,
     columnIds: [columnId],
     fillDown,
+    fillHandle,
   };
   const options = {
     owner: 1,
@@ -238,6 +245,38 @@ function fixture({ operation, grouped, owner, size }) {
       "Mixed overall total",
     );
   }
+  // Time the same indexed release, drop recheck and accepted selection as
+  // the handle. React scheduling and DOM hit testing run in the mounted page.
+  function handleArea(input, n) {
+    const { snapshot, ranges } = input;
+    const { start, end } = ranges[0];
+    const selected = { anchor: start, ranges: [{ start, end: start }] };
+    const source = resolveFillSource({ ...input, selected, current: start });
+    const access = history.ɵcaptureFillDownAccess();
+    check(source && access?.(), "Handle unavailable");
+    const hit = fillEndpoint(source, snapshot, end.rowId);
+    if (n > 16) {
+      check(hit === "limit", "Oversized drop admitted");
+      return;
+    }
+    check(hit?.count === n - 1 && access(), "Invalid handle release");
+    const proposal = fillEndpoint(
+      source,
+      snapshot,
+      hit.selection.ranges[0].end.rowId,
+    );
+    check(
+      proposal?.count === n - 1 &&
+        resolveRangeEdit({ ...input, ranges: proposal.selection.ranges }),
+      "Invalid handle proposal",
+    );
+    check(
+      access() && sameCells(proposal.selection, { anchor: start, ranges }),
+      "Incorrect handle selection",
+    );
+    return resolveRangeEdit({ ...input, ranges: proposal.selection.ranges });
+  }
+
   async function attempt(n, mode) {
     current = true;
     sourceChanged = false;
@@ -257,8 +296,8 @@ function fixture({ operation, grouped, owner, size }) {
     });
     const ranges = [{ start: edge(offset), end: edge(offset + n - 1) }];
     const open = await time(async () => {
-      const area = resolveRangeEdit({
-        operation,
+      const input = {
+        operation: fillHandle ? "fillDown" : operation,
         model,
         displayed,
         grant,
@@ -266,7 +305,8 @@ function fixture({ operation, grouped, owner, size }) {
         completeLocalTable: true,
         ready: true,
         ranges,
-      });
+      };
+      const area = fillHandle ? handleArea(input, n) : resolveRangeEdit(input);
       if (fillDown && n > 16) {
         check(!area, "Oversized fill admitted");
         return {};
@@ -438,7 +478,7 @@ globalThis.profile = async ({
     while (!work.ready()) await pause();
     const records = [];
     const scenarios =
-      operation === "fillDown"
+      operation !== "apply"
         ? [
             ...counts.map((n) => [n, "fill"]),
             [16, "match"],
@@ -481,7 +521,7 @@ globalThis.profile = async ({
     const retained = [heap()];
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 20; i++)
-        await work.attempt(operation === "fillDown" ? 16 : 3, "cancel");
+        await work.attempt(operation === "apply" ? 3 : 16, "cancel");
       retained.push(heap());
     }
     return { records, retained };

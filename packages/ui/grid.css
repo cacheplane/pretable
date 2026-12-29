@@ -4539,3 +4539,94 @@
     }
   }
 }
+
+@layer pretable {
+  :where([data-pretable-fill-handle]) {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-end: 0;
+    inline-size: 24px;
+    block-size: 24px;
+    cursor: crosshair;
+    user-select: none;
+  }
+  :where([data-pretable-fill-handle])::after {
+    content: "";
+    position: absolute;
+    inset-block-end: 2px;
+    inset-inline-end: 2px;
+    inline-size: 8px;
+    block-size: 8px;
+    background: var(--pretable-focus-ring);
+    outline: 2px solid var(--pretable-bg-grid);
+  }
+  :where(
+    [data-pretable-filling],
+    [data-pretable-filling] [data-pretable-cell]
+  ) {
+    cursor: crosshair;
+  }
+  :where([data-pretable-fill-preview])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-inline: 2px dashed var(--pretable-focus-ring);
+  }
+  :where(
+    [data-pretable-fill-preview="start"],
+    [data-pretable-fill-preview="single"]
+  )::after {
+    border-block-start: 2px dashed var(--pretable-focus-ring);
+  }
+  :where(
+    [data-pretable-fill-preview="end"],
+    [data-pretable-fill-preview="single"]
+  )::after {
+    border-block-end: 2px dashed var(--pretable-focus-ring);
+  }
+  :where([data-pretable-fill-feedback]) {
+    position: absolute;
+    z-index: 5;
+    box-sizing: border-box;
+    max-inline-size: calc(100% - 16px);
+    inline-size: max-content;
+    padding: 4px 8px;
+    border: 1px solid var(--pretable-focus-ring);
+    border-radius: var(--pretable-radius-control);
+    background: var(--pretable-bg-tooltip);
+    color: var(--pretable-text-cell);
+    font: 500 var(--pretable-font-size-header) / 1.3 var(--pretable-font-sans);
+    pointer-events: none;
+    overflow-wrap: anywhere;
+  }
+  @media (forced-colors: active) {
+    :where([data-pretable-fill-handle])::after {
+      background: HighlightText;
+      outline-color: Highlight;
+    }
+    :where([data-pretable-fill-preview])::after {
+      border-color: Highlight;
+    }
+    :where([data-pretable-fill-preview][aria-selected="true"])::after {
+      border-color: HighlightText;
+    }
+    :where([data-pretable-fill-feedback]) {
+      border-color: CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+  }
+}
+
+@layer pretable {
+  :where([data-pretable-range-tools]:has([data-pretable-fill-feedback])) {
+    position: relative;
+  }
+  :where(
+    [data-pretable-range-tools]:has([data-pretable-fill-status]:not([hidden]))
+      [data-pretable-range-pair]
+  ) {
+    opacity: 0;
+  }
+}

@@ -15,6 +15,8 @@ export interface PretableRangeEdit {
   readonly generation: number;
   /** Also allow copying the stored top value to the 1–15 destinations below it. */
   readonly fillDown?: boolean;
+  /** Enable dragging a single cell down to review a fill. Requires fillDown. */
+  readonly fillHandle?: boolean;
 }
 
 export function assertRangeEdit(
@@ -24,6 +26,7 @@ export function assertRangeEdit(
     | {
         readonly supportsRangeEdit?: boolean;
         readonly supportsFillDown?: boolean;
+        readonly ɵcaptureFillDownAccess?: () => (() => boolean) | undefined;
       }
     | undefined,
 ): void {
@@ -42,9 +45,17 @@ export function assertRangeEdit(
     );
   if (grant.fillDown !== undefined && typeof grant.fillDown !== "boolean")
     throw new TypeError("rangeEdit.fillDown must be a boolean.");
+  if (grant.fillHandle !== undefined && typeof grant.fillHandle !== "boolean")
+    throw new TypeError("rangeEdit.fillHandle must be a boolean.");
+  if (grant.fillHandle && grant.fillDown !== true)
+    throw new TypeError("rangeEdit.fillHandle requires rangeEdit.fillDown.");
   if (grant.fillDown && history.supportsFillDown !== true)
     throw new TypeError(
       "Fill Down requires a history controller that guards the source.",
+    );
+  if (grant.fillHandle && typeof history.ɵcaptureFillDownAccess !== "function")
+    throw new TypeError(
+      "rangeEdit.fillHandle requires a history controller that can verify access during a drag.",
     );
   const known = new Set(schema.map((c) => c.id));
   for (const id of grant.columnIds)
@@ -85,18 +96,49 @@ export interface RangeEditInput<Row extends object, Id extends PretableRowId> {
   readonly ready: boolean;
 }
 
+export function onlyDataColumn<Row extends object>(
+  {
+    displayed,
+    folded,
+  }: Pick<RangeEditInput<Row, PretableRowId>, "displayed" | "folded">,
+  key: string,
+) {
+  return !displayed.some(
+    ({ id }) => id !== key && !isSyntheticColumnId(id) && !folded?.has(id),
+  );
+}
+
 /** Only two data-rank lookups. No values are read until review. */
-export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
-  grant,
-  operation = "apply",
-  model,
-  snapshot,
-  ranges,
-  displayed,
-  folded,
-  completeLocalTable,
-  ready,
-}: RangeEditInput<Row, Id>): RangeEditArea<Row> | undefined {
+export function resolveRangeEdit<Row extends object, Id extends PretableRowId>(
+  input: RangeEditInput<Row, Id>,
+): RangeEditArea<Row> | undefined {
+  const bounds = resolveRangeBounds(input, "selection");
+  if (!bounds) return;
+  const { reversed, ...area } = bounds;
+  const { start, end } = input.ranges[0]!;
+  return {
+    ...area,
+    firstId: reversed ? end.rowId : start.rowId,
+    lastId: reversed ? start.rowId : end.rowId,
+  };
+}
+
+/** Probe a possible two-cell fill by rank without materializing the next row. */
+export function resolveRangeBounds<
+  Row extends object,
+  Id extends PretableRowId,
+>(input: RangeEditInput<Row, Id>, mode: "selection" | "fillSource") {
+  const {
+    grant,
+    operation = "apply",
+    model,
+    snapshot,
+    ranges,
+    displayed,
+    folded,
+    completeLocalTable,
+    ready,
+  } = input;
   if (!grant || !completeLocalTable || !ready || ranges.length !== 1) return;
   const fillDown = operation === "fillDown";
   if (fillDown && grant.fillDown !== true) return;
@@ -132,7 +174,10 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
   )
     return;
   const a = snapshot.dataIndexOf({ kind: "data", rowId: start.rowId });
-  const b = snapshot.dataIndexOf({ kind: "data", rowId: end.rowId });
+  const b =
+    mode === "fillSource"
+      ? a + 1
+      : snapshot.dataIndexOf({ kind: "data", rowId: end.rowId });
   const first = Math.min(a, b);
   const count = Math.abs(a - b) + 1;
   if (
@@ -142,10 +187,7 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
     count < 2 ||
     (fillDown && count > 16) ||
     first + count > snapshot.visibleDataRowCount ||
-    (count === snapshot.visibleDataRowCount &&
-      !displayed.some(
-        ({ id }) => id !== key && !isSyntheticColumnId(id) && !folded?.has(id),
-      ))
+    (count === snapshot.visibleDataRowCount && onlyDataColumn(input, key))
   )
     return;
   return {
@@ -154,7 +196,6 @@ export function resolveRangeEdit<Row extends object, Id extends PretableRowId>({
     key,
     first,
     count,
-    firstId: a < b ? start.rowId : end.rowId,
-    lastId: a < b ? end.rowId : start.rowId,
+    reversed: a > b,
   };
 }

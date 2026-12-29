@@ -2328,6 +2328,7 @@ export interface PretableRangeEdit {
     // (undocumented)
     readonly coverage: "complete";
     readonly fillDown?: boolean;
+    readonly fillHandle?: boolean;
     readonly generation: number;
 }
 
@@ -3831,7 +3832,7 @@ export interface PretableSurfaceMessages {
     exportFailedAnnouncement?: () => string;
     fillDownLabel?: (args: {
         defaultLabel?: string;
-        part: "action" | "unavailable" | "busy" | "source" | "sourceValue" | "row" | "summary" | "destinations" | "to" | "empty" | "matches" | "unchanged" | "confirm" | "checking" | "blank" | "invalid" | "locked" | "limit" | "stale" | "conflict" | "reviewAgain" | "filled";
+        part: "action" | "unavailable" | "busy" | "source" | "sourceValue" | "row" | "summary" | "destinations" | "to" | "empty" | "matches" | "unchanged" | "confirm" | "checking" | "blank" | "invalid" | "locked" | "limit" | "stale" | "conflict" | "reviewAgain" | "filled" | "handleHint" | "handleDescription" | "handleCount" | "handleLimit" | "handleWholeTable" | "handleInvalid" | "handleCancelled" | "handleDeclined";
         column?: string;
         count?: number;
         matched?: number;

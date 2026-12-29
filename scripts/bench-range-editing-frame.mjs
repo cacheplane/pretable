@@ -9,25 +9,31 @@ import {
   createModelHistory,
 } from "../packages/core/dist/index.mjs";
 import { PretableSurface } from "../packages/react/dist/index.mjs";
+import { mountedHandle } from "./bench-range-editing-handle.mjs";
 import "../packages/ui/themes/pretable.css";
 import "../packages/ui/grid.css";
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-async function until(predicate) {
-  for (let i = 0; i < 120; i++) {
+async function until(predicate, stage = "Range frame", frames = 120) {
+  for (let i = 0; i < frames; i++) {
     await frame();
     if (predicate()) return;
   }
-  throw Error("Range frame never became current");
+  throw Error(stage + " never became current");
 }
 
 globalThis.rangeFrame = async function (operation, wait, samples) {
-  const fillDown = operation === "fillDown";
+  const fillHandle = operation === "fillHandle";
+  const fillDown = fillHandle || operation === "fillDown";
   const c = createColumnHelper();
-  const rows = Array.from({ length: 5 }, (_, id) => ({
+  function amount(id) {
+    if (fillHandle) return id === 0 ? 50 : id < 16 ? 10 : null;
+    return id === 0 ? 100 : id === 4 ? null : 20;
+  }
+  const rows = Array.from({ length: fillHandle ? 10002 : 5 }, (_, id) => ({
     id,
     status: "Pending",
-    amount: id === 0 ? 100 : id === 4 ? null : 20,
+    amount: amount(id),
   }));
   let delay = 0;
   function validateDestination(_, { row }) {
@@ -50,6 +56,7 @@ globalThis.rangeFrame = async function (operation, wait, samples) {
     },
     {
       ...c.accessor("amount", { type: "number", aggregate: "sum" }),
+      ...(fillHandle && { align: "start" }),
       editable: true,
       validate: validateDestination,
     },
@@ -76,12 +83,13 @@ globalThis.rangeFrame = async function (operation, wait, samples) {
     coverage: "complete",
     columnIds: [columnId],
     fillDown,
+    fillHandle,
   };
   const selection = {
     ranges: [
       {
         startRowId: firstId,
-        endRowId: 3,
+        endRowId: fillHandle ? 0 : 3,
         startColumnId: columnId,
         endColumnId: columnId,
       },
@@ -104,6 +112,7 @@ globalThis.rangeFrame = async function (operation, wait, samples) {
       ariaLabel: "Orders",
       state: { selection: value },
       onSelectionChange: change,
+      onFocusChange: mounted?.onFocusChange,
     });
   }
   const container = document.createElement("div");
@@ -121,16 +130,29 @@ globalThis.rangeFrame = async function (operation, wait, samples) {
   const action = () =>
     el(fillDown ? "[data-pretable-fill-down]" : "[data-pretable-range-action]");
   const observations = [];
+  const mounted = fillHandle
+    ? mountedHandle({ el, cell, history, until })
+    : undefined;
+  const initial = fillHandle ? "200" : "160";
+  const filled = fillHandle ? "800" : "400";
+  let retained;
   try {
     root.render(createElement(Grid));
     for (let i = 0; i < samples; i++) {
       await until(
         () =>
-          action()?.getAttribute("aria-disabled") === "false" &&
-          summary("filtered") === "160" &&
-          summary("all") === "160",
+          (fillHandle
+            ? cell(0)
+            : action()?.getAttribute("aria-disabled") === "false") &&
+          summary("filtered") === initial &&
+          summary("all") === initial,
       );
-      action().click();
+      let drag;
+      if (mounted) {
+        cell(0).click();
+        if (i === 0) retained = await mounted.probe();
+        drag = await mounted.drop();
+      } else action().click();
       if (fillDown) {
         await until(
           () => el("[data-pretable-fill-heading]") === document.activeElement,
@@ -149,19 +171,24 @@ globalThis.rangeFrame = async function (operation, wait, samples) {
       await until(
         () =>
           !el("dialog") &&
-          summary("filtered") === (fillDown ? "400" : "100") &&
-          summary("all") === (fillDown ? "400" : "160") &&
-          cell(fillDown ? 0 : 4) === document.activeElement &&
-          (!fillDown ||
-            [0, 1, 2, 3].every(
-              (id) => cell(id)?.textContent?.trim() === "100",
-            )) &&
-          model.getState().snapshot.visibleDataRowCount === (fillDown ? 5 : 2),
+          summary("filtered") === (fillDown ? filled : "100") &&
+          summary("all") === (fillDown ? filled : "160") &&
+          (mounted
+            ? mounted.correctFrame()
+            : cell(fillDown ? 0 : 4) === document.activeElement &&
+              (!fillDown ||
+                [0, 1, 2, 3].every(
+                  (id) => cell(id)?.textContent?.trim() === "100",
+                ))) &&
+          model.getState().snapshot.visibleDataRowCount ===
+            (fillDown ? rows.length : 2),
       );
-      observations.push({ elapsed: performance.now() - start, delay });
+      // elapsed spans confirmation to the correct frame, including validator delay.
+      observations.push({ elapsed: performance.now() - start, delay, ...drag });
+      if (mounted) await mounted.returnToSource();
       if (i + 1 < samples) el('[data-pretable-site="history-undo"]').click();
     }
-    return observations;
+    return { frames: observations, retained };
   } finally {
     root.unmount();
     container.remove();
