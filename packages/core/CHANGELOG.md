@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.34.0
+
+### Minor Changes
+
+- Enable `rangeEdit.fillHandle` alongside `rangeEdit.fillDown` to drag one selected cell down over up to 15 destinations in a local grid. Release to review, then confirm the changes. One Undo restores the edited values. Existing grids keep their current pointer behavior by default. ([#700](https://github.com/cacheplane/pretable/pull/700))
+
 ## 0.33.0
 
 ### Minor Changes
