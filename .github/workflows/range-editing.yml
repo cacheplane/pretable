@@ -1,7 +1,7 @@
 name: Range editing browser benchmarks
 on:
   push:
-    branches: [blove/fill-down-browser-validation]
+    branches: [blove/fill-down-group-diagnostic]
 permissions:
   contents: read
 jobs:

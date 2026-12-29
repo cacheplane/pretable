@@ -281,6 +281,7 @@ function fixture({ operation, grouped, owner, size }) {
       const review = await session.ready;
       return { session, review };
     });
+    if(open.command>4)performance.mark("slow|"+open.command+"|open|"+mode+"|"+n);
     const { session, review } = open.result;
     if (review)
       check(
@@ -322,9 +323,11 @@ function fixture({ operation, grouped, owner, size }) {
         session.cancel();
       }
       const outcome = await answer;
+      performance.mark("step|submit");
       if (external && outcome.status === "committed") model.setRows(rows);
       return outcome;
     });
+    if(apply.command>4)performance.mark("slow|"+apply.command+"|apply|"+mode+"|"+n);
     const result = apply.result;
     const status = result.reason ?? result.status;
     const after = history.getSnapshot();

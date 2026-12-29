@@ -57,7 +57,7 @@ try {
   console.log(browser.version(), diagnostic ? "diagnostic" : "isolated");
   for (const operation of ["apply", "fillDown"])
     for (const owner of ["model", "rows"])
-      for (const grouped of [false, true]) {
+      for (const grouped of [true]) {
         const page = await browser.newPage();
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
@@ -97,10 +97,22 @@ try {
           () => timeout.reject(Error("Range edit timeout")),
           240000,
         );
+        const trace = await page.context().newCDPSession(page);
+        const events=[];
+        trace.on('Tracing.dataCollected',e=>events.push(...e.value));
+        await trace.send('Tracing.start',{categories:'v8,blink.user_timing,devtools.timeline,disabled-by-default-v8.gc',transferMode:'ReportEvents'});
         const measurements = await Promise.race([
           page.evaluate((input) => globalThis.profile(input), args),
           timeout.promise,
         ]).finally(() => clearTimeout(timer));
+        const complete=new Promise(r=>trace.once('Tracing.tracingComplete',r));
+        await trace.send('Tracing.end');
+        await complete;
+        for(const m of events.filter(e=>e.name.startsWith('slow|'))){
+          const from=m.ts-1000*Number(m.name.split('|')[1]);
+          const nearby=events.filter(e=>e.pid===m.pid && e.tid===m.tid && e.ts>=from-40 && e.ts<=m.ts && (e.dur>=200 || e.name.startsWith('step|'))).map(e=>[e.name,Math.round(e.ts-from),e.dur,e.tdur]);
+          console.log("TRACE",operation,owner,m.name,JSON.stringify(nearby.slice(0,20)));
+        }
         console.log(JSON.stringify({ ...args, ...measurements }));
         assert.deepEqual(errors, []);
         assert(measurements.retained.every((v) => Number.isFinite(v) && v > 0));
