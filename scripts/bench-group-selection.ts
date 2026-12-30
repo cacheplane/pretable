@@ -1,3 +1,4 @@
+import {trace,idle} from "./record-cpu"
 // Build the workspace first. Each scale case owns a fresh model and heap.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -81,6 +82,7 @@ async function fixture(count: number, mode: string) {
       const next = task.step();
       const cpu = process.threadCpuUsage(before);
       const elapsed = (cpu.user + cpu.system) / 1000;
+      trace(action.kind,elapsed,wall);
       maxWall = Math.max(maxWall, performance.now() - wall);
       maxTurn = Math.max(maxTurn, elapsed);
       if (first) commands.push(elapsed);
@@ -102,6 +104,7 @@ async function fixture(count: number, mode: string) {
       await yieldTurn();
     }
   }
+  await idle();
   const cancelStart = performance.now();
   const startCpu = process.threadCpuUsage();
   const cancelled = prepareChecks(current, {

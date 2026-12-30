@@ -1,0 +1,36 @@
+name: Eligibility diagnostics
+on:
+  push:
+    branches: [blove/eligibility-diagnostics-5d8a8d9d]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: ["10002 high-cardinality scattered", "100000 high-cardinality allowed", "1000000 high-cardinality denied", "1000000 closed"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: test "$(git rev-parse HEAD^)" = 5d8a8d9d6eeb131571a96df1a3e18932a67660b8
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          for idle in 0 2000; do
+            set -- ${{ matrix.fixture }}
+            extra=
+            if [ "$#" = 3 ]; then extra=--eligibility; fi
+            for i in $(seq 1 $(( $1 == 1000000 ? 1 : 5 ))); do
+              MODEL_IDLE=$idle node --max-old-space-size=8192 --import tsx scripts/bench-group-selection.ts $extra "$@" --correctness-only
+            done
+          done

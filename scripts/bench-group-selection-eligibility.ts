@@ -1,3 +1,4 @@
+import {trace,idle} from "./record-cpu"
 // The reference set, row model and assertions run outside measured turns.
 import assert from "node:assert/strict";
 import { setImmediate as yieldTurn } from "node:timers/promises";
@@ -125,6 +126,7 @@ export async function eligibilityFixture(
       if (evaluations === "cancel") task.cancel();
       const { user, system } = process.threadCpuUsage(cpu);
       const elapsed = (user + system) / 1000;
+      trace(name,elapsed,turn);
       if (first) commands.push(elapsed);
       sample.turns++;
       sample.cpuMs += elapsed;
@@ -228,6 +230,7 @@ export async function eligibilityFixture(
   }
 
   try {
+    await idle();
     const initial = {
       kind: "report",
       snapshot: snapshot(),
