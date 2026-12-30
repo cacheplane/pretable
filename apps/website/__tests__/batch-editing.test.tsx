@@ -10,10 +10,9 @@ import Demo from "../content/examples/batch-editing/demo";
 
 const button = (name: string) => screen.getByRole("button", { name });
 
-function start() {
+async function start() {
   render(<Demo />);
   const grid = screen.getByRole("grid", { name: "Orders" });
-  fireEvent.click(button("Batch edit"));
 
   async function stage(id: string, column: string, value: string) {
     const cell = grid.querySelector(
@@ -29,24 +28,32 @@ function start() {
   }
 
   async function report(count: number, matching: string, all: string) {
-    await screen.findByText(`${count} of 5 orders`);
-    expect(grid.querySelectorAll("[data-pretable-row-id]")).toHaveLength(count);
-    for (const [name, amount] of [
-      [/Matching orders/, matching],
-      [/All orders/, all],
-    ] as const) {
-      expect(
-        screen
-          .getByRole("table", { name })
-          .querySelector('[data-pretable-summary-column="amount"]'),
-      ).toHaveTextContent(amount);
-    }
+    // The row count can render before the engine publishes both summaries.
+    await waitFor(() => {
+      expect(screen.getByText(`${count} of 5 orders`)).toBeVisible();
+      expect(grid.querySelectorAll("[data-pretable-row-id]")).toHaveLength(
+        count,
+      );
+      for (const [name, amount] of [
+        [/Matching orders/, matching],
+        [/All orders/, all],
+      ] as const) {
+        expect(
+          screen
+            .getByRole("table", { name })
+            .querySelector('[data-pretable-summary-column="amount"]'),
+        ).toHaveTextContent(amount);
+      }
+    });
   }
+
+  await report(5, "$160", "$160");
+  fireEvent.click(button("Batch edit"));
   return { grid, stage, report };
 }
 
 test("five orders stay in the saved report through review, then one Undo restores every field", async () => {
-  const { grid, stage, report } = start();
+  const { grid, stage, report } = await start();
   await report(5, "$160", "$160");
   await stage("0002", "status", "Ready");
   await stage("0003", "amount", "55");
@@ -70,7 +77,7 @@ test("five orders stay in the saved report through review, then one Undo restore
 });
 
 test("discarding a conflict preserves the incoming saved amount", async () => {
-  const { stage, report } = start();
+  const { stage, report } = await start();
   await stage("0003", "amount", "55");
   fireEvent.click(button("Review 1 change"));
   fireEvent.click(button("Simulate update to 0003"));
@@ -83,7 +90,7 @@ test("discarding a conflict preserves the incoming saved amount", async () => {
 });
 
 test("an invalid amount cannot be filtered out or updated before Escape", async () => {
-  const { grid, report } = start();
+  const { grid, report } = await start();
   const filter = screen.getByRole("combobox", { name: "Order filter" });
   const update = button("Simulate update to 0003");
   fireEvent.doubleClick(

@@ -568,7 +568,10 @@ function batchReplacements<
     for (let index = 0; index < next.length; index++) {
       const row = next[index]!;
       const previousRow = previous[index]!;
-      if (row === previousRow) continue;
+      // SameValue can accept identical references without inspecting the
+      // objects for NaN. Strict equality on V8 visits even unchanged rows,
+      // which is costly when their objects are scattered across the heap.
+      if (Object.is(row, previousRow)) continue;
       if (changed.length === 16 || !row || typeof row !== "object") return;
       changed.push({ index, previousRow, row });
     }
