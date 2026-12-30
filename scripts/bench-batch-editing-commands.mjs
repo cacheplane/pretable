@@ -105,7 +105,9 @@ async function fixture(length, validate) {
     access,
     // The React owner retains its current rows prop until the next commit.
     props: rowsOwner ? rows : undefined,
-    materialize: () => current.flat(),
+    // Concatenating these dense, one-level pages into a fresh array avoids
+    // the temporary backing stores observed with flat() on Node 24.
+    materialize: () => [].concat(...current),
     verify(n) {
       const s = snapshot();
       const delta = n ? (n - 1) * 35 : 0;
