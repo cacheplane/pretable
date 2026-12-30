@@ -4,11 +4,11 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14015/badge)](https://www.bestpractices.dev/projects/14015)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb.svg)](./LICENSE)
 
-Pretable is a React data grid for teams rendering live, high-signal data: a
-portfolio cockpit where prices tick beside an AI analyst's streaming commentary,
-agent transcripts, eval results, support queues, and other workflows that mix
-dense numbers with wrapped, variable-height text where fixed-height rows break
-down.
+Pretable is the data grid for agents. It is a React grid for teams rendering
+live, high-signal data: a portfolio cockpit where prices tick beside an AI
+analyst's streaming commentary, agent transcripts, eval results, support queues,
+and other workflows that mix dense numbers with wrapped, variable-height text
+where fixed-height rows break down.
 
 It focuses on wrapped text, variable row heights, column virtualization,
 streaming-compatible updates, keyboard/selection primitives, and a small public

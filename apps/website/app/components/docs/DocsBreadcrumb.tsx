@@ -1,4 +1,7 @@
+import Link from "next/link";
+
 import { docsNav } from "../../docs/_nav";
+import { Chevron } from "../ui/icons";
 
 export interface DocsBreadcrumbItem {
   name: string;
@@ -42,17 +45,29 @@ export function DocsBreadcrumb({
   }
 
   return (
-    <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-dim">
-      {group.name}
-      {page ? (
-        <>
-          {" "}
-          <span aria-hidden="true">›</span>{" "}
-          <span className="text-text-secondary normal-case tracking-normal">
-            {page.name}
-          </span>
-        </>
-      ) : null}
-    </p>
+    <nav aria-label="Breadcrumb">
+      <ol className="flex flex-wrap items-center gap-1.5 text-caption text-muted">
+        {page ? (
+          <>
+            <li>
+              <Link
+                className="rounded-input text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline"
+                href={group.path}
+              >
+                {group.name}
+              </Link>
+            </li>
+            <li aria-hidden="true">
+              <Chevron size={14} />
+            </li>
+            <li aria-current="page" className="text-ink">
+              {page.name}
+            </li>
+          </>
+        ) : (
+          <li aria-current="page">{group.name}</li>
+        )}
+      </ol>
+    </nav>
   );
 }

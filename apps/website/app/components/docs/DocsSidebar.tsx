@@ -2,32 +2,49 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useId, useRef } from "react";
 
 import { docsNav } from "../../docs/_nav";
+import { cx } from "../ui/cx";
+import { keepInView } from "./keepInView";
 
+/**
+ * The docs section list. The desktop sidebar and the drawer both render it.
+ * Rows are 44px in the drawer (below 1024px) and 36px in the sidebar.
+ */
 export function DocsSidebar() {
   const pathname = usePathname();
+  const id = useId();
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    keepInView(navRef.current?.querySelector('[aria-current="page"]'));
+  }, [pathname]);
+
   return (
-    <nav aria-label="Docs sections" className="flex flex-col">
-      {docsNav.map((group) => (
-        <div key={group.title} className="pt-5 first:pt-0">
-          <p className="px-3 pb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-text-dim">
+    <nav aria-label="Docs sections" ref={navRef}>
+      {docsNav.map((group, index) => (
+        <div className="pt-7 first:pt-0" key={group.title}>
+          <p
+            className="px-3 pb-1.5 text-caption font-semibold text-ink"
+            id={`${id}-${index}`}
+          >
             {group.title}
           </p>
-          <ul className="flex flex-col">
+          <ul aria-labelledby={`${id}-${index}`}>
             {group.items.map((item) => {
               const active = pathname === item.href;
               return (
                 <li key={item.href}>
                   <Link
-                    href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={[
-                      "block py-1.5 pl-3 text-[13px] border-l",
+                    className={cx(
+                      "flex min-h-11 items-center rounded-input px-3 text-caption no-underline transition-colors duration-150 lg:min-h-9",
                       active
-                        ? "border-l-2 -ml-px border-l-accent text-accent font-medium"
-                        : "border-l-rule-soft text-text-secondary hover:text-text-primary hover:border-l-rule",
-                    ].join(" ")}
+                        ? "bg-accent-tint font-medium text-ink"
+                        : "text-secondary hover:bg-surface-hover hover:text-ink",
+                    )}
+                    href={item.href}
                   >
                     {item.title}
                   </Link>

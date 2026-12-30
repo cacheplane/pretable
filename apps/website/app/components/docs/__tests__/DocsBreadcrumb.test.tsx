@@ -28,6 +28,7 @@ describe("DocsBreadcrumb", () => {
       expect(items).toEqual([{ name: sectionTitle, path: root.href }]);
       expect(container.textContent).toBe(sectionTitle);
       expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
+      expect(container.querySelector("a")).toBeNull();
     },
   );
 
@@ -51,7 +52,13 @@ describe("DocsBreadcrumb", () => {
         path: "/docs/grid/pretable-component",
       },
     ]);
-    expect(screen.getByText(/Grid/)).toBeInTheDocument();
-    expect(screen.getByText(/Pretable component/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Grid" })).toHaveAttribute(
+      "href",
+      "/docs/grid",
+    );
+    expect(screen.getByText("Pretable component")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 });

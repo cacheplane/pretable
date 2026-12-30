@@ -1,40 +1,42 @@
 import Link from "next/link";
 
 import type { PrevNext } from "../../../lib/docs/prev-next";
+import { cx } from "../ui/cx";
+import { Arrow } from "../ui/icons";
+
+const CARD =
+  "flex min-w-0 flex-col gap-1 rounded-docs-card bg-surface p-5 text-ink no-underline transition-colors duration-150 hover:bg-surface-hover";
+const LABEL = "flex items-center gap-1.5 text-caption text-muted";
+const TITLE = "text-ui font-semibold wrap-anywhere";
 
 export function DocsPrevNext({ prev, next }: PrevNext) {
   if (!prev && !next) return null;
   return (
     <nav
       aria-label="Page navigation"
-      className="mt-12 flex items-center justify-between gap-4 border-t border-rule pt-6"
+      className="mt-16 grid gap-card-gap sm:grid-cols-2"
     >
       {prev ? (
-        <Link
-          href={prev.href}
-          className="group flex flex-col text-text-secondary hover:text-text-primary"
-        >
-          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-dim">
-            ← Prev
+        <Link className={CARD} href={prev.href}>
+          <span className={LABEL}>
+            <Arrow className="rotate-180" size={16} />
+            Previous
           </span>
-          <span className="font-display text-[14px]">{prev.title}</span>
+          <span className={TITLE}>{prev.title}</span>
         </Link>
-      ) : (
-        <span />
-      )}
+      ) : null}
       {next ? (
         <Link
+          className={cx(CARD, "sm:col-start-2 sm:items-end sm:text-right")}
           href={next.href}
-          className="group flex flex-col items-end text-text-secondary hover:text-text-primary"
         >
-          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-dim">
-            Next →
+          <span className={LABEL}>
+            Next
+            <Arrow size={16} />
           </span>
-          <span className="font-display text-[14px]">{next.title}</span>
+          <span className={TITLE}>{next.title}</span>
         </Link>
-      ) : (
-        <span />
-      )}
+      ) : null}
     </nav>
   );
 }

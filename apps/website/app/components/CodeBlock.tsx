@@ -1,28 +1,38 @@
 import { codeToHtml } from "shiki";
 
+import { CODE_THEME } from "../../lib/docs/code-theme";
+
 interface CodeBlockProps {
   code: string;
   lang?: string;
+  /** Shown above the code, inside the panel. */
+  filename?: string;
 }
 
-// Server-side shiki highlight. Renders pre-highlighted HTML inside the React
-// tree — no client JS for highlighting. The wrapping <div> applies the cool-slate
-// container styling so MDX <pre> blocks and the landing's <CodeExample> share
-// one visual treatment.
-//
-// CONSTRAINT: do NOT add request-context APIs (cookies(), headers(), draftMode())
-// here. CodeExample evaluates this once at module load (top-level await on a
-// static snippet) — request context is unavailable there. If a future caller
-// needs request-aware highlighting, fork into a separate component.
-export async function CodeBlock({ code, lang = "tsx" }: CodeBlockProps) {
+/**
+ * Highlighted code on the ink panel, rendered on the server. The theme is
+ * the docs one; its own background is dropped for the panel's.
+ */
+export async function CodeBlock({
+  code,
+  lang = "tsx",
+  filename,
+}: CodeBlockProps) {
   const html = await codeToHtml(code.trimEnd(), {
     lang,
-    theme: "github-light",
+    theme: CODE_THEME,
   });
   return (
-    <div
-      className="overflow-x-auto rounded-[6px] border border-grid-rule bg-grid-bg p-4 font-mono text-[13px] leading-[1.6] [&_pre]:m-0 [&_pre]:bg-transparent [&_code]:bg-transparent"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <div className="min-w-0 overflow-hidden rounded-code bg-code-bg text-code-fg">
+      {filename ? (
+        <p className="px-5 pt-4 font-mono text-code text-rule-strong md:px-6">
+          {filename}
+        </p>
+      ) : null}
+      <div
+        className="font-mono text-code [&_code]:font-mono [&_pre]:m-0 [&_pre]:overflow-x-auto [&_pre]:bg-transparent! [&_pre]:px-5 [&_pre]:py-4 [&_pre]:outline-offset-[-4px] md:[&_pre]:px-6 md:[&_pre]:py-5"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </div>
   );
 }

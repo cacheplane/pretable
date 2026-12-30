@@ -2,60 +2,56 @@
 
 import { PretableSurface } from "@pretable/react";
 import { useMemo } from "react";
-import { TOTAL_CELLS, makeScaleColumns, makeScaleRows } from "./scaleData";
+
+import { DemoStage } from "../ui/Panel";
+import { makeScaleColumns, makeScaleRows, TOTAL_CELLS } from "./scaleData";
+import { SHOWCASE_GRID_HEIGHT, SHOWCASE_STAGE_HEIGHT } from "./stage";
 import { useInView } from "./useInView";
 import { useRenderedCellCount } from "./useRenderedCellCount";
 
-const VIEWPORT_HEIGHT = 420;
-
 export function ScaleGrid() {
   const [mountRef, inView] = useInView<HTMLDivElement>();
+  const { ref, count } = useRenderedCellCount(inView);
   return (
-    <div ref={mountRef} className="w-full">
-      {inView ? (
-        <ScaleGridLive />
-      ) : (
-        <div
-          aria-hidden
-          style={{ height: VIEWPORT_HEIGHT + 32 }}
-          className="w-full rounded-[8px] border border-rule bg-bg-card"
-        />
-      )}
+    <div className="min-w-0" ref={mountRef}>
+      <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
+        <div className="h-full" ref={ref}>
+          {inView ? <ScaleSurface /> : null}
+        </div>
+      </DemoStage>
+      <p
+        className="mt-3 flex min-h-11 items-center text-caption text-muted tabular-nums"
+        data-testid="scale-counter"
+      >
+        <span>
+          <strong className="font-semibold text-ink">
+            {TOTAL_CELLS.toLocaleString("en-US")}
+          </strong>{" "}
+          cells in the model,{" "}
+          <strong
+            className="font-semibold text-ink"
+            data-testid="scale-dom-count"
+          >
+            {count.toLocaleString("en-US")}
+          </strong>{" "}
+          in the page right now
+        </span>
+      </p>
     </div>
   );
 }
 
-function ScaleGridLive() {
+function ScaleSurface() {
   const rows = useMemo(() => makeScaleRows(), []);
   const columns = useMemo(() => makeScaleColumns(), []);
-  const { ref, count } = useRenderedCellCount();
   return (
-    <>
-      <p
-        data-testid="scale-counter"
-        className="mb-3 font-mono text-[13px] text-text-secondary"
-      >
-        <strong className="text-text-primary">
-          {TOTAL_CELLS.toLocaleString("en-US")}
-        </strong>{" "}
-        cells in the model ·{" "}
-        <strong className="text-accent" data-testid="scale-dom-count">
-          {count.toLocaleString("en-US")}
-        </strong>{" "}
-        rendered in the DOM
-      </p>
-      <div
-        ref={ref}
-        className="overflow-hidden rounded-[8px] border border-rule"
-      >
-        <PretableSurface
-          ariaLabel="Virtualized 2,500 by 500 grid"
-          columns={columns}
-          getRowId={(row) => row.i}
-          rows={rows}
-          viewportHeight={VIEWPORT_HEIGHT}
-        />
-      </div>
-    </>
+    <PretableSurface
+      ariaLabel="Virtualized 2,500 by 500 grid"
+      columns={columns}
+      getRowId={(row) => row.i}
+      rows={rows}
+      toolPanel={false}
+      viewportHeight={SHOWCASE_GRID_HEIGHT}
+    />
   );
 }

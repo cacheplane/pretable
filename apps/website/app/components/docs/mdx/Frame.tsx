@@ -8,10 +8,12 @@ export function Frame({
   children: ReactNode;
 }) {
   return (
-    <figure className="my-6 rounded-md border border-rule bg-bg-card/40 p-3">
-      <div className="overflow-hidden rounded-[4px]">{children}</div>
+    <figure className="my-6 rounded-docs-card bg-surface p-2">
+      <div className="overflow-hidden rounded-menu border border-rule bg-page">
+        {children}
+      </div>
       {caption && (
-        <figcaption className="mt-2 text-center font-mono text-[11px] text-text-dim">
+        <figcaption className="px-4 pt-3 pb-2 text-center text-caption text-muted">
           {caption}
         </figcaption>
       )}

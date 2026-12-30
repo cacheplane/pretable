@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openDrawer, waitForGridReady } from "./helpers";
+import { waitForGridReady, waitForHomeReady } from "./helpers";
 
 const VIEWPORTS = [
   { name: "iphone-se", width: 320, height: 568 },
@@ -45,12 +45,15 @@ async function expectLegendInsideBezel(page: Page, where: string) {
   expect(legend.x + legend.width, detail).toBeLessThanOrEqual(
     bezel.x + bezel.width + 0.5,
   );
-  // In frame is not the same as on top. On a short viewport the grid is held at
-  // FALLBACK_VIEWPORT_HEIGHT and overflows the pane above; the pane clips it,
-  // but a box test alone would not notice if it painted over the strip instead.
+  // In frame is not the same as on top: a grid taller than its stage would be
+  // clipped by it, and a box test alone would not notice if it painted over the
+  // legend instead.
   const topmost = await page.evaluate((sel) => {
     const el = document.querySelector(sel);
     if (!el) return "missing";
+    // The hero sits below the fold on small screens, and only points inside the
+    // window can be hit-tested.
+    el.scrollIntoView({ block: "center", behavior: "instant" });
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
     return hit?.closest(sel) ? "legend" : (hit?.tagName ?? "none");
@@ -68,7 +71,7 @@ async function captureConsoleErrors(page: Page): Promise<string[]> {
 }
 
 for (const vp of VIEWPORTS) {
-  test(`${vp.name} (${vp.width}x${vp.height}): cold load + drawer open`, async ({
+  test(`${vp.name} (${vp.width}x${vp.height}): cold load to footer`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -80,10 +83,9 @@ for (const vp of VIEWPORTS) {
     await expect(page.locator("[data-pretable-scroll-viewport]")).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.locator("[data-testid='drawer-handle']")).toBeVisible();
 
-    // Top control bar visible
-    await expect(page.locator("[role='toolbar']")).toBeVisible();
+    // The stream controls are up and live
+    await waitForHomeReady(page);
 
     // Wait 3 seconds to let the rAF loop run
     await page.waitForTimeout(3_000);
@@ -97,31 +99,22 @@ for (const vp of VIEWPORTS) {
       fullPage: false,
     });
 
-    // Open drawer
-    await openDrawer(page);
+    // Nothing makes the page itself scroll sideways.
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
 
-    // Wait for slide animation
-    await page.waitForTimeout(500);
-
-    // Drawer assertions
-    await expect(page.getByText(/built in bend, or\./i)).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /show the grid/i }),
-    ).toBeVisible();
-
-    // Capture open-drawer screenshot
+    // The rest of the page is ordinary scroll, down to the footer.
+    await page.getByText(/built in bend, or\./i).scrollIntoViewIfNeeded();
+    await expect(page.getByText(/built in bend, or\./i)).toBeInViewport();
     await page.screenshot({
-      path: testInfo.outputPath(`drawer-open-${vp.name}.png`),
+      path: testInfo.outputPath(`footer-${vp.name}.png`),
       fullPage: false,
     });
-
-    // Close drawer via "Show the grid" button
-    await page.getByRole("button", { name: /show the grid/i }).click();
-    await expect(page.locator("html")).toHaveAttribute(
-      "data-drawer",
-      "closed",
-      { timeout: 2_000 },
-    );
 
     // Final error check
     expect(

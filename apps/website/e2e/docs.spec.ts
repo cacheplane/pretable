@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { openDocsMenu, openDocsSearch } from "./helpers";
+import { openDocsMenu, openDocsSearch, waitForDocsReady } from "./helpers";
 
 test("docs page renders sidebar with active state", async ({ page }) => {
   await page.goto("/docs/grid/pretable-component", {
@@ -125,8 +125,92 @@ test("HTTP Link rel=llms-txt header on /docs/*", async ({ request }) => {
   expect(link).toMatch(/<\/llms\.txt>;\s*rel="llms-txt"/);
 });
 
+test("the sidebar's search button opens the palette, and a result opens its page", async ({
+  page,
+}) => {
+  await page.goto("/docs/grid", { waitUntil: "domcontentloaded" });
+  await waitForDocsReady(page);
+  await page
+    .getByRole("complementary")
+    .getByRole("button", { name: "Search docs" })
+    .click();
+  const field = page.getByRole("dialog").getByRole("combobox");
+  await expect(field).toBeFocused();
+  await field.fill("clipboard");
+  await expect(
+    page.getByRole("option", { name: /^Clipboard/, selected: true }),
+  ).toBeVisible();
+  await field.press("Enter");
+  await expect(page).toHaveURL(/\/docs\/grid\/clipboard$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the breadcrumb links to the section", async ({ page }) => {
+  await page.goto("/docs/grid/filtering", { waitUntil: "domcontentloaded" });
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+    "Filtering",
+  );
+  await expect(breadcrumb.getByRole("link", { name: "Grid" })).toHaveAttribute(
+    "href",
+    "/docs/grid",
+  );
+});
+
+test("the table of contents marks the section a link jumps to, below the header", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/docs/grid/filtering", { waitUntil: "domcontentloaded" });
+  await waitForDocsReady(page);
+  const toc = page.getByRole("navigation", { name: "On this page" });
+  // The second one, which is far enough down for the page to have to move.
+  const link = toc.getByRole("link").nth(1);
+  const slug = (await link.getAttribute("href"))!.slice(1);
+  await link.click();
+  await expect(link).toHaveAttribute("aria-current", "location");
+  await expect(toc.locator("[aria-current]")).toHaveCount(1);
+
+  const headerBottom = await page
+    .getByRole("banner")
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  const headingTop = () =>
+    page.evaluate(
+      (id) => document.getElementById(id)!.getBoundingClientRect().top,
+      slug,
+    );
+  await expect.poll(headingTop).toBeGreaterThanOrEqual(headerBottom);
+  await expect.poll(headingTop).toBeLessThan(headerBottom + 60);
+});
+
 test("mobile menu drawer opens on small viewport", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/docs", { waitUntil: "domcontentloaded" });
-  await openDocsMenu(page);
+  const dialog = await openDocsMenu(page);
+
+  // It is the only menu, so it carries the site's links too.
+  await expect(
+    dialog.getByRole("navigation", { name: "Docs sections" }),
+  ).toBeVisible();
+  await expect(
+    dialog
+      .getByRole("navigation", { name: "Site" })
+      .getByRole("link", { name: "Bench" }),
+  ).toBeInViewport();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Menu" })).toBeFocused();
+});
+
+test("phones get one menu and a visible search button", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/docs/grid", { waitUntil: "domcontentloaded" });
+  await waitForDocsReady(page);
+  await expect(page.getByRole("button", { name: "Menu" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open site navigation" }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Search docs" }).click();
+  await expect(page.getByRole("dialog").getByRole("combobox")).toBeFocused();
 });

@@ -11,16 +11,24 @@ export function DocsPageHeader({
   path: string;
 }) {
   return (
-    <header className="mb-8">
-      <DocsBreadcrumb path={path} title={title} />
-      <h1 className="mt-3 font-display text-[36px] leading-[1.05] tracking-[-0.025em] text-text-primary">
-        {title}
-      </h1>
-      <div className="mt-3 flex items-start justify-between gap-4">
-        <p className="font-display text-[15px] leading-[1.55] text-text-secondary">
-          {description}
-        </p>
+    <header className="mb-10">
+      {/* Below 1024px the docs toolbar says where the page is. */}
+      <div className="hidden lg:block">
+        <DocsBreadcrumb path={path} title={title} />
+      </div>
+      <h1 className="text-h2 lg:mt-2">{title}</h1>
+      <p className="mt-3 text-[17px] leading-[1.55] text-pretty text-secondary">
+        {description}
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
         <CopyPageButton path={path} />
+        {/* Not next/link: the .md route is a file, and Link would prefetch it. */}
+        <a
+          className="inline-flex min-h-11 items-center rounded-input text-caption font-semibold text-accent-strong no-underline underline-offset-[3px] hover:text-accent-strong-hover hover:underline"
+          href={`${path}.md`}
+        >
+          View as Markdown
+        </a>
       </div>
     </header>
   );

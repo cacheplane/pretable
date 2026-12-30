@@ -19,6 +19,7 @@ import {
 import type { PretableSelectionState } from "@pretable/core";
 
 import { useControlState } from "./heroGrid/controlState";
+import { LoadControls } from "./heroGrid/LoadControls";
 import { makePositionColumns } from "./heroGrid/positionColumns";
 import { withDerivedWeights } from "./heroGrid/positions-math";
 import {
@@ -32,7 +33,7 @@ import { createPortfolioReplay } from "./heroGrid/replay-engine";
 import { PortfolioSummary } from "./heroGrid/PortfolioSummary";
 import { startingPositions } from "./heroGrid/roster";
 import type { PositionRow } from "./heroGrid/types";
-import styles from "./heroGrid/heroGrid.module.css";
+import { DemoStage, Panel } from "./ui/Panel";
 
 type HeroSurfaceGrid = PretableSurfaceGrid<
   PositionRow,
@@ -40,12 +41,18 @@ type HeroSurfaceGrid = PretableSurfaceGrid<
   ReturnType<typeof makePositionColumns>
 >;
 
-const FALLBACK_VIEWPORT_HEIGHT = 520;
+/**
+ * Fixed per breakpoint, so the stream never moves the page. The grid is told
+ * its height in px, so it is measured off the stage after mount; until then it
+ * renders at the md size and the stage clips it.
+ */
+const STAGE_HEIGHT = { base: 460, md: 520, lg: 560 };
+const INITIAL_VIEWPORT_HEIGHT = 520;
 /** How long the paste summary stays up before clearing itself. */
 const PASTE_SUMMARY_MS = 5000;
 
 export function HeroGrid() {
-  const { ratePerSec, isPlaying } = useControlState();
+  const { ratePerSec, isPlaying, setIsOnScreen } = useControlState();
   const [rows, setRows] = useState<PositionRow[]>([]);
   const replayRef = useRef<ReturnType<typeof createPortfolioReplay> | null>(
     null,
@@ -104,32 +111,32 @@ export function HeroGrid() {
   const pasteSummaryTimerRef = useRef<number | null>(null);
   const editedQtyByIdRef = useRef<Map<string, number>>(new Map());
 
-  // Measured on `.heroGridPane` — the box the GRID gets — not on
-  // `.heroSurface`, which also has to hold the affordance legend beneath it.
-  // `viewportHeight` pins the grid's height exactly, so handing it the surface's
-  // height left no room for the legend and pushed it past the bezel, which is
-  // `overflow: hidden`. The pane is `flex: 1 1 0` under a `flex: 0 0 auto`
-  // legend, so what we measure here is already net of the legend and cannot be
-  // grown by the grid we size from it.
-  const gridPaneRef = useRef<HTMLDivElement>(null);
-  const [viewportHeight, setViewportHeight] = useState(
-    FALLBACK_VIEWPORT_HEIGHT,
-  );
+  const panelRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [viewportHeight, setViewportHeight] = useState(INITIAL_VIEWPORT_HEIGHT);
   useLayoutEffect(() => {
-    const el = gridPaneRef.current;
+    const el = stageRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const measure = () => {
-      const next = Math.max(
-        FALLBACK_VIEWPORT_HEIGHT,
-        Math.round(el.clientHeight),
-      );
-      setViewportHeight((prev) => (prev === next ? prev : next));
+      if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
     };
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
+
+  // Stop ticking once the reader has scrolled well past.
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsOnScreen(entry.isIntersecting),
+      { rootMargin: "400px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [setIsOnScreen]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -354,49 +361,49 @@ export function HeroGrid() {
   }, [selection]);
 
   return (
-    <section className={`hero ${styles.heroBackdrop}`}>
-      <div className={styles.heroBezel} data-testid="hero-bezel">
-        <div className={styles.heroSplit}>
-          <div className={styles.heroSurface}>
-            <div className={styles.heroGridPane} ref={gridPaneRef}>
-              <PretableSurface
-                ariaLabel="Live portfolio positions"
-                beforeRowChange={handleBeforeRowChange}
-                columns={columns}
-                copyWithHeaders
-                // Enabled but EMPTY on arrival. First paint stays the flat
-                // streaming book — the hero's actual job — and the panel's own
-                // "Drag a column here to group by it" invites the gesture, so a
-                // visitor discovers grouping by performing it. The strip consumes
-                // from `viewportHeight` rather than adding to it, so the bezel
-                // below is bit-for-bit where it was.
-                groupPanel={{ enabled: true }}
-                groupColumn={{ header: "Group" }}
-                model={rowModel}
-                onGridReady={(grid) => {
-                  gridRef.current = grid;
-                }}
-                onPaste={handlePaste}
-                onSelectionChange={handleSelectionChange}
-                rowSelectionColumn={{ enabled: true, headerCheckbox: true }}
-                viewportHeight={viewportHeight}
-              />
-            </div>
-            <p className={styles.legend} data-testid="hero-legend">
-              double-click to edit · drag to select · ⌘C copy · ⌘V paste into
-              Qty · funnel to filter · drag a header up to group
-            </p>
-          </div>
-          <div className={styles.heroSidebar}>
-            <PortfolioSummary
-              rows={rows}
-              selection={selection}
-              copied={copied}
-              paste={pasteSummary}
+    <div data-testid="hero-bezel" ref={panelRef}>
+      <Panel toolbar={<LoadControls />}>
+        <DemoStage height={STAGE_HEIGHT}>
+          <div className="h-full" ref={stageRef}>
+            <PretableSurface
+              ariaLabel="Live portfolio positions"
+              beforeRowChange={handleBeforeRowChange}
+              columns={columns}
+              copyWithHeaders
+              // Enabled but empty on arrival. First paint stays the flat
+              // streaming book, and the panel's own "Drag a column here to
+              // group by it" invites the gesture. The strip consumes from
+              // `viewportHeight` rather than adding to it.
+              groupPanel={{ enabled: true }}
+              groupColumn={{ header: "Group" }}
+              model={rowModel}
+              onGridReady={(grid) => {
+                gridRef.current = grid;
+              }}
+              onPaste={handlePaste}
+              onSelectionChange={handleSelectionChange}
+              rowSelectionColumn={{ enabled: true, headerCheckbox: true }}
+              toolPanel={false}
+              viewportHeight={viewportHeight}
             />
           </div>
-        </div>
-      </div>
-    </section>
+        </DemoStage>
+        <PortfolioSummary
+          copied={copied}
+          paste={pasteSummary}
+          rows={rows}
+          selection={selection}
+        />
+        <p
+          className="px-3 pb-2 text-caption text-muted"
+          data-testid="hero-legend"
+        >
+          Double-click a quantity to edit it. Drag to select, then ⌘C to copy or
+          ⌘V to paste into Qty. Use a funnel to filter, or drag a header up to
+          group. The market data is synthetic and illustrative, not investment
+          advice.
+        </p>
+      </Panel>
+    </div>
   );
 }

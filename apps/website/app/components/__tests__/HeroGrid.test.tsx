@@ -109,7 +109,7 @@ describe("HeroGrid", () => {
 
   it("mentions paste in the legend", () => {
     renderHeroGrid();
-    expect(screen.getByText(/⌘V paste into\s+Qty/i)).toBeInTheDocument();
+    expect(screen.getByText(/⌘V to paste into\s+Qty/i)).toBeInTheDocument();
   });
 
   it("survives a StrictMode remount", () => {

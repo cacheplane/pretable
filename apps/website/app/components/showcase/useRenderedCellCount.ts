@@ -11,9 +11,10 @@ export function countCells(el: Element): number {
  * Tracks how many `[data-pretable-cell]` nodes are in the DOM inside the
  * returned ref's element, updating live (rAF-throttled) as the grid scrolls
  * and virtualizes. Does an initial synchronous count on mount plus a settle
- * pass on the next tick (grid rows mount after this effect).
+ * pass on the next tick (grid rows mount after this effect). Pass `mounted` when
+ * the grid arrives later than this hook does.
  */
-export function useRenderedCellCount(): {
+export function useRenderedCellCount(mounted = true): {
   ref: RefObject<HTMLDivElement | null>;
   count: number;
 } {
@@ -22,10 +23,14 @@ export function useRenderedCellCount(): {
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !mounted) return;
     const recount = () => setCount(countCells(el));
     recount();
     const settle = setTimeout(recount, 0);
+    // The model builds large tables in slices, so the first rows can land later
+    // than the next tick. A row arriving is a direct signal.
+    const observer = new MutationObserver(recount);
+    observer.observe(el, { childList: true, subtree: true });
 
     let raf = 0;
     const onScroll = () => {
@@ -41,10 +46,11 @@ export function useRenderedCellCount(): {
 
     return () => {
       clearTimeout(settle);
+      observer.disconnect();
       el.removeEventListener("scroll", onScroll, true);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [mounted]);
 
   return { ref, count };
 }

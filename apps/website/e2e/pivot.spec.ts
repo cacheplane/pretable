@@ -285,11 +285,11 @@ test("replaces stale records, explains excluded amounts and withdraws access", a
   await cell(/^West, Q2,/).click();
   await expect(dialog.getByText(filters, { exact: true })).toBeVisible();
   await expect(dialog.locator("tbody tr")).toHaveCount(3);
-  // The article uses a scrollable block table and display headings. Keep
+  // The article puts its tables in a scroll box and spaces its headings. Keep
   // those styles on prose and let the component style its own records.
-  await expect(page.locator(".docs-prose table").first()).toHaveCSS(
-    "display",
-    "block",
+  await expect(page.locator(".docs-prose .docs-table").first()).toHaveCSS(
+    "overflow-x",
+    "auto",
   );
   await expect(dialog.getByRole("heading")).toHaveCSS("margin-top", "0px");
   await expect(dialog.locator("p")).toHaveCSS("margin-top", "16px");

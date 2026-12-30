@@ -5,5 +5,5 @@ export default defineExample({
   description:
     "Review the top priority, fill the cells below it and undo the changes together.",
   files: ["PriorityGrid.tsx", "orders.ts", "orders.module.css"],
-  height: 480,
+  height: 504,
 });

@@ -2,57 +2,52 @@
 
 import { PretableSurface } from "@pretable/react";
 import { useMemo, useState } from "react";
-import { LAYOUT_ROWS, makeLayoutColumns } from "./columnLayoutData";
-import { useInView } from "./useInView";
 
-const VIEWPORT_HEIGHT = 360;
+import { Button } from "../ui/Button";
+import { DemoStage } from "../ui/Panel";
+import { LAYOUT_ROWS, makeLayoutColumns } from "./columnLayoutData";
+import { SHOWCASE_GRID_HEIGHT, SHOWCASE_STAGE_HEIGHT } from "./stage";
+import { useInView } from "./useInView";
 
 export function ColumnLayoutGrid() {
   const [mountRef, inView] = useInView<HTMLDivElement>();
+  const [resetKey, setResetKey] = useState(0);
   return (
-    <div ref={mountRef} className="w-full">
-      {inView ? (
-        <ColumnLayoutGridLive />
-      ) : (
-        <div
-          aria-hidden
-          style={{ height: VIEWPORT_HEIGHT + 44 }}
-          className="w-full rounded-[8px] border border-rule bg-bg-card"
-        />
-      )}
+    <div className="min-w-0" ref={mountRef}>
+      <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
+        {inView ? <LayoutSurface key={resetKey} /> : null}
+      </DemoStage>
+      <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-caption text-muted">
+          Drag a column edge to resize, or a header to reorder.
+        </p>
+        <Button
+          data-testid="reset-layout"
+          onClick={() => setResetKey((key) => key + 1)}
+          variant="outline"
+        >
+          Reset layout
+        </Button>
+      </div>
     </div>
   );
 }
 
-function ColumnLayoutGridLive() {
-  const columns = useMemo(() => makeLayoutColumns(), []);
-  const [resetKey, setResetKey] = useState(0);
+function LayoutSurface() {
+  // Two pinned columns are wider than a phone, so a phone pins only the first.
+  // Read once: this only ever mounts in the browser.
+  const [compact] = useState(
+    () => window.matchMedia?.("(max-width: 767px)").matches ?? false,
+  );
+  const columns = useMemo(() => makeLayoutColumns({ compact }), [compact]);
   return (
-    <>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="font-mono text-[13px] text-text-secondary">
-          drag a column border to resize · drag a header to reorder · symbol is
-          pinned left, the note column right
-        </p>
-        <button
-          type="button"
-          data-testid="reset-layout"
-          onClick={() => setResetKey((k) => k + 1)}
-          className="rounded-[6px] border border-rule px-3 py-1.5 font-mono text-[12px] text-text-primary hover:bg-bg-card"
-        >
-          Reset layout
-        </button>
-      </div>
-      <div className="overflow-hidden rounded-[8px] border border-rule">
-        <PretableSurface
-          key={resetKey}
-          ariaLabel="Resizable, reorderable columns"
-          columns={columns}
-          getRowId={(row) => row.id}
-          rows={LAYOUT_ROWS}
-          viewportHeight={VIEWPORT_HEIGHT}
-        />
-      </div>
-    </>
+    <PretableSurface
+      ariaLabel="Resizable, reorderable columns"
+      columns={columns}
+      getRowId={(row) => row.id}
+      rows={LAYOUT_ROWS}
+      toolPanel={false}
+      viewportHeight={SHOWCASE_GRID_HEIGHT}
+    />
   );
 }

@@ -92,7 +92,8 @@ describe("docs catch-all page", () => {
         item: "https://pretable.ai/docs/grid",
       },
     ]);
-    expect(container.querySelector("header p")?.textContent).toBe("Grid");
-    expect(container.querySelector('header p [aria-hidden="true"]')).toBeNull();
+    const visible = container.querySelector('nav[aria-label="Breadcrumb"]');
+    expect(visible?.textContent).toBe("Grid");
+    expect(visible?.querySelector('[aria-hidden="true"]')).toBeNull();
   });
 });

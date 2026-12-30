@@ -1,25 +1,37 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 
 import { JsonLd } from "../../lib/seo/JsonLd";
+import { BENCH_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
+import { buildPageSchema, resolvePageMetadata } from "../../lib/seo/page";
+import { DefinitionRows } from "../components/landing/DefinitionRows";
+import { GridTable } from "../components/landing/GridTable";
 import {
-  buildPageSchema,
-  resolvePageMetadata,
-  type PageDescriptor,
-} from "../../lib/seo/page";
-
-export const BENCH_PAGE_DESCRIPTOR: PageDescriptor = {
-  title: "Bench results — pretable",
-  description:
-    "Compare pretable with AG Grid Community, TanStack Table, and MUI X DataGrid Community on wrapped-text scroll, sorting, and filtering.",
-  canonicalPath: "/bench",
-  schemaHeadline: "Bench results",
-  kind: "webPage",
-};
+  Button,
+  Container,
+  Section,
+  SectionHeading,
+  TextLink,
+} from "../components/ui";
+import { AugustTable } from "./AugustTable";
+import {
+  ADAPTER_LABEL,
+  ADAPTER_ORDER,
+  type AdapterId,
+  AUGUST_INTERACTION_FILE,
+  AUGUST_SCROLL_FILE,
+  readRepoJson,
+  REPO_URL,
+  repoFile,
+} from "./data";
 
 export const metadata: Metadata = resolvePageMetadata(BENCH_PAGE_DESCRIPTOR);
+
+const HYPOTHESES_FILE =
+  "status/milestones/2026-05-08-b2-comparative-bench.hypotheses.json";
+
+const STREAMING_FILE =
+  "status/milestones/2026-05-09-b2-s5-s7-cross-validation.hypotheses.json";
 
 interface ScrollAdapterSummary {
   adapterId: string;
@@ -85,22 +97,8 @@ interface H1HighRepeatCorrectionFile {
   correctedH1: { id: string; status: string; summary: string };
 }
 
-const REPO = "cacheplane/pretable";
-const ADAPTER_ORDER = ["pretable", "ag-grid", "tanstack", "mui"] as const;
-const ADAPTER_LABEL: Record<(typeof ADAPTER_ORDER)[number], string> = {
-  pretable: "pretable",
-  "ag-grid": "AG Grid Community",
-  tanstack: "TanStack Table",
-  mui: "MUI X DataGrid Community",
-};
-
-function repoRootRelative(...segments: string[]): string {
-  // app/bench/page.tsx → ../../../  → apps/website root → ../../  → repo root
-  return join(process.cwd(), "..", "..", ...segments);
-}
-
 interface ScrollRow {
-  adapter: (typeof ADAPTER_ORDER)[number];
+  adapter: AdapterId;
   label: string;
   p95Ms: number;
   /**
@@ -121,8 +119,7 @@ function loadScrollSummary(): {
   rowHeightErrorApplicability: string | null;
 } {
   const filename = "status/milestones/2026-05-08-b2-scroll-summary.json";
-  const raw = readFileSync(repoRootRelative(filename), "utf8");
-  const data = JSON.parse(raw) as ScrollSummaryFile;
+  const data = readRepoJson<ScrollSummaryFile>(filename);
   const notApplicableAdapters = new Set(
     data.metricApplicability?.notApplicable?.row_height_error_p95_px ?? [],
   );
@@ -160,24 +157,15 @@ function loadScrollSummary(): {
 }
 
 function loadH1Hypothesis(): Hypothesis | undefined {
-  const raw = readFileSync(
-    repoRootRelative(
-      "status/milestones/2026-05-08-b2-comparative-bench.hypotheses.json",
-    ),
-    "utf8",
+  return readRepoJson<MilestoneFile>(HYPOTHESES_FILE).hypotheses.find(
+    (h) => h.id === "H1",
   );
-  const data = JSON.parse(raw) as MilestoneFile;
-  return data.hypotheses.find((h) => h.id === "H1");
 }
 
 function loadH1HighRepeatCorrection(): H1HighRepeatCorrectionFile {
-  const raw = readFileSync(
-    repoRootRelative(
-      "status/milestones/2026-05-09-b2-h1-high-repeat-correction.json",
-    ),
-    "utf8",
+  return readRepoJson<H1HighRepeatCorrectionFile>(
+    "status/milestones/2026-05-09-b2-h1-high-repeat-correction.json",
   );
-  return JSON.parse(raw) as H1HighRepeatCorrectionFile;
 }
 
 interface InteractionAdapterRow {
@@ -203,7 +191,7 @@ interface InteractionSummaryFile {
 }
 
 interface InteractionRow {
-  adapter: (typeof ADAPTER_ORDER)[number];
+  adapter: AdapterId;
   label: string;
   sortMs: number;
   filterMetadataMs: number;
@@ -216,8 +204,7 @@ function loadInteractionSummary(): {
   runsetId: string;
 } {
   const filename = "status/milestones/2026-05-10-b2-sort-filter-summary.json";
-  const raw = readFileSync(repoRootRelative(filename), "utf8");
-  const data = JSON.parse(raw) as InteractionSummaryFile;
+  const data = readRepoJson<InteractionSummaryFile>(filename);
   const rows = ADAPTER_ORDER.flatMap<InteractionRow>((adapter) => {
     const entry = data.adapters.find((a) => a.adapterId === adapter);
     if (!entry) return [];
@@ -246,33 +233,27 @@ function loadInteractionSummary(): {
 
 function interactionVerdictFor(
   row: InteractionRow,
-  fastest: InteractionRow,
+  lowest: InteractionRow,
 ): string {
-  if (row.adapter === fastest.adapter) {
-    return "fastest tied; full quality pass";
-  }
-  // The n=3 summary loaded here had tanstack filter-metadata at 15.7 ms vs
-  // pretable 16.0 ms — a 0.3 ms gap that read as a "tie" by the < 5% ratio
-  // test. PR #134's high-repeat (n=20) verdict found that gap was sampling
-  // noise: both adapters span 8–42 ms on that script at higher repeats. The
-  // verdict text below renders the per-script ratio range without
-  // distinguishing "ties pretable" — see the prose paragraph below the
-  // table for the honest framing.
+  if (row.adapter === lowest.adapter) return "Lowest total time";
+  // Ranges only. At n=3 a gap of a millisecond is noise: a follow-up at n=20
+  // put both pretable and TanStack anywhere from 8 to 42 ms on
+  // filter-metadata, which this snapshot shows as a near tie.
   const ratios = [
-    row.sortMs / fastest.sortMs,
-    row.filterMetadataMs / fastest.filterMetadataMs,
-    row.filterTextMs / fastest.filterTextMs,
-  ];
-  const minR = Math.min(...ratios);
-  const maxR = Math.max(...ratios);
-  return Math.round(minR * 10) === Math.round(maxR * 10)
-    ? `${minR.toFixed(1)}× slower`
-    : `${minR.toFixed(1)}–${maxR.toFixed(1)}× slower`;
+    row.sortMs / lowest.sortMs,
+    row.filterMetadataMs / lowest.filterMetadataMs,
+    row.filterTextMs / lowest.filterTextMs,
+  ].map((ratio) => ratio.toFixed(1));
+  const low = ratios.reduce((x, y) => (Number(x) < Number(y) ? x : y));
+  const high = ratios.reduce((x, y) => (Number(x) > Number(y) ? x : y));
+  return low === high
+    ? `${low} times pretable`
+    : `${low} to ${high} times pretable`;
 }
 
 function verdictFor(
   row: ScrollRow,
-  fastest: ScrollRow,
+  lowest: ScrollRow,
   parityAdapters: ReadonlySet<string>,
 ): string {
   const issues: string[] = [];
@@ -291,18 +272,38 @@ function verdictFor(
       : "full quality pass";
 
   // High-repeat data confirmed parity for these adapters — don't crown a
-  // "fastest" off n=3 noise.
+  // winner off n=3 noise.
   if (parityAdapters.has(row.adapter)) {
-    return `parity at n=20 (${qualityPass})${issueStr}`;
+    return `Level at 20 runs (${qualityPass})${issueStr}`;
   }
 
-  const ratio = row.p95Ms / fastest.p95Ms;
-  if (row.adapter === fastest.adapter) {
-    return `${row.p95Ms.toFixed(1)}ms p95; ${qualityPass}${issueStr}`;
+  const ratio = row.p95Ms / lowest.p95Ms;
+  if (row.adapter === lowest.adapter) {
+    return `${row.p95Ms.toFixed(1)} ms; ${qualityPass}${issueStr}`;
   }
-  const ratioStr = ratio < 1.05 ? "≈ tied" : `${ratio.toFixed(1)}× slower`;
+  const ratioStr =
+    ratio < 1.05 ? "Level" : `${ratio.toFixed(1)} times the lowest`;
   return `${ratioStr}${issueStr}`;
 }
+
+/** Running text on this page, at one measure. */
+function Prose({ children }: { children: ReactNode }) {
+  return (
+    <div className="max-w-[72ch] space-y-4 text-secondary [&_code]:font-mono [&_code]:text-code [&_code]:wrap-anywhere [&_code]:text-ink [&_strong]:font-semibold [&_strong]:text-ink">
+      {children}
+    </div>
+  );
+}
+
+const RUN_COMMAND = `git clone ${REPO_URL}.git
+cd pretable
+pnpm install
+pnpm bench:matrix \\
+  --project=chromium \\
+  --adapters=pretable,ag-grid,tanstack,mui \\
+  --scenarios=S2 --scripts=initial,scroll \\
+  --scale=hypothesis --repeats=3
+# Output: status/runsets/<timestamp>.hypotheses.json`;
 
 export default function BenchPage() {
   const {
@@ -320,388 +321,277 @@ export default function BenchPage() {
       ? Object.keys(highRepeat.perAdapter)
       : [],
   );
-
-  // Fastest by raw scroll frame p95.
-  const fastest = scrollRows.reduce((min, r) =>
-    r.p95Ms < min.p95Ms ? r : min,
-  );
-  // Pretable's row, for prose anchoring.
+  const lowest = scrollRows.reduce((min, r) => (r.p95Ms < min.p95Ms ? r : min));
   const pretableRow = scrollRows.find((r) => r.adapter === "pretable");
   const pretableHighRepeat = highRepeat.perAdapter.pretable;
   const muiHighRepeat = highRepeat.perAdapter.mui;
 
-  const { rows: interactionRows } = loadInteractionSummary();
-  const interactionFastest = interactionRows.reduce((min, r) => {
-    const minSum = min.sortMs + min.filterMetadataMs + min.filterTextMs;
-    const rSum = r.sortMs + r.filterMetadataMs + r.filterTextMs;
-    return rSum < minSum ? r : min;
-  });
+  const { rows: interactionRows, filename: interactionFile } =
+    loadInteractionSummary();
+  const total = (r: InteractionRow) =>
+    r.sortMs + r.filterMetadataMs + r.filterTextMs;
+  const interactionLowest = interactionRows.reduce((min, r) =>
+    total(r) < total(min) ? r : min,
+  );
 
   return (
-    <article className="prose">
+    <main>
       <JsonLd data={buildPageSchema(BENCH_PAGE_DESCRIPTOR)} />
-      <h1 className="font-display text-[44px] leading-[1.05] tracking-[-0.025em] text-text-primary">
-        Bench results
-      </h1>
-      <p className="mt-4 max-w-[60ch] text-[16px] leading-[1.6] text-text-secondary">
-        These numbers anchor every claim on the homepage. The current live
-        harness in{" "}
-        <a
-          className="text-accent underline-offset-2 hover:underline"
-          href={`https://github.com/${REPO}/tree/main/apps/bench`}
+      <section className="pt-12 pb-section md:pt-24" data-section="hero">
+        <Container>
+          <h1 className="max-w-[20ch] text-h1">Bench results</h1>
+          <p className="mt-6 max-w-[52ch] text-lede text-pretty text-muted">
+            pretable beside AG Grid Community, MUI X Data Grid and TanStack
+            Table, on the same rows with the same script. Every number comes
+            from a file in the repository.
+          </p>
+          <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <Button href={`${REPO_URL}/tree/main/apps/bench`} size="lg">
+              See the harness
+            </Button>
+            <TextLink href="/compare">Compare the features</TextLink>
+          </div>
+        </Container>
+      </section>
+
+      <Section id="august-2026">
+        <SectionHeading
+          align="left"
+          lede="The most recent run with all four grids. Each one wraps its text here, which was not so in May."
+          title="August 2026"
+        />
+        <AugustTable />
+        <div className="mt-10">
+          <Prose>
+            <p>
+              pretable was the only grid to hold one frame time across all 14
+              scroll runs. The other three moved between two values, so we print
+              the range they covered. A median would only say which value won
+              that day.
+            </p>
+            <p>
+              <strong>TanStack Table sorts and filters sooner.</strong> It took
+              about half as long as pretable to show the first changed frame,
+              and it rendered first. MUI X was level with pretable or slightly
+              ahead. TanStack also measures every row, so its row heights are
+              exact, and its content jumped 592 px while scrolling.
+            </p>
+            <p>
+              pretable and AG Grid draw only the columns on screen. The other
+              two drew all 40, which is most of the difference in cells.
+            </p>
+            <p>
+              MUI X, TanStack and pretable have all released new versions since.
+              These numbers describe the versions in the table.
+            </p>
+          </Prose>
+        </div>
+      </Section>
+
+      <Section id="may-2026">
+        <SectionHeading
+          align="left"
+          lede="The first comparison, kept as it was measured. The August run replaces it."
+          title="May 2026"
+        />
+        <Prose>
+          <p>
+            Runset <code>{runsetId}</code>, recorded with AG Grid 33, MUI X 7
+            and TanStack Table 8. Chromium, scenario <code>S2</code>, three runs
+            for each grid.
+          </p>
+          <p>
+            <strong>This was not a like-for-like test.</strong> Our adapters for
+            the other three grids ignored the instruction to wrap text and pin a
+            column (<a href={`${REPO_URL}/issues/400`}>#400</a>, fixed in{" "}
+            <a href={`${REPO_URL}/pull/415`}>#415</a> after this run). They were
+            doing less work than pretable, so read their times with that in
+            mind.
+          </p>
+        </Prose>
+
+        <h3 className="mt-16 text-h3">Scrolling</h3>
+        <GridTable
+          className="mt-6"
+          columns={[
+            "Grid",
+            "Frame p95 (ms)",
+            "Row height error (px)",
+            "Blank gaps",
+            "Verdict",
+          ]}
+          label="May 2026 scroll results"
+          rows={scrollRows.map((r) => ({
+            id: r.adapter,
+            heading: r.label,
+            cells: [
+              <Num key="p95">{r.p95Ms.toFixed(1)}</Num>,
+              r.rhePx === null ? "n/a" : <Num key="rhe">{r.rhePx}</Num>,
+              <Num key="gaps">{r.blankGaps}</Num>,
+              verdictFor(r, lowest, parityAdapters),
+            ],
+          }))}
+        />
+        <div className="mt-8">
+          <Prose>
+            {rowHeightErrorApplicability ? (
+              <p>
+                <strong>n/a</strong> in the row height column is not a zero. The
+                measurement compares a row with the height its wrapped text
+                needs, so it can only find a fault on a grid that wraps. In this
+                runset only pretable was wrapping. We withdrew the other three
+                figures instead of printing them as scores (
+                <a href={`${REPO_URL}/issues/414`}>#414</a>).
+              </p>
+            ) : null}
+            <p>
+              pretable and MUI X were level on frame time. Twenty more runs gave
+              pretable {pretableHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)}{" "}
+              ms (± {pretableHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}) and
+              MUI X {muiHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)} ms (±{" "}
+              {muiHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}). The table
+              shows {pretableRow?.p95Ms.toFixed(1)} ms against{" "}
+              {lowest.p95Ms.toFixed(1)} ms, and that gap is inside the noise.
+            </p>
+            <p>
+              Our first check of this run recorded the scroll hypothesis, H1, as{" "}
+              <code>{h1Original?.status ?? "missing"}</code>. After the extra
+              runs it reads <code>{h1Status}</code>.
+            </p>
+          </Prose>
+        </div>
+
+        <h3 className="mt-16 text-h3">Sorting and filtering</h3>
+        <GridTable
+          className="mt-6"
+          columns={[
+            "Grid",
+            "Sort (ms)",
+            "Filter by value (ms)",
+            "Filter by text (ms)",
+            "Verdict",
+          ]}
+          label="May 2026 sort and filter results"
+          rows={interactionRows.map((r) => ({
+            id: r.adapter,
+            heading: r.label,
+            cells: [
+              <Num key="sort">{r.sortMs.toFixed(1)}</Num>,
+              <Num key="value">{r.filterMetadataMs.toFixed(1)}</Num>,
+              <Num key="text">{r.filterTextMs.toFixed(1)}</Num>,
+              interactionVerdictFor(r, interactionLowest),
+            ],
+          }))}
+        />
+        <div className="mt-8">
+          <Prose>
+            <p>
+              The time from the action to the first changed frame. pretable had
+              the lowest total here, level with TanStack on filtering by value.
+              The August run did not repeat that result: with all four grids
+              wrapping and pinning, TanStack was ahead on all three.
+            </p>
+            <p>
+              Twenty more runs put pretable at 17.10 ± 1.83 ms on sort, 17.51 ±
+              2.44 ms on filtering by value and 16.79 ± 0.31 ms on filtering by
+              text. That is slightly over one 60 Hz frame each time.
+            </p>
+          </Prose>
+        </div>
+      </Section>
+
+      <Section id="streaming">
+        <SectionHeading align="left" className="mb-6" title="Streaming" />
+        <Prose>
+          <p>
+            In May 2026 we sent 1,000 and then 25,000 cell updates a second to
+            each grid. pretable and AG Grid both held a 9.2 ms frame at the 95th
+            percentile with no long tasks. We have no evidence that pretable is
+            ahead of AG Grid on raw update speed. The numbers are in{" "}
+            <a href={repoFile(STREAMING_FILE)}>the streaming results file</a>.
+          </p>
+        </Prose>
+      </Section>
+
+      <Section id="method">
+        <SectionHeading align="left" title="How we measure" />
+        <DefinitionRows
+          rows={[
+            {
+              title: "Same rows, same script",
+              detail:
+                "Every grid gets the same generated rows and the same scripted scroll, sort and filter. The harness drives a real Chromium.",
+            },
+            {
+              title: "Settings anyone would start with",
+              detail:
+                "AG Grid runs with its Quartz theme and Community modules. MUI X runs its Community DataGrid. TanStack Table runs with TanStack Virtual. Each has sorting and filtering on and, since August, wraps the same three columns.",
+            },
+            {
+              title: "The component you install",
+              detail: (
+                <>
+                  The pretable adapter renders{" "}
+                  <a href="/docs/grid/pretable-surface">PretableSurface</a>, the
+                  same component as the live grids on this site.
+                </>
+              ),
+            },
+            {
+              title: "One machine",
+              detail:
+                "All of this ran on one 10-core machine. Expect other times on yours, and run it yourself if a decision depends on it.",
+            },
+          ]}
+        />
+      </Section>
+
+      <Section id="run-it">
+        <SectionHeading
+          align="left"
+          lede="The bench is part of the open source repository."
+          title="Run it yourself"
+        />
+        <div
+          aria-label="Commands to run the bench"
+          className="landing-code overflow-x-auto rounded-code bg-code-bg p-5 text-code-fg md:p-6"
+          role="region"
+          tabIndex={0}
         >
-          <code>apps/bench</code>
-        </a>{" "}
-        compares pretable against three real third-party grids: AG Grid
-        Community, TanStack Table v9 with TanStack Virtual, and MUI X DataGrid
-        Community. The archived runset displayed below was recorded with
-        TanStack Table v8 using the same dataset. We measure scroll frame
-        timings, blank gaps under scroll, row-height fidelity for wrapped text,
-        and anchor stability across rebuilds. All raw data is in the repo; this
-        page renders one milestone JSON file.
-      </p>
-      <p className="mt-3 max-w-[60ch] text-[14px] italic leading-[1.6] text-text-muted">
-        Runset <code>{runsetId}</code> · Chromium · S2 (3,000 rows, wrapped
-        multilingual messages) · hypothesis scale · 3 repeats per adapter.
-        Pretable / MUI scroll p95 also re-measured at 20 repeats — parity
-        confirmed (see below).
-      </p>
+          <pre className="font-mono text-code">
+            <code>{RUN_COMMAND}</code>
+          </pre>
+        </div>
+      </Section>
 
-      <h2 className="mt-12 font-display text-[28px] tracking-[-0.02em] text-text-primary">
-        H1 — wrapped-text scroll
-      </h2>
-      <p className="mt-3 text-[15px] leading-[1.6] text-text-secondary">
-        Scenario <code>S2</code> (3,000 rows, wrapped multilingual messages,
-        scroll script). Frame p95 measured via Performance Observer; row-height
-        error measured by comparing each adapter&rsquo;s rendered DOM row height
-        against the height its own wrapped cell content needs. Lower is better
-        for every column.
-      </p>
-      {rowHeightErrorApplicability ? (
-        <p className="mt-3 max-w-[60ch] text-[14px] leading-[1.6] text-text-muted">
-          <strong className="text-text-primary">n/a</strong> in the row-height
-          column is not a zero. That measurement can only detect anything on a
-          grid whose cells wrap: a cell&rsquo;s content height is floored at its
-          box, so where text cannot break, no row height &mdash; however wrong
-          &mdash; can move the number. In this runset only pretable was
-          wrapping; the three comparator adapters drew fixed-height single-line
-          rows and ignored the scenario&rsquo;s wrap flag entirely (
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href={`https://github.com/${REPO}/issues/400`}
-          >
-            #400
-          </a>
-          , fixed in{" "}
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href={`https://github.com/${REPO}/pull/415`}
-          >
-            #415
-          </a>{" "}
-          after this run). Their figures here measured a box-model constant, so
-          they are withdrawn rather than published as scores (
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href={`https://github.com/${REPO}/issues/414`}
-          >
-            #414
-          </a>
-          ). Nothing else in this table is affected.
-        </p>
-      ) : null}
-
-      <table className="mt-6 w-full table-fixed border-collapse text-left text-[14px]">
-        <thead>
-          <tr className="border-b border-rule text-text-muted">
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Adapter
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Frame p95 (ms)
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Row height error (px)
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Blank gaps
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Verdict
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {scrollRows.map((r) => (
-            <tr
-              className="border-b border-rule-soft text-text-primary"
-              key={r.adapter}
-            >
-              <td className="py-3 font-mono text-[13px] font-semibold">
-                {r.label}
-              </td>
-              <td className="py-3 font-mono text-[13px] tabular-nums">
-                {r.p95Ms.toFixed(1)}
-              </td>
-              <td className="py-3 font-mono text-[13px] tabular-nums">
-                {r.rhePx === null ? (
-                  <span
-                    className="text-text-muted"
-                    title="Not applicable: this adapter rendered no wrappable text in this runset, so the measurement could not have detected a wrong row height."
-                  >
-                    n/a
-                  </span>
-                ) : (
-                  r.rhePx
-                )}
-              </td>
-              <td className="py-3 font-mono text-[13px] tabular-nums">
-                {r.blankGaps}
-              </td>
-              <td className="py-3 text-[13px] text-text-secondary">
-                {verdictFor(r, fastest, parityAdapters)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <p className="mt-6 max-w-[60ch] text-[15px] leading-[1.6] text-text-secondary">
-        On this dataset, pretable and MUI X DataGrid Community sit at parity on
-        scroll frame p95: a 20-repeat re-measurement gives pretable{" "}
-        {pretableHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)}ms ± {""}
-        {pretableHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)} and MUI {""}
-        {muiHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)}ms ± {""}
-        {muiHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}. The single-repeat
-        snapshot above (pretable {pretableRow?.p95Ms.toFixed(1)}ms vs{" "}
-        {fastest.p95Ms.toFixed(1)}ms) read as a small MUI lead; under tighter
-        sampling that gap is well inside the 2σ noise floor (≈ 0.40ms). Both
-        adapters clear the single 60Hz frame budget with zero blank gaps.
-      </p>
-      <p className="mt-3 max-w-[60ch] text-[15px] leading-[1.6] text-text-secondary">
-        AG Grid Community and TanStack Table land at roughly twice that frame
-        p95 (~16.7ms) and both drop a blank gap during the scripted scroll.
-      </p>
-      <p className="mt-3 max-w-[60ch] text-[15px] leading-[1.6] text-text-secondary">
-        The honest read: pretable&rsquo;s wedge on this script isn&rsquo;t a raw
-        frame-speed lead over the best comparator — it&rsquo;s parity on raw
-        frame timing, with zero blank gaps and zero anchor shift at full-grid
-        feature weight, and 1px row-height fidelity on the only grid in this
-        runset that was doing wrapped variable-height layout at all. That last
-        clause is a statement about pretable, not a comparison: no comparator
-        here was measured on it. MUI matches pretable on the axes both were
-        measured on but ships a fundamentally different feature surface (no
-        headless engine, no streaming primitives, no theming-as-data). The H1
-        evaluator marks this run{" "}
-        <strong className="text-text-primary">{h1Status}</strong> after the
-        high-repeat correction; the original{" "}
-        <code>{h1Original?.status ?? "—"}</code> verdict from the n=3 snapshot
-        was a low-sample artifact, not a real regression.
-      </p>
-
-      <h2 className="mt-12 font-display text-[28px] tracking-[-0.02em] text-text-primary">
-        Interactions (sort, filter)
-      </h2>
-      <p className="mt-3 text-[15px] leading-[1.6] text-text-secondary">
-        Scenario <code>S2</code> (3,000 rows, wrapped multilingual messages).
-        Sort applies a column-state change; filter-metadata applies an equals
-        filter on a metadata column; filter-text applies a contains filter on
-        the wrapped-text primary column. Latency measured from trigger to first
-        changed frame; lower is better.
-      </p>
-
-      <table className="mt-6 w-full table-fixed border-collapse text-left text-[14px]">
-        <thead>
-          <tr className="border-b border-rule text-text-muted">
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Adapter
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              sort p95 (ms)
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              filter-metadata p95 (ms)
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              filter-text p95 (ms)
-            </th>
-            <th className="py-3 font-mono text-[11px] uppercase tracking-[0.14em]">
-              Verdict
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {interactionRows.map((r) => (
-            <tr
-              className="border-b border-rule-soft text-text-primary"
-              key={r.adapter}
-            >
-              <td className="py-3 font-mono text-[13px] font-semibold">
-                {r.label}
-              </td>
-              <td className="py-3 font-mono text-[13px] tabular-nums">
-                {r.sortMs.toFixed(1)}
-              </td>
-              <td className="py-3 font-mono text-[13px] tabular-nums">
-                {r.filterMetadataMs.toFixed(1)}
-              </td>
-              <td className="py-3 font-mono text-[13px] tabular-nums">
-                {r.filterTextMs.toFixed(1)}
-              </td>
-              <td className="py-3 text-[13px] text-text-secondary">
-                {interactionVerdictFor(r, interactionFastest)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <p className="mt-6 max-w-[60ch] text-[15px] leading-[1.6] text-text-secondary">
-        Pretable sorts and filters 3,000 wrapped-text rows in 17–18 ms across
-        all three scripts — about a millisecond over the single 60Hz frame
-        budget on every interaction script, but{" "}
-        <strong className="text-text-primary">
-          2–3.5× faster than every measured comparator
-        </strong>
-        . AG Grid Community runs sort and filter 3–3.5× slower; MUI X DataGrid
-        Community lands at roughly 2× slower across all three scripts. TanStack
-        Table v8 + TanStack Virtual runs ~2× slower on average, with high
-        variance on <code>filter-metadata</code> (samples span 8–42 ms at n=8).
-      </p>
-      <p className="mt-3 max-w-[60ch] text-[15px] leading-[1.6] text-text-secondary">
-        High-repeat (n=20) follow-up confirms pretable is reliably 1–2 ms over
-        budget on all three scripts (sort 17.10 ± 1.83 ms; filter-metadata 17.51
-        ± 2.44 ms; filter-text 16.79 ± 0.31 ms). The comparative wedge is the
-        story, not absolute single-frame compliance — pretable&rsquo;s
-        wrapped-text filter pipeline is on the roadmap for a perf-fix pass. Like
-        the scroll story, the H6/H7/H8 evaluators check pretable&rsquo;s
-        absolute thresholds (<code>≤ 32 ms</code> interaction p95) rather than
-        comparator parity; all three hypotheses stay satisfied.
-      </p>
-
-      <h2 className="mt-12 font-display text-[28px] tracking-[-0.02em] text-text-primary">
-        Streaming
-      </h2>
-      <p className="mt-3 max-w-[60ch] text-[15px] leading-[1.6] text-text-secondary">
-        H13&ndash;H15 (streaming update frame budget, operating envelope, and
-        row stability under stream) require S5 and rate-tagged update runs; this
-        matrix run is S2 only, so those hypotheses are reported as{" "}
-        <em>insufficient</em> rather than re-evaluated. The last full streaming
-        evidence remains in the milestone archive.
-      </p>
-
-      <h2 className="mt-12 font-display text-[28px] tracking-[-0.02em] text-text-primary">
-        Methodology
-      </h2>
-      <ul className="mt-3 list-disc pl-6 text-[15px] leading-[1.65] text-text-secondary">
-        <li>
-          <strong className="text-text-primary">
-            Same dataset, same script.
-          </strong>{" "}
-          Each adapter runs the canonical S2 scenario from{" "}
-          <code>@pretable-internal/scenario-data</code> through identical
-          interaction plans. The harness is in{" "}
-          <code>@pretable-internal/bench-runner</code>.
-        </li>
-        <li>
-          <strong className="text-text-primary">Repeated-run medians.</strong> 3
-          samples per (adapter, scenario, script) tuple in this runset. Reported
-          value is the median; full per-sample data is in the runset JSON.
-        </li>
-        <li>
-          <strong className="text-text-primary">
-            Idiomatic out-of-the-box config.
-          </strong>{" "}
-          AG Grid uses <code>themeQuartz</code> with Community modules
-          registered, sortable + filterable + resizable defaults, and{" "}
-          <code>applyTransaction</code> updates. TanStack uses{" "}
-          <code>useReactTable</code> with <code>getCoreRowModel</code>/
-          <code>getSortedRowModel</code>/<code>getFilteredRowModel</code> plus
-          TanStack Virtual for row virtualization. MUI X uses{" "}
-          <code>DataGrid</code> from <code>@mui/x-data-grid</code> with default
-          sort/filter/resizable enabled. Pretable uses RAF-batched{" "}
-          <code>rowModel.applyTransaction</code> via{" "}
-          <code>@pretable/stream-adapter</code>. None of the adapters carry
-          per-bench tuning — what we measure is what each library ships out of
-          the box.
-        </li>
-        <li>
-          <strong className="text-text-primary">Wedge integrity:</strong> the
-          pretable adapter renders the same{" "}
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href="/docs/grid/pretable-surface"
-          >
-            <code>&lt;PretableSurface&gt;</code>
-          </a>{" "}
-          the website&rsquo;s homepage hero uses. What we measure is what you
-          ship.
-        </li>
-      </ul>
-
-      <h2 className="mt-12 font-display text-[28px] tracking-[-0.02em] text-text-primary">
-        Run it yourself
-      </h2>
-      <p className="mt-3 text-[15px] leading-[1.6] text-text-secondary">
-        The bench is part of the open-source repo. Clone, install, run:
-      </p>
-      <pre className="mt-4 overflow-x-auto rounded-[4px] bg-bg-card p-4 font-mono text-[13px] text-text-primary">
-        <code>{`git clone https://github.com/${REPO}.git
-cd pretable
-pnpm install
-pnpm bench:matrix \\
-  --project=chromium \\
-  --adapters=pretable,ag-grid,tanstack,mui \\
-  --scenarios=S2 --scripts=initial,scroll \\
-  --scale=hypothesis --repeats=3
-# Output: status/runsets/<timestamp>.hypotheses.json`}</code>
-      </pre>
-      <p className="mt-4 text-[15px] leading-[1.6] text-text-secondary">
-        For the full contributor walkthrough, see{" "}
-        <a
-          className="text-accent underline-offset-2 hover:underline"
-          href={`https://github.com/${REPO}/blob/main/apps/bench/README.md`}
-        >
-          <code>apps/bench/README.md</code>
-        </a>
-        .
-      </p>
-
-      <h2 className="mt-12 font-display text-[28px] tracking-[-0.02em] text-text-primary">
-        Raw data
-      </h2>
-      <ul className="mt-3 list-disc pl-6 text-[15px] leading-[1.65] text-text-secondary">
-        <li>
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href={`https://github.com/${REPO}/blob/main/${scrollFile}`}
-          >
-            <code>{scrollFile}</code>
-          </a>{" "}
-          — per-adapter scroll medians (this page&rsquo;s table)
-        </li>
-        <li>
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href={`https://github.com/${REPO}/blob/main/status/milestones/2026-05-08-b2-comparative-bench.hypotheses.json`}
-          >
-            <code>
-              status/milestones/2026-05-08-b2-comparative-bench.hypotheses.json
-            </code>
-          </a>{" "}
-          — full H1&ndash;H21 evaluator report for this runset
-        </li>
-        <li>
-          <a
-            className="text-accent underline-offset-2 hover:underline"
-            href={`https://github.com/${REPO}/tree/main/status/milestones`}
-          >
-            <code>status/milestones/</code>
-          </a>{" "}
-          — milestone archive (H1 baseline, S3 column virtualization, streaming,
-          selection/nav)
-        </li>
-      </ul>
-    </article>
+      <Section id="raw-data">
+        <SectionHeading align="left" title="Raw data" />
+        <DefinitionRows
+          rows={[
+            { title: "August scrolling", file: AUGUST_SCROLL_FILE },
+            {
+              title: "August sort, filter and first render",
+              file: AUGUST_INTERACTION_FILE,
+            },
+            { title: "May scrolling", file: scrollFile },
+            { title: "May sort and filter", file: interactionFile },
+            { title: "May hypothesis report", file: HYPOTHESES_FILE },
+          ].map(({ title, file }) => ({
+            title,
+            detail: (
+              <a href={repoFile(file)}>
+                <code className="font-mono text-code wrap-anywhere">
+                  {file.replace("status/milestones/", "")}
+                </code>
+              </a>
+            ),
+          }))}
+        />
+      </Section>
+    </main>
   );
+}
+
+function Num({ children }: { children: ReactNode }) {
+  return <span className="font-mono text-code tabular-nums">{children}</span>;
 }

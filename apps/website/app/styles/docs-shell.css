@@ -1,1 +1,65 @@
-/* docs-shell styles. Owned by the docs-shell build. Use tokens from tokens.css only. */
+/* Docs shell: the frame around docs pages. Owned by the docs-shell build. Use
+   tokens from tokens.css only. The inside of the article (`.docs-prose`) is
+   styled in docs-content.css and globals.css. */
+
+:root {
+  --docs-sidebar-w: 264px;
+  --docs-toc-w: 192px;
+  /* The article fills its column up to this width. */
+  --docs-article-w: 840px;
+  /* The phone and tablet toolbar below the header. */
+  --docs-toolbar-h: 48px;
+}
+
+/* A docs page announces itself with [data-docs-shell], so the header, footer
+   and jump offsets can follow it without the site chrome knowing. */
+html:has([data-docs-shell]) {
+  /* Where a jump lands. DocsTOC reads the computed value for its scroll spy. */
+  scroll-padding-top: calc(var(--header-h) + var(--docs-toolbar-h) + 24px);
+  /* Docs pages run to 35,000px. A smooth jump there takes seconds, and Next
+     would animate back to the top on every page change. */
+  scroll-behavior: auto;
+}
+
+@media (max-width: 767.98px) {
+  html:has([data-docs-shell]) {
+    --header-h: 48px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --docs-toolbar-h: 0px;
+  }
+}
+
+/* The docs toolbar and sidebar carry the menu and the search, so the header
+   does not repeat them. */
+html:has([data-docs-shell])
+  [data-header-row]
+  :is(
+    button[aria-label="Open site navigation"],
+    button[aria-keyshortcuts="Meta+K Control+K"]
+  ) {
+  display: none;
+}
+
+/* The docs header is full-bleed. The footer keeps the same edges. */
+#site-content:has([data-docs-shell]) ~ footer .max-w-site {
+  max-width: none;
+}
+
+/* No ridgeline here: the sidebar runs down to the footer's hairline. */
+#site-content:has([data-docs-shell]) ~ footer > svg {
+  display: none;
+}
+
+/* The shell sets the article width, so the prose fills its column. */
+[data-docs-shell] .docs-prose {
+  max-width: none;
+}
+
+/* The page header owns the space above the prose. */
+[data-docs-shell] .docs-prose > :first-child {
+  margin-top: 0;
+}

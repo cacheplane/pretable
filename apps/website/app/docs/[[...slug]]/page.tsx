@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { loadDocsPage } from "../../../lib/docs/load";
 import { resolvePrevNext } from "../../../lib/docs/prev-next";
+import { SITE_DESCRIPTION } from "../../../lib/positioning";
 import { JsonLd } from "../../../lib/seo/JsonLd";
 import {
   buildBreadcrumbSchema,
@@ -13,8 +14,7 @@ import {
 import { getDocsBreadcrumbItems } from "../../components/docs/DocsBreadcrumb";
 import { DocsPageHeader } from "../../components/docs/DocsPageHeader";
 import { DocsPrevNext } from "../../components/docs/DocsPrevNext";
-import { DocsShell } from "../../components/docs/DocsShell";
-import { DocsSidebar } from "../../components/docs/DocsSidebar";
+import { DocsArticle } from "../../components/docs/DocsShell";
 import { DocsTOC } from "../../components/docs/DocsTOC";
 import { docsNav } from "../_nav";
 
@@ -36,7 +36,7 @@ function docsDescriptor({
   description: string;
 }): PageDescriptor {
   return {
-    title: `${title} — Pretable`,
+    title: `${title} | pretable docs`,
     description,
     canonicalPath: path,
     schemaHeadline: title,
@@ -60,10 +60,10 @@ export async function generateMetadata({
     // page not found; metadata falls back to defaults — page itself will 404
     return {
       ...resolvePageMetadata({
-        title: "Pretable Docs",
-        description: "The drop-in React data grid built for streaming.",
+        title: "pretable docs",
+        description: SITE_DESCRIPTION,
         canonicalPath: path,
-        schemaHeadline: "Pretable Docs",
+        schemaHeadline: "pretable docs",
         kind: "techArticle",
         markdownAlternate: `${path}.md`,
       }),
@@ -100,21 +100,16 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   });
   const breadcrumbSchema = buildBreadcrumbSchema(descriptor);
   return (
-    <DocsShell
-      sidebar={<DocsSidebar />}
-      toc={<DocsTOC headings={result.headings} />}
-    >
+    <DocsArticle toc={<DocsTOC headings={result.headings} />}>
       <JsonLd data={buildPageSchema(descriptor)} />
       {breadcrumbSchema ? <JsonLd data={breadcrumbSchema} /> : null}
-      <article className="docs-prose">
-        <DocsPageHeader
-          title={result.frontmatter.title}
-          description={result.frontmatter.description}
-          path={path}
-        />
-        {result.content}
-        <DocsPrevNext prev={prev} next={next} />
-      </article>
-    </DocsShell>
+      <DocsPageHeader
+        title={result.frontmatter.title}
+        description={result.frontmatter.description}
+        path={path}
+      />
+      <div className="docs-prose">{result.content}</div>
+      <DocsPrevNext prev={prev} next={next} />
+    </DocsArticle>
   );
 }

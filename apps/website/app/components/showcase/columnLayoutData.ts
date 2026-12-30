@@ -59,7 +59,9 @@ export const LAYOUT_ROWS: LayoutRow[] = [
   mk("PFE", "Pfizer", "Health Care", 14500, 28.4, -900, 1.1, "Under review"),
 ];
 
-export function makeLayoutColumns(): PretableColumn<LayoutRow>[] {
+export function makeLayoutColumns({
+  compact = false,
+}: { compact?: boolean } = {}): PretableColumn<LayoutRow>[] {
   const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
   const signedUsd = (n: number) =>
     `${n < 0 ? "-" : "+"}$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
@@ -117,8 +119,8 @@ export function makeLayoutColumns(): PretableColumn<LayoutRow>[] {
     {
       id: "note",
       header: "Analyst note",
-      widthPx: 240,
-      pinned: "right",
+      widthPx: 176,
+      ...(compact ? {} : { pinned: "right" as const }),
       value: (r) => r.note,
     },
   ];

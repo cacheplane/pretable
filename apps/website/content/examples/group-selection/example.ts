@@ -5,5 +5,5 @@ export default defineExample({
   description:
     "Check West, open Seattle and uncheck order 0003. Choose All statuses to see which orders stay checked.",
   files: ["OrdersGrid.tsx", "orders.ts", "orders.module.css"],
-  height: 550,
+  height: 576,
 });

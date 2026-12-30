@@ -1,4 +1,4 @@
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
 import BenchPage from "../app/bench/page";
@@ -19,39 +19,41 @@ afterEach(cleanup);
  * still prints its number.
  */
 /**
- * The H1 scroll table is the first on the page; the interaction table below it
- * repeats every adapter name, so a page-wide text query matches twice.
+ * Three tables on the page name every grid, so each query goes through the May
+ * scroll table's own region.
  */
-function rowHeightCellFor(container: HTMLElement, label: string): HTMLElement {
-  const scrollTable = container.querySelector("table");
-  expect(scrollTable).not.toBeNull();
-  const row = within(scrollTable as HTMLElement)
-    .getByText(label)
-    .closest("tr");
-  expect(row).not.toBeNull();
-  // Adapter · frame p95 · row height error · blank gaps · verdict
-  return within(row as HTMLElement).getAllByRole("cell")[2];
+function rowHeightCellFor(label: string): HTMLElement {
+  const table = screen.getByRole("region", { name: "May 2026 scroll results" });
+  const row = within(table)
+    .getByRole("rowheader", { name: label })
+    .closest("tr")!;
+  const column = within(table)
+    .getAllByRole("columnheader")
+    .findIndex((header) => header.textContent === "Row height error (px)");
+  expect(column).toBeGreaterThan(0);
+  // The row heading is not a cell, so cells start at the second column.
+  return within(row).getAllByRole("cell")[column - 1]!;
 }
 
 it("prints n/a, not a score, for every adapter the metric could not have caught", () => {
-  const { container } = render(<BenchPage />);
+  render(<BenchPage />);
 
   for (const label of [
     "AG Grid Community",
     "TanStack Table",
-    "MUI X DataGrid Community",
+    "MUI X Data Grid",
   ]) {
-    expect(rowHeightCellFor(container, label).textContent?.trim()).toBe("n/a");
+    expect(rowHeightCellFor(label).textContent?.trim()).toBe("n/a");
   }
 });
 
 it("still prints the number for the one adapter that was wrapping", () => {
-  const { container } = render(<BenchPage />);
+  render(<BenchPage />);
 
   // The load-bearing positive. Rendering n/a everywhere would satisfy the test
   // above while quietly deleting a real measurement — pretable wrapped in this
   // runset, so its rows could have been laid out wrong and were not.
-  expect(rowHeightCellFor(container, "pretable").textContent?.trim()).toBe("1");
+  expect(rowHeightCellFor("pretable").textContent?.trim()).toBe("1");
 });
 
 it("explains what n/a means rather than leaving it to be read as a dash", () => {
@@ -71,4 +73,22 @@ it("no longer infers anything about AG Grid's wrapped-cell layout", () => {
   // pretable's text-core does" — drawn about a grid that was not wrapping.
   expect(text).not.toContain("line-height pipeline");
   expect(text).not.toContain("drifts 2px on row height");
+});
+
+it("puts the August run first and reports where pretable is behind", () => {
+  const { container } = render(<BenchPage />);
+
+  expect(container.querySelectorAll("h1")).toHaveLength(1);
+  const [first] = screen.getAllByRole("table");
+  const sort = within(first!)
+    .getByRole("rowheader", { name: "Sort" })
+    .closest("tr")!;
+  // Range, not a median: pretable, AG Grid, MUI X, TanStack.
+  expect(
+    within(sort)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent),
+  ).toEqual(["50 to 67 ms", "75 to 100 ms", "50 ms", "17 to 42 ms"]);
+  expect(container.textContent).toContain("TanStack Table sorts and filters");
+  expect(container.textContent).not.toMatch(/fastest|\u2014/i);
 });

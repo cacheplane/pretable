@@ -108,84 +108,9 @@ const PERMANENT: readonly Allowance[] = [
  * ===========================================================================
  */
 const TEMPORARY: readonly Allowance[] = [
-  // Home
-  { path: "app/components/CodeExample.tsx", reason: "old home page" },
-  { path: "app/components/ColumnLayoutShowcase.tsx", reason: "old home page" },
-  { path: "app/components/ComparisonTable.tsx", reason: "old home page" },
-  { path: "app/components/CredibilityCards.tsx", reason: "old home page" },
-  { path: "app/components/CtaSection.tsx", reason: "old home page" },
-  { path: "app/components/DrawerHandle.tsx", reason: "old home page" },
-  { path: "app/components/DrawerHero.tsx", reason: "old home page" },
-  { path: "app/components/FeatureGrid.tsx", reason: "old home page" },
-  { path: "app/components/HowItWorks.tsx", reason: "old home page" },
-  { path: "app/components/howItWorksLayers.ts", reason: "old home page" },
-  { path: "app/components/NavBar.tsx", reason: "old home page" },
-  { path: "app/components/PipelineDiagram.tsx", reason: "old home page" },
-  { path: "app/components/ReceiptsBand.tsx", reason: "old home page" },
-  {
-    path: "app/components/RejectedWritesShowcase.tsx",
-    reason: "old home page",
-  },
-  { path: "app/components/ScaleShowcase.tsx", reason: "old home page" },
-  { path: "app/components/Solution.tsx", reason: "old home page" },
-  { path: "app/components/StreamingByDesign.tsx", reason: "old home page" },
-  { path: "app/components/TopControlBar.tsx", reason: "old home page" },
-  { path: "app/components/topControlBar.module.css", reason: "old home page" },
-  {
-    path: "app/components/heroGrid/heroGrid.module.css",
-    reason: "old home page",
-  },
-  {
-    path: "app/components/heroGrid/portfolioSummary.module.css",
-    reason: "old home page",
-  },
-  { path: "app/components/heroGrid/qty-edit.ts", reason: "old home page" },
-  {
-    path: "app/components/heroGrid/qtyEditor.module.css",
-    reason: "old home page",
-  },
-  {
-    path: "app/components/heroGrid/sidebar/sidebar.module.css",
-    reason: "old home page",
-  },
-  {
-    path: "app/components/showcase/RejectedWritesGrid.tsx",
-    reason: "old home page",
-  },
-  { path: "app/components/showcase/ScaleGrid.tsx", reason: "old home page" },
-  {
-    path: "app/styles/marketing-components.css",
-    reason: "styles only the old Nav and Footer",
-  },
   // Landing
-  { path: "app/bench/page.tsx", reason: "old bench page" },
   // Docs
-  { path: "app/components/docs/DocsBreadcrumb.tsx", reason: "old docs shell" },
-  {
-    path: "app/components/docs/DocsMobileDrawer.tsx",
-    reason: "old docs shell",
-  },
-  { path: "app/components/docs/DocsPageHeader.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/DocsPrevNext.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/DocsSearch.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/DocsSidebar.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/DocsTOC.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/mdx/Card.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/mdx/CodeGroup.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/mdx/CodeSurface.tsx", reason: "old docs shell" },
-  {
-    path: "app/components/docs/mdx/ExampleShell.tsx",
-    reason: "old docs shell",
-  },
-  { path: "app/components/docs/mdx/Prompt.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/mdx/Steps.tsx", reason: "old docs shell" },
-  { path: "app/components/docs/mdx/Tabs.tsx", reason: "old docs shell" },
   // SEO
-  {
-    path: "app/docs/[[...slug]]/page.tsx",
-    rules: ["em-dash in copy"],
-    reason: "old page title separator",
-  },
 ];
 
 const ROOT = process.cwd();

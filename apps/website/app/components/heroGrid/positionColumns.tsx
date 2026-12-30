@@ -36,7 +36,7 @@ export function makePositionColumns(deps: PositionColumnsDeps) {
   return [
     column.accessor("symbol", (row) => `${row.symbol} ${row.name}`, {
       header: "Symbol",
-      widthPx: 150,
+      widthPx: 146,
       pinned: "left",
       type: "text",
       render: ({ row }) => (

@@ -71,9 +71,7 @@ describe("CodeSurface", () => {
   // (a `.tsx` file importing from "tsx"), so a container-wide text query can
   // pass for entirely the wrong reason.
   function header(container: HTMLElement) {
-    // The header is the surface's one bottom-ruled row; nothing else in the
-    // component carries that border.
-    return container.querySelector<HTMLElement>("div.border-b");
+    return container.querySelector<HTMLElement>("[data-code-header]");
   }
 
   describe("fence variant", () => {
@@ -85,7 +83,7 @@ describe("CodeSurface", () => {
       );
       expect(screen.getByText("brand.css")).toBeInTheDocument();
       const button = screen.getByRole("button", { name: /copy/i });
-      expect(button.className).not.toContain("absolute");
+      expect(button.closest("[data-code-header]")).not.toBeNull();
     });
 
     it("falls back to the language tag when no filename is supplied", () => {
@@ -115,19 +113,16 @@ describe("CodeSurface", () => {
       expect(header(container)!.textContent).not.toMatch(/brand\.css\s*css/i);
     });
 
-    it("draws the language tag as a quiet label, not as the filename", () => {
-      // The two identities are different kinds of thing — a name is read as
-      // written, a classification gets the small uppercase label treatment
-      // this codebase uses elsewhere for exactly that. If they rendered
-      // identically, the tag would read as a heading over the code.
-      const { container: withLang } = render(
+    it("marks whether the identity is a name or a language", () => {
+      const { container } = render(
         <CodeSurface raw="a" language="tsx" variant="fence" showCopy>
           <code>a</code>
         </CodeSurface>,
       );
-      const tag = header(withLang)!.firstElementChild!;
-      expect(tag.className).toContain("uppercase");
-      expect(tag.className).toContain("tracking-");
+      expect(header(container)!.firstElementChild).toHaveAttribute(
+        "data-code-identity",
+        "language",
+      );
     });
 
     it("shows no tag for a language that names nothing, but keeps the bar", () => {
@@ -140,19 +135,17 @@ describe("CodeSurface", () => {
       expect(screen.getByRole("button", { name: /copy/i })).toBeInTheDocument();
     });
 
-    it("never clamps or fades — fences have no height prop", () => {
-      stubScrollMetrics(4000, 480); // would clearly "overflow" if measured
-      const { container } = render(
-        <CodeSurface
-          raw={Array(300).fill("x").join("\n")}
-          language="ts"
-          variant="fence"
-          showCopy
-        >
-          <code>code</code>
+    it("scrolls in a labelled, focusable region", () => {
+      // As served, before anything is measured. See ScrollRegion.test.tsx.
+      globalThis.ResizeObserver = undefined as never;
+      render(
+        <CodeSurface raw="a" filename="brand.css" variant="fence" showCopy>
+          <code>a</code>
         </CodeSurface>,
       );
-      expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
+      const region = screen.getByRole("region", { name: "Code: brand.css" });
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(region).toHaveTextContent("a");
     });
   });
 
@@ -176,16 +169,16 @@ describe("CodeSurface", () => {
           <pre>a</pre>
         </CodeSurface>,
       );
-      expect(container.querySelector("div.border-b")).toBeNull();
+      expect(header(container)).toBeNull();
       expect(container.textContent).toBe("a");
     });
   });
 
   describe("example variant, height set (truncation)", () => {
-    it("reports no overflow, and draws no fade, when content fits", () => {
+    it("reports no overflow when content fits", () => {
       stubScrollMetrics(400, 480); // content shorter than the box
       const onOverflowChange = vi.fn();
-      const { container } = render(
+      render(
         <CodeSurface
           raw="a\nb"
           filename="a.ts"
@@ -197,13 +190,12 @@ describe("CodeSurface", () => {
         </CodeSurface>,
       );
       expect(onOverflowChange).toHaveBeenCalledWith(false, expect.any(Number));
-      expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
     });
 
-    it("draws the fade and reports overflow when content overflows", () => {
+    it("reports overflow when content overflows", () => {
       stubScrollMetrics(4000, 480);
       const onOverflowChange = vi.fn();
-      const { container } = render(
+      render(
         <CodeSurface
           raw={Array(200).fill("x").join("\n")}
           filename="brand.css"
@@ -214,27 +206,7 @@ describe("CodeSurface", () => {
           <pre>long</pre>
         </CodeSurface>,
       );
-
-      expect(
-        container.querySelector('[aria-hidden="true"]'),
-      ).toBeInTheDocument();
       expect(onOverflowChange).toHaveBeenCalledWith(true, expect.any(Number));
-    });
-
-    it("drops the fade once expanded — there is nothing left below the fold", () => {
-      stubScrollMetrics(4000, 4000);
-      const { container } = render(
-        <CodeSurface
-          raw={Array(200).fill("x").join("\n")}
-          filename="brand.css"
-          variant="example"
-          height={480}
-          expanded
-        >
-          <pre>long</pre>
-        </CodeSurface>,
-      );
-      expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
     });
   });
 
@@ -248,6 +220,31 @@ describe("CodeSurface", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /copy/i }));
     expect(writeText).toHaveBeenCalledWith("hello");
+  });
+
+  it("announces a copy, and says so when the clipboard refuses", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("NotAllowedError"));
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(
+      <CodeSurface raw="hello" variant="fence" showCopy>
+        <code>hello</code>
+      </CodeSurface>,
+    );
+    // The name stays put: the result goes to a live region beside the button.
+    const button = screen.getByRole("button", { name: "Copy code" });
+    fireEvent.click(button);
+    expect(await screen.findByText("Copied")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    fireEvent.click(button);
+    expect(await screen.findByText("Copy failed")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
   });
 
   // Attribute guard only — jsdom reports this button focusable with or

@@ -1,1 +1,11 @@
 /* home styles. Owned by the home build. Use tokens from tokens.css only. */
+
+/*
+ * With columns pinned on both sides, grid.css draws the header's left seam one
+ * right-pinned group too far along: the ::after box starts after the in-flow
+ * pinned cells, and sticky can only push it further. Ordering it first puts it
+ * back on the pinned edge. Delete this once packages/ui does the same.
+ */
+#column-layout [data-pretable-header-row]::after {
+  order: -1;
+}

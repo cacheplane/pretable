@@ -1,0 +1,127 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { LANDING_PAGE_DESCRIPTORS } from "../../../../lib/seo/landing";
+import { routes } from "../../../../lib/seo/routes";
+import AgentsPage from "../../../agents/page";
+import BenchPage from "../../../bench/page";
+import { metadata as brandMetadata } from "../../../brand/page";
+import ComparePage from "../../../compare/page";
+import NotFound from "../../../not-found";
+import StreamingPage from "../../../streaming/page";
+import { AGENT_PROMPT } from "../../home/agent-prompt";
+
+afterEach(cleanup);
+
+const PAGES: Record<string, () => ReactElement | Promise<ReactElement>> = {
+  "/agents": AgentsPage,
+  "/streaming": StreamingPage,
+  "/compare": ComparePage,
+  "/bench": BenchPage,
+  "not found": NotFound,
+};
+
+const ROUTES = new Set(routes.map(({ path }) => path));
+
+/** True when a site address is a route, a docs page as Markdown, or a file. */
+function resolves(href: string): boolean {
+  const path = href.split("#")[0]!;
+  return (
+    path === "" ||
+    ROUTES.has(path) ||
+    ROUTES.has(path.replace(/\.md$/, "")) ||
+    existsSync(join(process.cwd(), "app", path, "route.ts"))
+  );
+}
+
+describe.each(Object.entries(PAGES))("%s", (_, Page) => {
+  it("has one h1, no skipped heading level and links that resolve", async () => {
+    const { container } = render(await Page());
+
+    const levels = [...container.querySelectorAll("h1,h2,h3,h4")].map((node) =>
+      Number(node.tagName[1]),
+    );
+    expect(levels.filter((level) => level === 1)).toHaveLength(1);
+    expect(levels[0]).toBe(1);
+    levels.reduce((previous, level) => {
+      expect(level - previous).toBeLessThanOrEqual(1);
+      return level;
+    });
+
+    const internal = [...container.querySelectorAll("a[href]")]
+      .map((link) => link.getAttribute("href")!)
+      .filter((href) => /^[/#]/.test(href));
+    expect(internal.length).toBeGreaterThan(0);
+    expect(internal.filter((href) => !resolves(href))).toEqual([]);
+
+    for (const href of internal.filter((link) => link.startsWith("#"))) {
+      expect(container.querySelector(href), href).not.toBeNull();
+    }
+  });
+
+  it("keeps to the copy rules", async () => {
+    const { container } = render(await Page());
+    // Code and the demo rows are data, so only running text counts.
+    container
+      .querySelectorAll("pre,script,[data-demo-stage]")
+      .forEach((node) => node.remove());
+    expect(container.textContent).not.toMatch(
+      /\u2014|!|\b(unlock|empower|cutting-edge|seamless|leverage|revolutionize|next-gen|AI-powered|supercharge|fastest)\b/i,
+    );
+  });
+});
+
+it("links between /compare and /bench land on real sections", async () => {
+  const compare = render(ComparePage());
+  const anchors = [
+    ...compare.container.querySelectorAll('a[href^="/bench#"]'),
+  ].map((link) => link.getAttribute("href")!.replace("/bench", ""));
+  compare.unmount();
+  const streaming = render(await StreamingPage());
+  anchors.push(
+    ...[...streaming.container.querySelectorAll('a[href^="/bench#"]')].map(
+      (link) => link.getAttribute("href")!.replace("/bench", ""),
+    ),
+  );
+  streaming.unmount();
+
+  const bench = render(<BenchPage />);
+  expect(anchors.length).toBeGreaterThan(1);
+  for (const anchor of anchors) {
+    expect(bench.container.querySelector(anchor), anchor).not.toBeNull();
+  }
+});
+
+it("shows and copies the same setup prompt, whose links resolve", async () => {
+  const { container } = render(await AgentsPage());
+  expect(container.textContent).toContain("Before writing code, ask me:");
+  const links = AGENT_PROMPT.match(/https:\/\/pretable\.ai\/\S+/g) ?? [];
+  expect(links.length).toBeGreaterThan(1);
+  for (const link of links) {
+    expect(resolves(new URL(link).pathname), link).toBe(true);
+  }
+});
+
+it("fills every cell of the /compare feature table", () => {
+  render(<ComparePage />);
+  const table = screen.getByRole("region", { name: "Features of four grids" });
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows.length).toBeGreaterThan(5);
+  for (const row of rows) {
+    const cells = within(row).getAllByRole("cell");
+    expect(cells).toHaveLength(4);
+    for (const cell of cells) expect(cell.textContent).not.toBe("");
+  }
+});
+
+it("keeps the brand descriptor in step with the brand page", () => {
+  const brand = LANDING_PAGE_DESCRIPTORS.find(
+    ({ canonicalPath }) => canonicalPath === "/brand",
+  )!;
+  expect(brandMetadata.title).toBe(brand.title);
+  expect(brandMetadata.description).toBe(brand.description);
+});

@@ -1,39 +1,25 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
- * Open the hero drawer via its bottom handle, and wait for it to actually open.
+ * Wait until the home page's own controls are live.
  *
- * The handle is server-rendered, so it paints — and Playwright considers it
- * visible and clickable — before React has hydrated it. Its `onClick` does not
- * exist yet at that point, so the click is accepted by the browser and silently
- * dropped; the test then fails further down with an unrelated-looking symptom.
- *
- * Neither obvious signal discriminates, because both are in the SSR markup:
- * `<html data-drawer="closed">` is written by `layout.tsx` (the drawer CSS is
- * gated on the attribute, so it has to be there pre-hydration to avoid a flash
- * of the whole drawer), and `[data-pretable-scroll-viewport]` ships in the
- * prerendered HTML too. Both are already present while the click is still dead.
- *
- * `data-hydrated` is written by `DrawerHandle` from `useDrawer`'s `isUpgraded`
- * flag, which flips in a post-hydration effect — the same effect run that
- * attaches `onClick`. It is therefore the one signal that means "this control
- * is live", so wait on it rather than retrying the click until it happens to
- * land.
+ * The market toolbar is server-rendered, so it paints, and Playwright considers
+ * it clickable, before React has hydrated it. A click in that window is accepted
+ * by the browser and dropped. `data-hydrated` comes from `useHydrated()`, which
+ * turns true on the first client-only render, the one that attaches the
+ * handlers. The grids below the hero mount from effects in the same pass.
  */
-export async function openDrawer(page: Page): Promise<void> {
-  const handle = page.getByTestId("drawer-handle");
+export async function waitForHomeReady(page: Page): Promise<void> {
   // Generous: hydration is quick locally but slow on a cold preview deploy.
-  await expect(handle).toHaveAttribute("data-hydrated", "true", {
-    timeout: 20_000,
-  });
-  await handle.click();
-  await expect(page.locator("html")).toHaveAttribute("data-drawer", "open");
+  await expect(
+    page.getByRole("toolbar", { name: "Market stream controls" }),
+  ).toHaveAttribute("data-hydrated", "true", { timeout: 20_000 });
 }
 
 /**
  * Wait until a grid is not just painted but actually interactive.
  *
- * Same failure mode as `openDrawer`, one layer down. The hero grid is
+ * Same failure mode as `waitForHomeReady`, one layer down. The hero grid is
  * server-rendered, so its header buttons, filter funnels, row-select checkboxes
  * and resize handles are all in the initial HTML — painted, hit-testable, and
  * considered actionable by Playwright — while React has yet to attach a single
@@ -76,7 +62,7 @@ export async function waitForGridReady(
 /**
  * Opens a column's filter menu from its header funnel, and returns the dialog.
  *
- * Same failure mode as the drawer handle above — a click accepted by the
+ * Same failure mode as the market toolbar above — a click accepted by the
  * browser but dropped because the control is not live yet. It is worse here:
  * the menu never opens and the `fill` that follows burns the whole test timeout
  * instead of failing on the click.
@@ -104,7 +90,7 @@ export async function openFilterMenu(page: Page, column: string) {
 /**
  * Wait until the docs page's client components are live.
  *
- * Third instance of the same failure mode as `openDrawer` and
+ * Third instance of the same failure mode as `waitForHomeReady` and
  * `waitForGridReady`, on the routes neither of them covers: docs pages render
  * no `PretableSurface`, so `data-pretable-hydrated` is nowhere on the page.
  *
@@ -128,7 +114,7 @@ export async function openFilterMenu(page: Page, column: string) {
  * listener is attached, never before. Measured, not just argued: 72 gated
  * single presses under 9-worker load on a box at load 108–320, no misses.
  *
- * Located by CSS rather than by role on purpose — the button is `md:hidden`,
+ * Located by CSS rather than by role on purpose — the button is `lg:hidden`,
  * so at desktop viewports it is `display: none` and out of the accessibility
  * tree, which is exactly where the palette test needs this gate.
  */
@@ -144,7 +130,7 @@ export async function waitForDocsReady(page: Page): Promise<void> {
 /**
  * Opens the docs sidebar drawer from its Menu button, and returns the dialog.
  *
- * Small-viewport only: the button is `md:hidden`, so callers must set a mobile
+ * Small-viewport only: the button is `lg:hidden`, so callers must set a mobile
  * viewport first.
  */
 export async function openDocsMenu(page: Page) {
@@ -161,7 +147,7 @@ export async function openDocsMenu(page: Page) {
  * This used to re-press until the palette opened, because when it was written
  * the docs routes had no readiness signal at all to wait on. They have one now
  * (`waitForDocsReady`), so wait on it and press once — one idiom across the
- * drawer, the grid and the docs routes rather than three.
+ * toolbar, the grid and the docs routes rather than three.
  */
 export async function openDocsSearch(page: Page) {
   await waitForDocsReady(page);
@@ -175,7 +161,7 @@ export async function openDocsSearch(page: Page) {
  * Resolves once `locator`'s box has held the same position across
  * `samples` consecutive polls, and returns that box.
  *
- * The showcase sections lazy-mount on intersection and the drawer scrolls
+ * The showcase sections lazy-mount on intersection and the page scrolls
  * smoothly (`scroll-behavior: smooth` in app/globals.css), so content keeps
  * moving well after a grid first reports visible. Sampling the column-layout
  * resize handle on a local production build showed ~22px of scroll easing

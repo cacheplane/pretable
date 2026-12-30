@@ -1,43 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "./ui/Button";
+import { CheckIcon, CopyIcon } from "./ui/icons";
+
+const SHOW_MS = 1600;
 
 export interface CopyPromptButtonProps {
   prompt: string;
-  className?: string;
+  label?: string;
+  /** `link` sits beside other actions as text, `button` stands on its own. */
+  variant?: "link" | "button";
 }
 
-export function CopyPromptButton({ prompt, className }: CopyPromptButtonProps) {
+/** Copies an agent prompt. The icon and a status message confirm it. */
+export function CopyPromptButton({
+  prompt,
+  label = "Copy agent prompt",
+  variant = "link",
+}: CopyPromptButtonProps) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  const onClick = async () => {
+  const copy = async () => {
     try {
       await navigator.clipboard.writeText(prompt);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
     } catch {
-      // Clipboard API can fail in insecure contexts; silent no-op.
+      return; // Refused: permissions, or an insecure context.
     }
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), SHOW_MS);
   };
 
-  const classes = [
-    "inline-flex cursor-pointer items-center gap-2 rounded-[2px] border border-text-primary bg-transparent",
-    "px-[18px] py-[10px] font-mono text-[13px] text-text-primary",
-    "transition-colors hover:bg-text-primary hover:text-bg-page",
-    "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-page",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const content = (
+    <>
+      {copied ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
+      {label}
+    </>
+  );
 
   return (
-    <button
-      type="button"
-      className={classes}
-      aria-label="Copy AI agent setup prompt"
-      onClick={onClick}
-    >
-      {copied ? "✓ copied" : "[ Copy prompt ]"}
-    </button>
+    <>
+      {variant === "button" ? (
+        <Button onClick={copy} size="lg">
+          {content}
+        </Button>
+      ) : (
+        <button
+          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-input text-ui font-semibold text-accent-strong underline-offset-[3px] hover:text-accent-strong-hover hover:underline"
+          onClick={copy}
+          type="button"
+        >
+          {content}
+        </button>
+      )}
+      <span className="sr-only" role="status">
+        {copied ? "Copied" : ""}
+      </span>
+    </>
   );
 }

@@ -20,6 +20,20 @@ describe("DocsPrevNext", () => {
       "/docs/c",
     );
   });
+  it("says which way each link goes", () => {
+    render(
+      <DocsPrevNext
+        prev={{ title: "A", href: "/docs/a" }}
+        next={{ title: "C", href: "/docs/c" }}
+      />,
+    );
+    expect(screen.getByRole("link", { name: /^Previous\s*A$/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /^Next\s*C$/ })).toBeVisible();
+  });
+  it("renders one link at either end of the docs", () => {
+    render(<DocsPrevNext prev={null} next={{ title: "C", href: "/docs/c" }} />);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
   it("renders nothing when both are null", () => {
     const { container } = render(<DocsPrevNext prev={null} next={null} />);
     expect(container).toBeEmptyDOMElement();

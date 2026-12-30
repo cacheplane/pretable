@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 
+import { SITE_DESCRIPTION, SITE_TITLE } from "../positioning";
+
 export const SITE_ORIGIN = "https://pretable.ai";
-export const SITE_NAME = "Pretable";
+export const SITE_NAME = "pretable";
 export const REPOSITORY_URL = "https://github.com/cacheplane/pretable";
 export const OG_IMAGE_PATH = "/og/pretable.png";
 export const OG_IMAGE_URL = `${SITE_ORIGIN}${OG_IMAGE_PATH}`;
@@ -26,10 +28,10 @@ export interface PageDescriptor {
 }
 
 export const HOME_PAGE_DESCRIPTOR: PageDescriptor = {
-  title: "pretable",
-  description: "The grid that treats scroll as a first-class feature.",
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
   canonicalPath: "/",
-  schemaHeadline: "Pretable",
+  schemaHeadline: SITE_NAME,
   kind: "webPage",
 };
 

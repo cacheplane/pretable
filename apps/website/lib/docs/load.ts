@@ -2,12 +2,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { compileMDX } from "next-mdx-remote/rsc";
-import { cache } from "react";
+import { cache, createElement } from "react";
 import rehypePrettyCode from "rehype-pretty-code";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 
 import { docsMdxComponents } from "../../app/components/docs/MdxRenderer";
+import { ApiReference } from "../../app/components/docs/mdx/ApiReference";
+import { CODE_THEME } from "./code-theme";
 import { extractHeadings, type DocsHeading } from "./extract-headings";
 import type { DocsFrontmatter } from "./paths";
 
@@ -83,13 +85,19 @@ async function compileDocsPage(
       parseFrontmatter: true,
       mdxOptions: {
         remarkPlugins: [remarkGfm],
-        rehypePlugins: [
-          rehypeSlug,
-          [rehypePrettyCode, { theme: "github-light" }],
-        ],
+        rehypePlugins: [rehypeSlug, [rehypePrettyCode, { theme: CODE_THEME }]],
       },
     },
     components: docsMdxComponents,
   });
-  return { content, frontmatter, raw, headings: extractHeadings(raw) };
+  const headings = extractHeadings(raw);
+  return {
+    content:
+      slug.at(-1) === "api-reference"
+        ? createElement(ApiReference, { headings, children: content })
+        : content,
+    frontmatter,
+    raw,
+    headings,
+  };
 }

@@ -2,15 +2,29 @@
 
 import { PretableSurface, type PretableRejectedWrites } from "@pretable/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { Button } from "../ui/Button";
+import { cx } from "../ui/cx";
+import { DemoStage } from "../ui/Panel";
 import {
   cleanPage,
   corruptPage,
   makePositionColumns,
   type Position,
 } from "./rejectedWritesData";
+import { SHOWCASE_GRID_HEIGHT, SHOWCASE_STAGE_HEIGHT } from "./stage";
 import { useInView } from "./useInView";
 
-const VIEWPORT_HEIGHT = 360;
+/**
+ * The fault itself. The rest of the message is advice for a console, and long
+ * enough to cover the grid on a phone.
+ */
+const firstSentence = (message: string) =>
+  message.replace(/^\[pretable\] /, "").replace(/\. .*$/s, ".");
+
+/** Holds two wrapped lines on a phone, so the live controls fit in its place. */
+const CONTROLS =
+  "mt-3 flex min-h-23 flex-wrap items-center justify-between gap-x-4 gap-y-2 md:min-h-11";
 
 export function RejectedWritesGrid(props: {
   tickMs?: number;
@@ -18,18 +32,17 @@ export function RejectedWritesGrid(props: {
 }) {
   const [mountRef, inView] = useInView<HTMLDivElement>();
   return (
-    <div ref={mountRef} className="w-full">
+    <div className="min-w-0" ref={mountRef}>
       {inView ? (
         <RejectedWritesGridLive
           tickMs={props.tickMs ?? 1500}
           healMs={props.healMs ?? 6000}
         />
       ) : (
-        <div
-          aria-hidden
-          style={{ height: VIEWPORT_HEIGHT + 96 }}
-          className="w-full rounded-[8px] border border-rule bg-bg-card"
-        />
+        <>
+          <DemoStage height={SHOWCASE_STAGE_HEIGHT} />
+          <div aria-hidden className={CONTROLS} />
+        </>
       )}
     </div>
   );
@@ -114,65 +127,63 @@ function RejectedWritesGridLive({
   const gridTick = diverged ? stream.landedTick : stream.sentTick;
 
   return (
-    <div>
-      <div className="mb-3 flex items-center justify-between gap-4">
-        <p
-          className="font-mono text-[13px] text-text-secondary"
-          data-testid="rw-status"
-        >
-          server sent tick{" "}
-          <strong className="text-text-primary" data-testid="rw-sent-tick">
-            {stream.sentTick}
-          </strong>{" "}
-          · grid shows tick{" "}
-          <strong
-            className={diverged ? "text-sev-warn" : "text-accent"}
-            data-testid="rw-grid-tick"
-          >
-            {gridTick}
-          </strong>
-        </p>
-        <button
-          type="button"
-          data-testid="rw-corrupt"
-          onClick={corrupt}
-          disabled={diverged}
-          className="rounded-[6px] border border-rule px-3 py-1.5 font-mono text-[12px] text-text-secondary hover:text-text-primary disabled:opacity-40"
-        >
-          Corrupt the next server page
-        </button>
-      </div>
-      {rejected?.rows ? (
-        <div
-          role="status"
-          data-testid="rw-banner"
-          className="mb-3 flex items-center justify-between gap-4 rounded-[6px] border border-sev-warn/40 bg-sev-warn/10 px-4 py-2.5"
-        >
-          <p className="font-mono text-[12px] text-text-primary">
-            <strong>{rejected.rows.code}</strong> — {rejected.rows.message} The
-            grid kept tick {gridTick}; the rows on screen no longer match the
-            last page sent.
-          </p>
-          <button
-            type="button"
-            data-testid="rw-refetch"
-            onClick={refetch}
-            className="shrink-0 rounded-[6px] bg-accent px-3 py-1.5 font-mono text-[12px] text-bg-page"
-          >
-            Refetch positions
-          </button>
-        </div>
-      ) : null}
-      <div className="overflow-hidden rounded-[8px] border border-rule">
+    <>
+      <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
         <PretableSurface
           ariaLabel="Streaming portfolio positions"
           columns={columns}
           getRowId={(row) => row.id}
           rows={stream.rows}
-          viewportHeight={VIEWPORT_HEIGHT}
+          toolPanel={false}
+          viewportHeight={SHOWCASE_GRID_HEIGHT}
           onRejectedWriteChange={setRejected}
         />
+        {/* Over the grid, so a rejection moves nothing on the page. */}
+        {rejected?.rows ? (
+          <div
+            className="absolute inset-x-2 bottom-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-menu border border-rule-strong bg-page p-3"
+            data-testid="rw-banner"
+            role="status"
+          >
+            <p className="min-w-0 flex-1 basis-52 text-caption">
+              <code className="font-mono font-semibold text-warn">
+                {rejected.rows.code}
+              </code>{" "}
+              {firstSentence(rejected.rows.message)} The grid kept tick{" "}
+              {gridTick}.
+            </p>
+            <Button data-testid="rw-refetch" onClick={refetch}>
+              Refetch positions
+            </Button>
+          </div>
+        ) : null}
+      </DemoStage>
+      <div className={CONTROLS}>
+        <p
+          className="text-caption text-muted tabular-nums"
+          data-testid="rw-status"
+        >
+          Server sent tick{" "}
+          <strong className="font-semibold text-ink" data-testid="rw-sent-tick">
+            {stream.sentTick}
+          </strong>
+          , grid shows tick{" "}
+          <strong
+            className={cx("font-semibold", diverged ? "text-warn" : "text-ink")}
+            data-testid="rw-grid-tick"
+          >
+            {gridTick}
+          </strong>
+        </p>
+        <Button
+          data-testid="rw-corrupt"
+          disabled={diverged}
+          onClick={corrupt}
+          variant="outline"
+        >
+          Corrupt the next page
+        </Button>
       </div>
-    </div>
+    </>
   );
 }

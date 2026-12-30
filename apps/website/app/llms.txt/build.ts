@@ -3,6 +3,8 @@ import path from "node:path";
 import { enumerateDocs, type DocsPageEntry } from "../../lib/docs/enumerate";
 import { exampleRegistry } from "../../lib/docs/examples/registry.generated";
 import { exampleCatalogLine } from "../../lib/docs/examples/serialize";
+import { SITE_DESCRIPTION, TAGLINE } from "../../lib/positioning";
+import { LANDING_PAGE_DESCRIPTORS } from "../../lib/seo/landing";
 import type { DocsNavSection } from "../docs/_nav";
 
 export async function buildLlmsTxt(
@@ -37,7 +39,15 @@ export async function buildLlmsTxt(
   const lines: string[] = [
     "# Pretable Docs",
     "",
-    "> The drop-in React data grid built for streaming.",
+    `> ${TAGLINE}. ${SITE_DESCRIPTION}`,
+    "",
+    "## Overview",
+    ...LANDING_PAGE_DESCRIPTORS.filter(
+      ({ canonicalPath }) => canonicalPath !== "/brand",
+    ).map(
+      ({ schemaHeadline, canonicalPath, description }) =>
+        `- [${schemaHeadline}](${canonicalPath}): ${description}`,
+    ),
     "",
   ];
   for (const group of nav) {
