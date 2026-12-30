@@ -78,7 +78,7 @@ function captureRows<TRow extends object>(
   }
 }
 
-function captureRowId<TRow extends object, TRowId extends PretableRowId>(
+export function captureRowId<TRow extends object, TRowId extends PretableRowId>(
   row: TRow,
   getRowId: (row: TRow) => TRowId,
 ): TRowId {

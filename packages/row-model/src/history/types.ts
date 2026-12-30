@@ -23,6 +23,8 @@ export interface PretableHistoryField<Id extends PretableRowId> {
 /** Value-free summary for labels and feedback. Counts refer to cells. @public */
 export interface PretableHistoryLabel {
   readonly gesture: "edit" | "paste";
+  /** Number of reviewed cells in a batch edit, including on replay. */
+  readonly batchCount?: number;
   readonly accepted: number;
   readonly rejected: number;
   readonly clipped: number;
@@ -127,10 +129,11 @@ export interface PretableRowsHistoryOptions<
   /** Synchronously verify every previous row and swap all or none. Notify subscribers only after confirmation. */
   readonly compareAndSwap: (batch: PretableHistoryBatch<Row, Id>) => boolean;
   /**
-   * Opt in to range edits. In one synchronous operation check batch.isCurrent(),
+   * Opt in to range and batch edits. In one synchronous operation check batch.isCurrent(),
    * verify all target versions and swap all changed rows or none. Invoke no
    * callbacks between the guard, final version checks and the swap.
-   * Replay uses compareAndSwap. Notify subscribers only after confirmation.
+   * Batch Undo and Redo also use this callback. Other replays use
+   * compareAndSwap. Notify subscribers only after confirmation.
    */
   readonly compareAndSwapRange?: (
     batch: PretableHistoryRangeBatch<Row, Id>,
@@ -234,6 +237,8 @@ export interface PretableHistoryController<
   readonly hasPolicy: boolean;
   /** True only for an owner capable of guarded atomic range edits. */
   readonly supportsRangeEdit?: boolean;
+  /** True only for an owner capable of guarded atomic batch edits. */
+  readonly supportsBatchEdit?: boolean;
   /** True when the range writer also guards a read-only Fill Down source. */
   readonly supportsFillDown?: boolean;
   subscribe(listener: () => void): () => void;

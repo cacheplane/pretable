@@ -1,5 +1,12 @@
 import type { PretableRowId } from "../column-types";
 import {
+  batchAccess,
+  guardReplacements,
+  type BatchBridge,
+  type BatchGuard,
+  type BatchPrepare,
+} from "./batch";
+import {
   coalesce,
   checkIdentity,
   checkRangeValue,
@@ -66,7 +73,7 @@ export function createHistory<
   kind: Kind,
   access: Pick<
     PretableRowsHistoryOptions<Row, Id>,
-    "owner" | "policy"
+    "owner" | "policy" | "normalize"
   > = options,
 ): {
   controller: PretableHistoryController<Row, Id, Kind>;
@@ -82,6 +89,8 @@ export function createHistory<
     label?: PretableHistoryLabel;
     command?: Command<Id>;
     range?: RangeCapture<Id>;
+    batch?: BatchGuard<Id>;
+    replayPolicy?: () => boolean;
     proposal?: PretableHistoryProposal<Id>;
     gesture: "edit" | "paste";
     branch: number;
@@ -177,6 +186,8 @@ export function createHistory<
     req.proposal = undefined;
     req.command = undefined;
     req.range = undefined;
+    req.batch = undefined;
+    req.replayPolicy = undefined;
     publish(
       Object.freeze({
         ...result,
@@ -189,10 +200,30 @@ export function createHistory<
     req.resolve(result);
   }
 
+  function pinPolicy() {
+    const authorize = policy === "allow-all" ? undefined : policy.authorize;
+    const readGeneration =
+      policy === "allow-all" ? undefined : policy.generation;
+    return () =>
+      Object.is(owner, access.owner) &&
+      policy === access.policy &&
+      (policy === "allow-all" ||
+        (policy.authorize === authorize &&
+          policy.generation === readGeneration));
+  }
+
   function start(
     direction: PretableHistoryDirection,
     gesture: "edit" | "paste",
-    range?: PretableHistoryRangeEdit<Id>,
+    {
+      range,
+      batch,
+      replayBatch,
+    }: {
+      range?: PretableHistoryRangeEdit<Id>;
+      batch?: { guard: BatchGuard<Id>; prepare: BatchPrepare<Row, Id> };
+      replayBatch?: boolean;
+    },
   ) {
     let resolve!: Request["resolve"];
     const promise = new Promise<PretableHistoryResult>((done) => {
@@ -213,6 +244,7 @@ export function createHistory<
     };
     active = req;
     try {
+      if (replayBatch) req.replayPolicy = pinPolicy();
       if (range) {
         const { mode, key, columnId, isCurrent, validate } = range;
         if (
@@ -232,6 +264,24 @@ export function createHistory<
           validate,
           before: new Map(),
         };
+      }
+      if (batch) {
+        req.batch = batch.guard;
+        const fields = batch.prepare(req.budget, req.rows, req.versions);
+        const label = Object.freeze({
+          gesture,
+          accepted: fields.length,
+          batchCount: fields.length,
+          rejected: 0,
+          clipped: 0,
+        });
+        req.label = label;
+        req.command = Object.freeze({
+          commandId: req.id,
+          fields,
+          label,
+          bytes: 0,
+        });
       }
       req.generation = generation();
       req.budget.charge(scalarBytes(owner) + scalarBytes(req.generation));
@@ -281,17 +331,24 @@ export function createHistory<
     req.versions.set(id, token);
   }
 
+  function sameOwner() {
+    return (
+      options.compareAndSwapRange === compareAndSwapRange &&
+      options.write === rangeOwner!.write &&
+      options.normalize === rangeOwner!.normalize &&
+      options.getRow === rangeOwner!.getRow &&
+      options.getVersion === rangeOwner!.getVersion &&
+      options.getRowId === rangeOwner!.getRowId
+    );
+  }
+
   function checkOrigin(req: Request) {
+    const guard = req.range ?? req.batch;
     if (
       active !== req ||
-      (req.range &&
-        (req.range.isCurrent() !== true ||
-          options.compareAndSwapRange !== compareAndSwapRange ||
-          options.write !== rangeOwner!.write ||
-          options.normalize !== rangeOwner!.normalize ||
-          options.getRow !== rangeOwner!.getRow ||
-          options.getVersion !== rangeOwner!.getVersion ||
-          options.getRowId !== rangeOwner!.getRowId ||
+      (guard &&
+        (guard.isCurrent() !== true ||
+          (req.range && !sameOwner()) ||
           active !== req))
     )
       throw new Refusal("stale");
@@ -302,6 +359,7 @@ export function createHistory<
       !Object.is(generation(), req.generation) ||
       options.policy !== policy ||
       options.owner !== owner ||
+      (req.replayPolicy && (!req.replayPolicy() || !sameOwner())) ||
       active !== req
     )
       throw new Refusal("stale");
@@ -318,11 +376,15 @@ export function createHistory<
       throw new Refusal("stale");
     // The generation callback can itself replace an unchanged target.
     // Keep the original callback order for ordinary edits and replay.
-    if (req.range) checkPolicy(req);
+    if (req.range || req.batch) checkPolicy(req);
     for (const [id, expected] of req.versions) {
       const row = options.getRow(id);
       if (!row) throw new Refusal("missing");
-      if (!Object.is(version(row, id), expected) || active !== req)
+      if (
+        (req.batch && row !== req.rows.get(id)) ||
+        !Object.is(version(row, id), expected) ||
+        active !== req
+      )
         throw new Refusal("stale");
       req.rows.set(id, row);
     }
@@ -348,7 +410,7 @@ export function createHistory<
     // checks versions without callbacks after this final policy check. A
     // local model has internal lookups and checks its own source above.
     if (!req.range || kind === "rows") checkPolicy(req);
-    if (req.range) checkOrigin(req);
+    if (req.range || req.batch) checkOrigin(req);
   }
 
   // The closure handed to the store binds a request, never an arbitrary replacement batch.
@@ -364,19 +426,31 @@ export function createHistory<
         req.versions,
         proposal.fields,
         options.getRowId,
+        !!req.batch || !!req.replayPolicy,
       );
       check(req);
       const batch = { proposal, rows, policyGeneration: req.generation };
-      if (req.range) {
+      if (req.range || req.batch || req.replayPolicy) {
         const targets = Object.freeze(
           Array.from(req.versions, ([rowId, version]) =>
             Object.freeze({ rowId, version }),
           ),
         );
+        // A batch replay needs the same final guard as Save. The model
+        // freezes its replacements before running derivations.
+        if (req.replayPolicy && kind === "rows")
+          for (const { row } of rows) req.budget.candidates(row, 0);
+        const verifyRows =
+          (req.batch || req.replayPolicy) && kind === "rows"
+            ? guardReplacements(rows)
+            : undefined;
+        let checking = false;
         const isCurrent = () => {
-          if (active !== req || req.swapping) return false;
+          if (active !== req || req.swapping || checking) return false;
+          checking = true;
           try {
             check(req);
+            verifyRows?.();
             req.swapping = true;
             return true;
           } catch (error) {
@@ -443,7 +517,7 @@ export function createHistory<
     }, fail);
     // A synchronous callback can revoke the review before returning a
     // never-settling promise. Leave the rejection handler attached.
-    if (req.range) check(req);
+    if (req.range || req.batch || req.replayPolicy) check(req);
   }
 
   function prepare(req: Request) {
@@ -475,16 +549,29 @@ export function createHistory<
     check(req);
     validate(
       req,
-      normalized(req.budget, req.command!.fields, actual, !!req.range),
+      normalized(
+        req.budget,
+        req.command!.fields,
+        actual,
+        !!req.range || !!req.batch,
+      ),
     );
   }
 
   function validate(req: Request, fields: readonly PretableHistoryField<Id>[]) {
-    if (!req.range) return prepareWrite(req, fields);
-    checkRangeValue(req.range, fields);
+    const guard = req.batch ?? req.range;
+    if (!guard) return prepareWrite(req, fields);
+    if (req.range) checkRangeValue(req.range, fields);
+    else if (
+      fields.some(
+        (field, index) =>
+          !equal(field.after, req.command!.fields[index]!.after),
+      )
+    )
+      throw new Refusal("refused");
     checkOrigin(req);
     req.proposal = Object.freeze({ ...req.proposal!, fields });
-    resume(req, req.range.validate(req.proposal), afterValidation);
+    resume(req, guard.validate(req.proposal), afterValidation);
   }
 
   function afterValidation(req: Request, valid: boolean) {
@@ -525,7 +612,7 @@ export function createHistory<
         }),
       );
     req.proposal = Object.freeze({ ...req.proposal!, fields });
-    if (req.range) write(req);
+    if (req.range || req.batch) write(req);
     else authorize(req);
   }
 
@@ -541,7 +628,7 @@ export function createHistory<
   }
 
   function approved(req: Request) {
-    if (req.range) prepareWrite(req, req.proposal!.fields);
+    if (req.range || req.batch) prepareWrite(req, req.proposal!.fields);
     else write(req);
   }
 
@@ -571,7 +658,9 @@ export function createHistory<
       return Promise.resolve(refused("busy"));
     const command = (direction === "undo" ? undo : redo).at(-1);
     if (!command) return Promise.resolve(refused("empty"));
-    const req = start(direction, command.label.gesture);
+    const req = start(direction, command.label.gesture, {
+      replayBatch: command.label.batchCount !== undefined,
+    });
     if (!Object.is(active, req)) return req.promise;
     try {
       req.command = command;
@@ -637,15 +726,97 @@ export function createHistory<
       },
     };
   }
-  const controller: PretableHistoryController<Row, Id, Kind> & {
-    ɵcaptureFillDownAccess(): (() => boolean) | undefined;
-    ɵmatchesPublication(
-      id: Id,
-      snapshot: { ɵmatchesSourceRow?(id: Id, expected: Row): boolean },
-    ): boolean;
-  } = {
+  function probe(req: Request) {
+    let probing = false;
+    return () => {
+      if (active !== req || req.confirming || probing) return false;
+      probing = true;
+      try {
+        check(req);
+        return true;
+      } catch (error) {
+        finish(req, refused(reason(error)));
+        return false;
+      } finally {
+        probing = false;
+      }
+    };
+  }
+
+  function launch(guard: BatchGuard<Id>, build: BatchPrepare<Row, Id>) {
+    if (active || disposed || publishing || writing) return;
+    const req = start("edit", "edit", { batch: { guard, prepare: build } });
+    if (active === req) {
+      try {
+        prepare(req);
+      } catch (error) {
+        finish(req, refused(reason(error)));
+      }
+    }
+    return {
+      result: req.promise,
+      cancel: () => {
+        cancel(req);
+      },
+      isCurrent: probe(req),
+    };
+  }
+
+  const controller: PretableHistoryController<Row, Id, Kind> &
+    BatchBridge<Row, Id> & {
+      ɵcaptureFillDownAccess(): (() => boolean) | undefined;
+      ɵbatchReplayRows(
+        result: PretableHistoryResult,
+      ): readonly Id[] | undefined;
+      ɵmatchesPublication(
+        id: Id,
+        snapshot: { ɵmatchesSourceRow?(id: Id, expected: Row): boolean },
+      ): boolean;
+    } = {
     kind,
     supportsRangeEdit: typeof compareAndSwapRange === "function",
+    supportsBatchEdit: typeof compareAndSwapRange === "function",
+    ɵcaptureBatchAccess(expected) {
+      if (
+        disposed ||
+        typeof compareAndSwapRange !== "function" ||
+        !Object.is(owner, expected)
+      )
+        return;
+      const identity = identityGeneration;
+      try {
+        const policyCurrent = pinPolicy();
+        const epoch = generation();
+        function isCurrent() {
+          try {
+            return (
+              !disposed &&
+              Object.is(epoch, generation()) &&
+              policyCurrent() &&
+              access.normalize === rangeOwner!.normalize &&
+              sameOwner() &&
+              identity === identityGeneration &&
+              !disposed
+            );
+          } catch {
+            return false;
+          }
+        }
+        if (isCurrent())
+          return batchAccess(
+            options,
+            epoch,
+            isCurrent,
+            version,
+            (guard, build) =>
+              identity === identityGeneration
+                ? launch(guard, build)
+                : undefined,
+          );
+      } catch {
+        return;
+      }
+    },
     supportsFillDown: typeof compareAndSwapRange === "function",
     // A fresh review can outlive the rejected lease. Retain only authority
     // tokens here, never the old request, rows or proposed values.
@@ -671,6 +842,20 @@ export function createHistory<
       } catch {
         return;
       }
+    },
+    // Read only the command just moved between stacks. Public snapshots
+    // stay value-free, and surfaces need no separate map of retained IDs.
+    ɵbatchReplayRows(result) {
+      if (
+        result !== snapshot.lastResult ||
+        result.status !== "committed" ||
+        !result.batchCount ||
+        (result.direction !== "undo" && result.direction !== "redo")
+      )
+        return;
+      const command = (result.direction === "undo" ? redo : undo).at(-1);
+      if (command && command.commandId === result.commandId)
+        return [...new Set(command.fields.map((field) => field.rowId))];
     },
     ɵmatchesPublication(id, snapshot) {
       const expected = disposed ? undefined : options.getRow(id);
@@ -713,7 +898,7 @@ export function createHistory<
         (gesture !== "edit" || typeof compareAndSwapRange !== "function")
       )
         return undefined;
-      const req = start(gesture, gesture, range);
+      const req = start(gesture, gesture, { range });
       function reserve(action: () => void) {
         if (active !== req || req.submitted) return false;
         try {
@@ -827,22 +1012,7 @@ export function createHistory<
           return req.promise;
         },
       };
-      if (req.range?.mode === "fillDown") {
-        let probing = false;
-        lease.isCurrent = () => {
-          if (active !== req || req.confirming || probing) return false;
-          probing = true;
-          try {
-            check(req);
-            return true;
-          } catch (error) {
-            finish(req, refused(reason(error)));
-            return false;
-          } finally {
-            probing = false;
-          }
-        };
-      }
+      if (req.range?.mode === "fillDown") lease.isCurrent = probe(req);
       return lease;
     },
     undo: () => replay("undo"),

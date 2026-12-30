@@ -4,6 +4,7 @@
 // An optional demo.tsx must default-export a props-free component.
 
 import asyncCellEditing from "../../../content/examples/async-cell-editing/example";
+import batchEditing from "../../../content/examples/batch-editing/example";
 import cellPresentations from "../../../content/examples/cell-presentations/example";
 import columnFilters from "../../../content/examples/column-filters/example";
 import columnFlex from "../../../content/examples/column-flex/example";
@@ -87,6 +88,10 @@ import weightedAverageAggregator from "../../../content/examples/weighted-averag
 export const exampleRegistry = {
   "async-cell-editing": {
     meta: asyncCellEditing,
+    hasDemo: true,
+  },
+  "batch-editing": {
+    meta: batchEditing,
     hasDemo: true,
   },
   "cell-presentations": {

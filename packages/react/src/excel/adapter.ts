@@ -19,6 +19,7 @@ import {
 export interface ExcelDialogProps {
   readonly controller: ExcelController;
   readonly state: Exclude<ExcelState, { phase: "closed" }>;
+  readonly savedLabel?: string;
   readonly dirty: boolean;
   readonly filtered: boolean;
   readonly locale: ExcelSurface["locale"];
@@ -68,6 +69,7 @@ export function createExcelAdapter(
         : createElement(Dialog, {
             controller,
             state,
+            savedLabel: surface.savedLabel,
             dirty: !!surface.dirty,
             locale: surface.locale,
             filtered:

@@ -476,6 +476,20 @@ import {
   type RangeEditRequest,
 } from "./range-edit";
 import { useFillHandle } from "./range-edit/use-fill-handle";
+import type {
+  PretableBatchEdit,
+  PretableBatchEditHandle,
+  PretableBatchEditLabel,
+} from "./batch-edit/types";
+import {
+  batchInteractions,
+  formatBatchValue,
+  useBatchEdit,
+  useBatchBinding,
+  type BatchController,
+} from "./batch-edit/use-batch-edit";
+import { BatchLayout } from "./batch-edit/batch-layout";
+import type { BatchRequest } from "./batch-edit/session";
 import { useRangeEdit } from "./range-edit/use-range-edit";
 import { RangeEditAction } from "./range-edit/range-edit-action";
 import { HistoryControls } from "./history/history-controls";
@@ -493,6 +507,7 @@ import {
 import {
   createValueFormatterCache,
   formatDataCellValue,
+  formatWithNative,
   type ValueFormatterRegistry,
 } from "./value-formatting";
 import {
@@ -747,6 +762,8 @@ export interface PretableSurfaceMessages {
     /** Localized row label for a lock explanation or an offscreen source. */
     row?: string;
   }) => string;
+  /** Labels and announcements for the opt-in local batch editor. */
+  batchEditLabel?: (args: PretableBatchEditLabel) => string;
   /** Name of the history action, including its next gesture when available. */
   historyAction?: (args: {
     direction: "undo" | "redo";
@@ -1756,10 +1773,19 @@ export interface PretableSurfaceSharedProps<
 }
 
 /** The application owns either legacy callbacks or one confirmed local writer. @public */
-export type PretableRowsWriter<Row extends object, Id extends PretableRowId> =
-  | { readonly rangeEdit?: never; readonly history?: never }
+export type PretableRowsWriter<
+  Row extends object,
+  Id extends PretableRowId,
+  ColumnId extends string = string,
+> =
+  | {
+      readonly batchEdit?: never;
+      readonly rangeEdit?: never;
+      readonly history?: never;
+    }
   | {
       readonly history: PretableHistoryController<Row, Id, "rows">;
+      readonly batchEdit?: PretableBatchEdit<Id, ColumnId>;
       /** Allow reviewed, atomic edits of one displayed local column. */
       readonly rangeEdit?: PretableRangeEdit;
       readonly model?: never;
@@ -1777,7 +1803,7 @@ export type PretableSurfaceRowsProps<
   TColumns extends readonly { readonly id: string }[],
 > = PretableSurfaceSharedProps<TRow, TRowId, TColumns> &
   PretableRowIdRequirement<TRow, TRowId> &
-  PretableRowsWriter<TRow, TRowId> & {
+  PretableRowsWriter<TRow, TRowId, PretableSurfaceColumnId<TColumns>> & {
     readonly rows: readonly TRow[];
     /** Enable Quick Filter for explicitly authorized displayed local columns. */
     readonly quickFilter?: PretableQuickFilter<
@@ -1856,10 +1882,18 @@ export type PretableSurfaceModelProps<
     changes: readonly PretableSurfaceRowChange<TRow, TRowId, TColumns>[],
   ) => void | Promise<void>;
 } & (
-    | { readonly rangeEdit?: never; readonly history?: never }
+    | {
+        readonly batchEdit?: never;
+        readonly rangeEdit?: never;
+        readonly history?: never;
+      }
     | {
         /** Bind the grid to the controller for this local model. */
         readonly history: PretableModelHistoryController<TRow, TRowId>;
+        readonly batchEdit?: PretableBatchEdit<
+          TRowId,
+          PretableSurfaceColumnId<TColumns>
+        >;
         /** Allow reviewed, atomic edits of one displayed local column. */
         readonly rangeEdit?: PretableRangeEdit;
         readonly resultMeta?: never;
@@ -1887,6 +1921,11 @@ export type PretableSurfaceGrid<
   TRowId extends PretableRowId,
   TColumns,
 > = PretableReactGrid<TRow, TRowId, TColumns> & {
+  /** Review and save local changes while the opted-in source is eligible. */
+  readonly batchEdit?: PretableBatchEditHandle<
+    TRowId,
+    PretableSurfaceColumnId<TColumns>
+  >;
   /** Current authorized matching selection. Unavailable outside complete local tables. */
   readonly checkedRows: PretableCheckedRows<TRowId> | undefined;
   /** Toggle the matching descendants of a current group. */
@@ -2254,6 +2293,7 @@ function LocalSurface<
   onCollapsedColumnGroupIdsChange,
   model,
   history,
+  batchEdit,
   rangeEdit,
   beforeRowChange,
   onRowChange,
@@ -2515,6 +2555,13 @@ function LocalSurface<
       exportFailedAnnouncement:
         messages?.exportFailedAnnouncement ??
         defaultMessages.exportFailedAnnouncement,
+      batchEditLabel: messages?.batchEditLabel
+        ? (args) =>
+            messages.batchEditLabel!({
+              ...args,
+              defaultLabel: defaultMessages.batchEditLabel(args),
+            })
+        : defaultMessages.batchEditLabel,
       rangeEditLabel: messages?.rangeEditLabel
         ? (args) =>
             messages.rangeEditLabel!({
@@ -2701,6 +2748,8 @@ function LocalSurface<
   const resolvedComponents = useResolvedComponents(components);
   const composition = useCompositionGuard();
   const [rangeComposing, setRangeComposing] = useState(false);
+  const composingEditor = useRef(false);
+  const stopComposition = composition.onCompositionEnd;
   // The surface draws two checkboxes itself — the header select-all and the
   // row-select cell. Read off the resolved map rather than through
   // `usePretableComponents()`: this component is the one that PROVIDES that
@@ -3247,6 +3296,7 @@ function LocalSurface<
           getRowId,
           ɵquickFilter: rowsGrant,
           ɵquickFilterOwner: quickOwner,
+          ɵimmutableBatchRows: batchEdit !== undefined,
           ɵquickFilterPresentation: quickPresentation,
           ɵinvalidQuickFilterText: invalidControlledText && !held,
           aggregateFilteredRows,
@@ -3418,14 +3468,22 @@ function LocalSurface<
     },
     [indexedGrid],
   );
+  const resetEditorComposition = useCallback(() => {
+    if (composingEditor.current) {
+      composingEditor.current = false;
+      stopComposition();
+      setRangeComposing(false);
+    }
+  }, [stopComposition]);
   const endEditSession = useCallback(() => {
+    resetEditorComposition();
     editSessionSequenceRef.current += 1;
     const nextSession = { activeToken: null, typedToken: null };
     editSessionRef.current = nextSession;
     setEditSession(nextSession);
     editOperationTokenRef.current += 1;
     indexedGrid.cancelEdit();
-  }, [indexedGrid]);
+  }, [indexedGrid, resetEditorComposition]);
   const cancelControllerEdit = useCallback(() => {
     const controller = editControllerRef.current;
     if (controller === null) endEditSession();
@@ -3680,6 +3738,7 @@ function LocalSurface<
   > | null>(null);
   // Event handlers and retained handles must see the last committed gate,
   // even when a model notification has not yet reached React.
+  const batchRef = useRef<BatchController<TRow> | undefined>(undefined);
   const commandsAllowed = useRef<() => boolean>(() => false);
   const staleCells = useRef(false);
   const emitSelectionChange = (next: PretableSelectionState) => {
@@ -3695,6 +3754,7 @@ function LocalSurface<
     (options?: PretableCsvOptions<TRowId> & { onlySelected?: boolean }) => {
       const context = exportContextRef.current;
       /* c8 ignore next -- unreachable: see exportContextRef */
+      const exportOwner = batchRef.current;
       const authorized = commandsAllowed.current;
       if (context === null || !authorized()) return;
       const { onlySelected, ...callOptions } = options ?? {};
@@ -3756,6 +3816,7 @@ function LocalSurface<
       // `null` cancels — either the consumer declined, or there was nothing to
       // write. Nothing is saved and nothing is announced.
       if (
+        exportOwner !== batchRef.current ||
         file === null ||
         !authorized() ||
         !commandsAllowed.current() ||
@@ -3768,6 +3829,7 @@ function LocalSurface<
           .length;
       const announceFailure = (err: unknown) => {
         if (deliveryScope && !deliveryScope.current()) return;
+        if (exportOwner !== batchRef.current) return;
         console.warn("[pretable] csv export failed", err);
         scheduleAnnouncement(
           context.messages.exportFailedAnnouncement(),
@@ -3802,6 +3864,7 @@ function LocalSurface<
       // their bug and it is named as theirs; what it must not do is rewrite a
       // delivered file into a failed one.
       Promise.resolve(delivery).then(() => {
+        if (exportOwner !== batchRef.current) return;
         if (deliveryScope && !deliveryScope.current()) return;
         try {
           scheduleAnnouncement(
@@ -4374,198 +4437,6 @@ function LocalSurface<
   }, [indexed.rowModel]);
   // usePretable applies this policy once when creating its owned model.
   const [modelAggregateFilteredRows] = useState(aggregateFilteredRows);
-  const surfaceGrid = useMemo(() => {
-    // Prototype delegation with DIRECT property stores — not
-    // `Object.assign(proto, { ...overrides })`. The overrides capture refs
-    // (`editOperationTokenRef`, `pendingQueryRef`), and handing a
-    // ref-capturing object literal to an opaque function makes the
-    // react-hooks compiler analysis assume the function may CALL those
-    // closures during render (`react-hooks/refs`). Storing each closure as a
-    // plain property keeps the deferred-ref-access provable: nothing here
-    // reads a ref until an event handler invokes the method.
-    //
-    // The mapped mutable-partial is the typo/signature guard the old
-    // `Object.assign` shape never had: a misspelled key or a drifted
-    // override signature fails to compile against the handle's own type.
-    const facade = Object.create(indexedGrid, {
-      checkedRows: { get: () => checkStore?.read() },
-    }) as {
-      -readonly [
-        K in keyof PretableSurfaceGrid<TRow, TRowId, TColumns>
-      ]?: PretableSurfaceGrid<TRow, TRowId, TColumns>[K];
-    };
-    const canSelect = () =>
-      activeChecks.current === checkStore && commandsAllowed.current();
-    facade.toggleMatchingGroup = (id) => checkStore?.matching(id);
-    facade.toggleAllMatching = () => checkStore?.matching();
-    facade.clearChecks = () => checkStore?.clear();
-    if (checkStore) {
-      // Freeze and cache the projection. Passing these IDs into the core
-      // would copy the entire checked population on every cell command.
-      const project = (
-        inner: ReturnType<typeof indexedGrid.getState>,
-        rowIds: ReadonlySet<TRowId>,
-      ) =>
-        Object.freeze({
-          ...inner,
-          selection: Object.freeze({
-            ...inner.selection,
-            rows: Object.freeze({ kind: "explicit" as const, rowIds }),
-          }),
-        });
-      const cache = new WeakMap<
-        ReadonlySet<TRowId>,
-        {
-          inner: ReturnType<typeof indexedGrid.getState>;
-          state: ReturnType<typeof project>;
-        }
-      >();
-      facade.getState = (() => {
-        const inner = indexedGrid.getState();
-        const ids = checkStore.read()?.ids;
-        if (!ids) return inner;
-        const hit = cache.get(ids);
-        if (hit?.inner === inner) return hit.state;
-        const state = project(inner, ids);
-        cache.set(ids, { inner, state });
-        return state;
-      }) as typeof facade.getState;
-      facade.subscribe = (listener) => {
-        const unsubscribe = indexedGrid.subscribe(listener);
-        const off = checkStore.subscribe(listener);
-        return () => {
-          unsubscribe();
-          off();
-        };
-      };
-      facade.isRowSelected = (id) => checkStore.read()?.ids.has(id) ?? false;
-      facade.getSelectionSummary = () => {
-        const current = checkStore.read();
-        const selectedCount = current?.matching ?? 0;
-        const visibleCount = current?.total ?? 0;
-        return {
-          selectedCount,
-          visibleCount,
-          state: !selectedCount
-            ? "none"
-            : selectedCount === visibleCount
-              ? "all"
-              : "some",
-        };
-      };
-    }
-    facade.setSelection = (selection) => {
-      if (!canSelect()) return;
-      if (!checkStore) return indexedGrid.setSelection(selection);
-      const { rows } = selection;
-      if (
-        rows.kind !== "explicit" ||
-        rows.rowIds !== checkStore.read()?.ids ||
-        rows.ranges ||
-        rows.excludedRanges
-      )
-        checkStore.replace(rows);
-      indexedGrid.setSelection({
-        ...selection,
-        rows: indexedGrid.getState().selection.rows,
-      });
-    };
-    facade.setRowSelection = (rows) => {
-      if (canSelect()) {
-        if (checkStore) checkStore.replace(rows);
-        else indexedGrid.setRowSelection(rows);
-      }
-    };
-    facade.toggleRowSelection = (rowId) => {
-      if (canSelect()) {
-        if (checkStore) checkStore.leaf(rowId);
-        else indexedGrid.toggleRowSelection(rowId);
-      }
-    };
-    facade.selectRowRange = (start, end) => {
-      if (canSelect()) {
-        if (checkStore) checkStore.add(start, end);
-        else indexedGrid.selectRowRange(start, end);
-      }
-    };
-    facade.selectAllVisibleRows = () => {
-      if (canSelect()) {
-        if (checkStore) checkStore.visible();
-        else indexedGrid.selectAllVisibleRows();
-      }
-    };
-    facade.clearSelection = () => {
-      if (canSelect()) {
-        checkStore?.clear();
-        indexedGrid.clearSelection();
-      }
-    };
-    facade.beginEdit = (input: Parameters<typeof indexedGrid.beginEdit>[0]) => {
-      if (!commandsAllowed.current() || staleCells.current) return;
-      cancelControllerEdit();
-      beginEditWithSession(input, false);
-    };
-    facade.setQuery = (query: Parameters<typeof indexedGrid.setQuery>[0]) => {
-      // The indexed grid notifies observers before applying a request.
-      // Never propose local text from a pivot or an unbound presentation.
-      const text = query.quickFilterText;
-      if (
-        text &&
-        (text.length > 512 || text.trim()) &&
-        !quickPresentation.current?.columns.length
-      )
-        throw new TypeError(
-          "Quick Filter requires a bound table presentation.",
-        );
-      // A consumer write is a THIRD writer against `pendingQueryRef`:
-      // it goes straight to the engine, its transition SUPERSEDES any
-      // chrome write still in flight — so the chrome query never
-      // settles, never JSON-matches, and the pending record would never
-      // clear. The next chrome write would then re-submit the stale
-      // pending axes and silently revert this consumer write. Recording
-      // the consumer's query as the NEW pending record closes that hole
-      // the same way `queryWith` closes chrome-chrome races: every
-      // engine query write owns the pending record while it settles.
-      //
-      // How the JSON-match clear works here: the settled snapshot's
-      // `query` is NOT the object submitted — `captureQuery`
-      // (row-model's compiled-query) deep-REBUILDS it into canonical
-      // axis order (filters, sort, rowGroups), content-preserving. A
-      // consumer submitting canonical key order (the common case, and
-      // everything `PretableQueryFor` shapes produce naturally)
-      // stringifies identically and clears on settle. Non-canonical
-      // key order leaves the record uncleared but content-EQUIVALENT
-      // to the settled truth — benign: `queryWith`'s unnamed axes
-      // rebuild content-equal, so nothing reverts.
-      //
-      // Cloned, not aliased: the ref must not hold the CONSUMER'S live
-      // object — a consumer mutating their query after this call would
-      // otherwise corrupt the next chrome write's unnamed axes.
-      const transition = indexedGrid.setQuery(query);
-      pendingQueryRef.current =
-        transition === undefined || indexed.rowModel.ɵquickFilter
-          ? null
-          : structuredClone(query);
-      return transition;
-    };
-    facade.cancelEdit = cancelControllerEdit;
-    facade.scrollToRow = grid.scrollToRow;
-    facade.exportCsv = exportCsv;
-    facade.openExcelExport = (trigger) =>
-      commandsAllowed.current()
-        ? (excelSlot.current.session?.open(trigger) ?? "unavailable")
-        : "unavailable";
-    return facade as PretableSurfaceGrid<TRow, TRowId, TColumns>;
-  }, [
-    beginEditWithSession,
-    cancelControllerEdit,
-    checkStore,
-    exportCsv,
-    grid.scrollToRow,
-    indexed.rowModel,
-    indexedGrid,
-  ]);
-
   const baseTelemetry = useMemo<
     Omit<PretableTelemetry<TRowId>, "windowGap">
   >(() => {
@@ -5375,7 +5246,14 @@ function LocalSurface<
     effectiveMessages,
     announceHistory,
     cancelHistoryEdit,
-    useCallback(() => commandsAllowed.current(), []),
+    useCallback(
+      () => !batchRef.current?.session() && commandsAllowed.current(),
+      [],
+    ),
+    useCallback(
+      (ids, message) => batchRef.current?.publishReplay(ids, message),
+      [],
+    ),
   );
   // The edit controller is stable across ordinary renders. Read through
   // refs to find the latest inputs when starting the next gesture.
@@ -5480,6 +5358,17 @@ function LocalSurface<
   }, [indexedGrid]);
   const editController = useCellEditController<TRow, PretableRowId>({
     grid: editControllerGrid,
+    getBatch: useCallback(() => batchRef.current?.session(), []),
+    batchEditError: useCallback(
+      (reason) =>
+        batchRef.current?.error(reason) ??
+        effectiveMessagesRef.current.batchEditLabel({ part: reason }),
+      [],
+    ),
+    onBatchStaged: useCallback(
+      (addr, move) => batchRef.current?.stage(addr, move),
+      [],
+    ),
     history: historyActions,
     getColumns: useCallback(() => editColumnsRef.current, []),
     getRowById: useCallback((id: PretableRowId) => {
@@ -5634,9 +5523,16 @@ function LocalSurface<
 
   useLayoutEffect(() => {
     if (!history) return;
-    editController.reconcile();
-    return indexedGrid.subscribe(editController.reconcile);
-  }, [editController, history, indexedGrid]);
+    const reconcile = () => {
+      // Hiding a column or filtering away an editor removes the input
+      // without a compositionend event or a call to endEditSession.
+      if (composingEditor.current && !indexedGrid.getState().editing)
+        resetEditorComposition();
+      editController.reconcile();
+    };
+    reconcile();
+    return indexedGrid.subscribe(reconcile);
+  }, [editController, history, indexedGrid, resetEditorComposition]);
 
   useLayoutEffect(() => {
     const pending = pendingRowsEditRef.current;
@@ -5691,7 +5587,12 @@ function LocalSurface<
     const row = entry.row;
     // Negate the value the checkbox is *showing*, not raw truthiness: a cell
     // holding `"false"` renders unchecked, so its toggle must commit `true`.
-    const current = toBooleanCell(resolveCellValue(row, column));
+    const draft = batchRef.current
+      ?.entries()
+      .find((e) => e.rowId === rowId && e.columnId === column.id);
+    const current = toBooleanCell(
+      draft ? draft.value : resolveCellValue(row, column),
+    );
     const authorization = await editController.begin(
       { rowId, columnId: column.id },
       !current,
@@ -5728,7 +5629,12 @@ function LocalSurface<
 
   const handlePaste = useCallback(
     (event: ClipboardEvent) => {
-      if (!commandsAllowed.current() || staleCells.current) return;
+      if (
+        batchRef.current?.session() ||
+        !commandsAllowed.current() ||
+        staleCells.current
+      )
+        return;
       const onPasteFn = onPasteRef.current;
       const ownsExplicitWrites = model !== undefined;
       if (!onPasteFn && !ownsExplicitWrites && !history) return;
@@ -6095,21 +6001,6 @@ function LocalSurface<
     ],
   );
 
-  useEffect(() => {
-    // The listener lives on the surface root, not the document, so two grids
-    // on one page never handle each other's paste.
-    const node = viewportRef.current;
-    if (!node) return;
-    const onPaste = (event: ClipboardEvent) => {
-      if (!node.closest("[hidden]")) handlePaste(event);
-    };
-    node.addEventListener("paste", onPaste);
-    return () => {
-      node.removeEventListener("paste", onPaste);
-      pasteTokenRef.current += 1; // unmount invalidates an in-flight gate
-    };
-  }, [handlePaste]);
-
   // Header popovers: one open-state for the whole surface, shared by the
   // funnel's filter dialog and the ⋮ column menu, so opening either closes the
   // other. See useHeaderPopover for why they cannot be independent.
@@ -6338,6 +6229,7 @@ function LocalSurface<
     filters: rowModelSnapshot.query.filters,
     locale,
     beforeEnter: () => {
+      if (batchRef.current?.session()) return false;
       const el = viewportRef.current;
       if (el)
         tableScroll.current = {
@@ -6425,6 +6317,7 @@ function LocalSurface<
   const capability = indexed.rowModel.ɵquickFilter;
   const completeLocalTable =
     (checkStore !== undefined ||
+      batchEdit !== undefined ||
       rangeEdit !== undefined ||
       selectionStatistics !== undefined ||
       find !== undefined ||
@@ -6463,7 +6356,8 @@ function LocalSurface<
           (summarySnapshot !== rowModelSnapshot &&
             // Releasing the final summary can leave the renderer holding
             // the previous object for exactly the same data revision.
-            ((!capability && !((rangeEdit || checkStore) && !summaryCount)) ||
+            ((!capability &&
+              !((batchEdit || rangeEdit || checkStore) && !summaryCount)) ||
               summarySnapshot.revision !== rowModelSnapshot.revision))
         ? "rebuilding"
         : "ready";
@@ -6474,7 +6368,7 @@ function LocalSurface<
   // Layout writes are committed just before binding. Include newly folded
   // leaves in the exclusion set even on that first render.
   const folded =
-    (showQuick || rangeEdit) && groupHeaders.collapsed.size
+    (showQuick || rangeEdit || batchEdit) && groupHeaders.collapsed.size
       ? groupMask(
           groupHeaders.tree.groups,
           groupHeaders.collapsed,
@@ -6550,6 +6444,336 @@ function LocalSurface<
   } | null>(null);
   const scrollRevealColumnIdRef = useRef<string | null>(null);
 
+  const batch = useBatchEdit<TRow>({
+    grant: batchEdit as PretableBatchEdit<PretableRowId> | undefined,
+    model: indexed.rowModel,
+    columns: authoritativeColumns,
+    history: history as
+      PretableHistoryController<TRow, PretableRowId> | undefined,
+    identity: historySnapshot?.identityGeneration,
+    beforeRowChange: beforeRowChange as BatchRequest<
+      TRow,
+      PretableRowId
+    >["beforeRowChange"],
+    snapshot: summarySnapshot,
+    displayed: columnsInVisualOrder,
+    folded,
+    authorized:
+      completeLocalTable &&
+      !held &&
+      !rowsWriteRejected &&
+      !rejectedWrites.derivations &&
+      indexed.status.kind !== "disposed",
+    ready:
+      basePhase === "ready" &&
+      !rangeComposing &&
+      !pivotView.drawer &&
+      (!dataState || dataState.phase === "idle"),
+    key: indexedSnapshot.columnLayout,
+    current: () => {
+      const current = indexed.rowModel.getState();
+      const layout = indexedGrid.getState();
+      return (
+        current.status.kind === "ready" &&
+        current.snapshot === rowModelSnapshot &&
+        layout.columnLayout === indexedSnapshot.columnLayout &&
+        layout.hideGroupedColumns === indexedSnapshot.hideGroupedColumns
+      );
+    },
+    locale,
+    format: effectiveMessages.batchEditLabel,
+  });
+  const batchController = batch.controller;
+  useLayoutEffect(() => {
+    if (batchController) return historyActions?.retireBatchReplay;
+  }, [batchController, historyActions]);
+  useInsertionEffect(() => {
+    batchRef.current = batchController;
+    return () => {
+      batchRef.current = undefined;
+    };
+  }, [batchController]);
+  const scrollToRow = grid.scrollToRow;
+  const surfaceGrid = useMemo(() => {
+    // Expose only the public methods. Prototype delegation would let a
+    // retained handle mutate a new editor through the raw grid core.
+    const facade = {
+      get checkedRows() {
+        return currentOwner() ? checkStore?.read() : undefined;
+      },
+    } as {
+      -readonly [
+        K in keyof PretableSurfaceGrid<TRow, TRowId, TColumns>
+      ]?: PretableSurfaceGrid<TRow, TRowId, TColumns>[K];
+    };
+    if (batchController) facade.batchEdit = batchController.handle;
+    const currentOwner = () =>
+      batchRef.current === batchController &&
+      (!batchController || batchController.current());
+    facade.rowModel = indexedGrid.rowModel as typeof facade.rowModel;
+    facade.setFocus = (target) => {
+      if (!currentOwner()) return;
+      batchController?.stopNavigation();
+      indexedGrid.setFocus(target);
+    };
+    facade.moveFocus = (movement, options) => {
+      if (!currentOwner()) return;
+      batchController?.stopNavigation();
+      indexedGrid.moveFocus(movement, options);
+    };
+    facade.setViewport = (...args) => {
+      if (currentOwner()) indexedGrid.setViewport(...args);
+    };
+    facade.setColumnWidth = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnWidth(...args);
+    };
+    facade.setColumnAutoWidth = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnAutoWidth(...args);
+    };
+    facade.setAllColumnsAutoWidth = (...args) => {
+      if (currentOwner()) indexedGrid.setAllColumnsAutoWidth(...args);
+    };
+    facade.setColumnPinned = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnPinned(...args);
+    };
+    facade.setColumnVisible = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnVisible(...args);
+    };
+    facade.setColumnOrder = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnOrder(...args);
+    };
+    facade.setColumnGroupMask = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnGroupMask(...args);
+    };
+    facade.setColumnAggregate = (...args) => {
+      if (currentOwner()) indexedGrid.setColumnAggregate(...args);
+    };
+    facade.setHideGroupedColumns = (...args) => {
+      if (currentOwner()) indexedGrid.setHideGroupedColumns(...args);
+    };
+    facade.measureRow = (...args) => {
+      if (currentOwner()) indexedGrid.measureRow(...args);
+    };
+    facade.dispose = (...args) => {
+      if (currentOwner()) indexedGrid.dispose(...args);
+    };
+    facade.getCellSelectionSummary = indexedGrid.getCellSelectionSummary;
+    facade.getSelectionSummary = indexedGrid.getSelectionSummary;
+    facade.isRowSelected = indexedGrid.isRowSelected;
+    facade.subscribe = (listener) => {
+      if (!currentOwner()) return () => {};
+      const notify = () => {
+        if (currentOwner()) listener();
+      };
+      const unsubscribe = indexedGrid.subscribe(notify);
+      const off = checkStore?.subscribe(notify);
+      return () => {
+        unsubscribe();
+        off?.();
+      };
+    };
+    let retired: ReturnType<typeof indexedGrid.getState> | undefined;
+    const readState = () => {
+      const state = indexedGrid.getState();
+      if (currentOwner()) return state;
+      return (retired ??= Object.freeze({ ...state, editing: null }));
+    };
+    facade.getState = readState as typeof facade.getState;
+    const canSelect = () =>
+      currentOwner() &&
+      activeChecks.current === checkStore &&
+      commandsAllowed.current();
+    facade.toggleMatchingGroup = (id) => {
+      if (currentOwner()) checkStore?.matching(id);
+    };
+    facade.toggleAllMatching = () => {
+      if (currentOwner()) checkStore?.matching();
+    };
+    facade.clearChecks = () => {
+      if (currentOwner()) checkStore?.clear();
+    };
+    if (checkStore) {
+      // Freeze and cache the projection. Passing these IDs into the core
+      // would copy the entire checked population on every cell command.
+      const project = (
+        inner: ReturnType<typeof indexedGrid.getState>,
+        rowIds: ReadonlySet<TRowId>,
+      ) =>
+        Object.freeze({
+          ...inner,
+          selection: Object.freeze({
+            ...inner.selection,
+            rows: Object.freeze({ kind: "explicit" as const, rowIds }),
+          }),
+        });
+      const cache = new WeakMap<
+        ReadonlySet<TRowId>,
+        {
+          inner: ReturnType<typeof indexedGrid.getState>;
+          state: ReturnType<typeof project>;
+        }
+      >();
+      facade.getState = (() => {
+        const inner = readState();
+        if (!currentOwner()) return inner;
+        const ids = checkStore.read()?.ids;
+        if (!ids) return inner;
+        const hit = cache.get(ids);
+        if (hit?.inner === inner) return hit.state;
+        const state = project(inner, ids);
+        cache.set(ids, { inner, state });
+        return state;
+      }) as typeof facade.getState;
+      facade.isRowSelected = (id) => checkStore.read()?.ids.has(id) ?? false;
+      facade.getSelectionSummary = () => {
+        const current = checkStore.read();
+        const selectedCount = current?.matching ?? 0;
+        const visibleCount = current?.total ?? 0;
+        return {
+          selectedCount,
+          visibleCount,
+          state: !selectedCount
+            ? "none"
+            : selectedCount === visibleCount
+              ? "all"
+              : "some",
+        };
+      };
+    }
+    facade.setSelection = (selection) => {
+      if (!canSelect()) return;
+      if (!checkStore) return indexedGrid.setSelection(selection);
+      const { rows } = selection;
+      if (
+        rows.kind !== "explicit" ||
+        rows.rowIds !== checkStore.read()?.ids ||
+        rows.ranges ||
+        rows.excludedRanges
+      )
+        checkStore.replace(rows);
+      indexedGrid.setSelection({
+        ...selection,
+        rows: indexedGrid.getState().selection.rows,
+      });
+    };
+    facade.setRowSelection = (rows) => {
+      if (canSelect()) {
+        if (checkStore) checkStore.replace(rows);
+        else indexedGrid.setRowSelection(rows);
+      }
+    };
+    facade.toggleRowSelection = (rowId) => {
+      if (canSelect()) {
+        if (checkStore) checkStore.leaf(rowId);
+        else indexedGrid.toggleRowSelection(rowId);
+      }
+    };
+    facade.selectRowRange = (start, end) => {
+      if (canSelect()) {
+        if (checkStore) checkStore.add(start, end);
+        else indexedGrid.selectRowRange(start, end);
+      }
+    };
+    facade.selectAllVisibleRows = () => {
+      if (canSelect()) {
+        if (checkStore) checkStore.visible();
+        else indexedGrid.selectAllVisibleRows();
+      }
+    };
+    facade.clearSelection = () => {
+      if (canSelect()) {
+        checkStore?.clear();
+        indexedGrid.clearSelection();
+      }
+    };
+    facade.beginEdit = (input: Parameters<typeof indexedGrid.beginEdit>[0]) => {
+      if (!currentOwner()) return;
+      if (
+        batchRef.current?.session() ||
+        !commandsAllowed.current() ||
+        staleCells.current
+      )
+        return;
+      cancelControllerEdit();
+      beginEditWithSession(input, false);
+    };
+    facade.setQuery = (query: Parameters<typeof indexedGrid.setQuery>[0]) => {
+      if (!currentOwner()) return;
+      // The indexed grid notifies observers before applying a request.
+      // Never propose local text from a pivot or an unbound presentation.
+      const text = query.quickFilterText;
+      if (
+        text &&
+        (text.length > 512 || text.trim()) &&
+        !quickPresentation.current?.columns.length
+      )
+        throw new TypeError(
+          "Quick Filter requires a bound table presentation.",
+        );
+      // A consumer write is a THIRD writer against `pendingQueryRef`:
+      // it goes straight to the engine, its transition SUPERSEDES any
+      // chrome write still in flight — so the chrome query never
+      // settles, never JSON-matches, and the pending record would never
+      // clear. The next chrome write would then re-submit the stale
+      // pending axes and silently revert this consumer write. Recording
+      // the consumer's query as the NEW pending record closes that hole
+      // the same way `queryWith` closes chrome-chrome races: every
+      // engine query write owns the pending record while it settles.
+      //
+      // How the JSON-match clear works here: the settled snapshot's
+      // `query` is NOT the object submitted — `captureQuery`
+      // (row-model's compiled-query) deep-REBUILDS it into canonical
+      // axis order (filters, sort, rowGroups), content-preserving. A
+      // consumer submitting canonical key order (the common case, and
+      // everything `PretableQueryFor` shapes produce naturally)
+      // stringifies identically and clears on settle. Non-canonical
+      // key order leaves the record uncleared but content-EQUIVALENT
+      // to the settled truth — benign: `queryWith`'s unnamed axes
+      // rebuild content-equal, so nothing reverts.
+      //
+      // Cloned, not aliased: the ref must not hold the CONSUMER'S live
+      // object — a consumer mutating their query after this call would
+      // otherwise corrupt the next chrome write's unnamed axes.
+      const transition = indexedGrid.setQuery(query);
+      pendingQueryRef.current =
+        transition === undefined || indexed.rowModel.ɵquickFilter
+          ? null
+          : structuredClone(query);
+      return transition;
+    };
+    facade.setEditDraft = (value) => {
+      if (currentOwner() && !batchRef.current?.session())
+        indexedGrid.setEditDraft(value);
+    };
+    facade.setEditStatus = (status, error) => {
+      if (currentOwner() && !batchRef.current?.session())
+        indexedGrid.setEditStatus(status, error);
+    };
+    facade.cancelEdit = () => {
+      if (currentOwner()) cancelControllerEdit();
+    };
+    facade.scrollToRow = (...args) => {
+      if (currentOwner()) scrollToRow(...args);
+    };
+    facade.exportCsv = (options) => {
+      if (currentOwner()) exportCsv(options);
+    };
+    facade.openExcelExport = (trigger) =>
+      currentOwner() && commandsAllowed.current()
+        ? (excelSlot.current.session?.open(trigger) ?? "unavailable")
+        : "unavailable";
+    return facade as PretableSurfaceGrid<TRow, TRowId, TColumns>;
+  }, [
+    beginEditWithSession,
+    cancelControllerEdit,
+    checkStore,
+    batchController,
+    exportCsv,
+    scrollToRow,
+    indexed.rowModel,
+    indexedGrid,
+  ]);
+
   const showRange = rangeEdit !== undefined && completeLocalTable;
   const selectedRange =
     rangeEdit && hostSelection
@@ -6586,6 +6810,7 @@ function LocalSurface<
     publishingRows:
       basePhase !== "unavailable" && summarySnapshot !== rowModelSnapshot,
     ready:
+      !batch.active &&
       basePhase === "ready" &&
       (!summaryCount || summarySnapshot === rowModelSnapshot) &&
       !snapshot.editing &&
@@ -6633,6 +6858,7 @@ function LocalSurface<
       const state = indexed.rowModel.getState();
       const layout = indexedGrid.getState();
       return (
+        !batchRef.current?.session() &&
         state.status.kind === "ready" &&
         state.snapshot === rowModelSnapshot &&
         !layout.editing &&
@@ -6728,7 +6954,7 @@ function LocalSurface<
 
   const paintRows = suppressResults ? [] : renderSnapshot.rows;
   const finder = useFind(
-    showFind && findFormat
+    showFind && !batch.active && findFormat
       ? {
           model: indexed.rowModel,
           snapshot: rowModelSnapshot,
@@ -6993,31 +7219,45 @@ function LocalSurface<
     [dataColumnIndex, rowModelSnapshot, selectionWindow, paintRanges],
   );
 
-  useLayoutEffect(() => {
-    const el = viewportRef.current;
-    if (el && viewportWidth === 0) {
-      setViewportWidth(el.clientWidth);
-    }
-  }, [viewportWidth]);
-
-  // Right-pinned columns resolve their sticky inset against the scrollport's
-  // width, so a container resize has to re-render them — `onScroll` alone would
-  // leave them parked at the old edge until the user happens to scroll. This
-  // also keeps the column plan's horizontal window honest on resize.
-  useLayoutEffect(() => {
-    const el = viewportRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (tableScroll.current) return;
-      setViewportWidth((prev) =>
-        prev === el.clientWidth ? prev : el.clientWidth,
-      );
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
+  // A grant or pivot switch can change the wrapper around the scrollport
+  // without changing the model. Bind node-specific resources to the actual
+  // element for both attachment and replacement (including React 18 refs).
+  const detachViewport = useRef<(() => void) | undefined>(undefined);
+  const attachViewport = useCallback(
+    (node: HTMLDivElement | null) => {
+      detachViewport.current?.();
+      detachViewport.current = undefined;
+      viewportRef.current = node;
+      if (!node) return;
+      const onPaste = (event: ClipboardEvent) => {
+        if (!node.closest("[hidden]")) handlePaste(event);
+      };
+      node.addEventListener("paste", onPaste);
+      // Right-pinned insets and the horizontal render window both follow the
+      // scrollport width. Preserve the table anchor while Pivot is visible.
+      const resize = () => {
+        if (!tableScroll.current && node === viewportRef.current)
+          setViewportWidth(node.clientWidth);
+      };
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(resize);
+      observer?.observe(node);
+      resize();
+      const { scrollTop, scrollLeft } =
+        surfaceContextRef.current.snapshot.viewport;
+      node.scrollTop = scrollTop;
+      node.scrollLeft =
+        logical && node.matches(":dir(rtl)") ? -scrollLeft : scrollLeft;
+      detachViewport.current = () => {
+        observer?.disconnect();
+        node.removeEventListener("paste", onPaste);
+        pasteTokenRef.current += 1;
+      };
+    },
+    [handlePaste, logical],
+  );
 
   useLayoutEffect(() => {
     onTelemetryChange?.(telemetry);
@@ -7220,6 +7460,7 @@ function LocalSurface<
     logical,
     staleFindFocus,
     range.focusSequence,
+    batch.version,
     finder.isOpen,
     focusedColumnId,
     focusedRowId,
@@ -7442,6 +7683,7 @@ function LocalSurface<
     logical,
     staleFindFocus,
     range.focusSequence,
+    batch.version,
     finder.isOpen,
     finder.reveal,
     snapshot.viewport.scrollTop,
@@ -7626,25 +7868,27 @@ function LocalSurface<
   }
   const [excelReviewOpen, setExcelReviewOpen] = useState(false);
   useLayoutEffect(() => {
-    if ((!showDock && !checkStore) || !excelExport) return;
+    if ((!showDock && !checkStore && !batchController) || !excelExport) return;
     const session = excelSlot.current.session;
     if (!session) return;
     const update = () =>
       setExcelReviewOpen(session.getSnapshot().phase !== "closed");
     update();
     return session.subscribe(update);
-  }, [showDock, excelExport, checkStore]);
+  }, [showDock, excelExport, checkStore, batchController]);
   const findBar = findFormat ? (
     <FindBar
       finder={finder}
       showFind={showFind}
       disabledReason={
-        quick.blocked
-          ? effectiveMessages.quickFilterLabel({
-              part: "find-disabled",
-              table: ariaLabel,
-            })
-          : undefined
+        batch.active
+          ? batch.label("finish")
+          : quick.blocked
+            ? effectiveMessages.quickFilterLabel({
+                part: "find-disabled",
+                table: ariaLabel,
+              })
+            : undefined
       }
       quickFilter={
         quick.field &&
@@ -7685,6 +7929,7 @@ function LocalSurface<
       decimal={findFormat.decimal}
       labelForColumn={labelForColumn}
       disabled={
+        batch.active ||
         range.busy ||
         quick.blocked ||
         !!snapshot.editing ||
@@ -7702,7 +7947,7 @@ function LocalSurface<
   ) : null;
 
   const fill = useFillHandle({
-    enabled: rangeEdit?.fillHandle === true,
+    enabled: !batch.active && rangeEdit?.fillHandle === true,
     range,
     grid: viewportRef,
     headerHeight,
@@ -7713,6 +7958,7 @@ function LocalSurface<
     cell: (key) => cellNodesRef.current.get(key),
     busy: () =>
       !!(
+        batchRef.current?.session() ||
         dragAnchorRef.current ||
         resizeStateRef.current ||
         reorderStateRef.current ||
@@ -7726,6 +7972,90 @@ function LocalSurface<
     announce: announceHistory,
   });
 
+  const canStartBatch =
+    batch.ctx.ready &&
+    !snapshot.editing &&
+    !headerPopover &&
+    !excelReviewOpen &&
+    !commandsBlocked &&
+    !historySnapshot?.pending &&
+    !range.dialog &&
+    !pivotView.pivot.pending;
+  useBatchBinding(batch, {
+    canStart: () =>
+      canStartBatch &&
+      commandsAllowed.current() &&
+      !indexedGrid.getState().editing &&
+      !dragAnchorRef.current &&
+      !reorderStateRef.current &&
+      !resizeStateRef.current &&
+      !fill.tracking() &&
+      !excelSlot.current.paste &&
+      !excelSlot.current.writes?.size &&
+      (!excelSlot.current.session ||
+        excelSlot.current.session.getSnapshot().phase === "closed"),
+    start: () => {
+      announceHistory("");
+      if (finder.isOpen) finder.dismiss();
+    },
+    editing: () => !!indexedGrid.getState().editing,
+    composing: () => composingEditor.current,
+    sequence: () => editSessionSequenceRef.current,
+    finish: (dir) => editController.commit(dir),
+    announce: announceHistory,
+    address: () => {
+      const { ref, columnId } = indexedGrid.getState().focus;
+      return ref?.kind === "data" && columnId
+        ? { rowId: ref.rowId, columnId }
+        : null;
+    },
+    focus: (target) => {
+      viewportRef.current?.focus({ preventScroll: true });
+      focusFollowAddressRef.current = null;
+      scrollRevealRef.current = null;
+      scrollRevealColumnIdRef.current = null;
+      if (!target) return;
+      const ref = { kind: "data" as const, rowId: target.rowId };
+      if (state?.focus === undefined)
+        indexedGrid.setFocus({ ref, columnId: target.columnId });
+      emitFocusChange(ref, target.columnId);
+    },
+    exit: (forward) => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const stops = Array.from(
+        viewport.ownerDocument.querySelectorAll<HTMLElement>(
+          "a[href],button,input,textarea,select,[tabindex]",
+        ),
+      ).filter(
+        (el) =>
+          el.tabIndex >= 0 &&
+          !el.matches(":disabled") &&
+          !el.closest("[hidden],[inert]") &&
+          !viewport.contains(el),
+      );
+      const target = forward
+        ? stops.find(
+            (el) =>
+              viewport.compareDocumentPosition(el) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+          )
+        : stops
+            .reverse()
+            .find(
+              (el) =>
+                viewport.compareDocumentPosition(el) &
+                Node.DOCUMENT_POSITION_PRECEDING,
+            );
+      target?.focus();
+    },
+  });
+  useLayoutEffect(() => {
+    if (!batch.active || !snapshot.editing?.error) return;
+    viewportRef.current
+      ?.querySelector<HTMLElement>('[data-pretable-cell] [aria-invalid="true"]')
+      ?.focus();
+  }, [batch.active, snapshot.editing]);
   const checkLabel = effectiveMessages.groupSelectionLabel;
   const checkBusy =
     commandsBlocked ||
@@ -7844,6 +8174,7 @@ function LocalSurface<
     <div
       aria-colcount={drawnColumns.length}
       aria-busy={
+        batch.busy ||
         quick.busy ||
         range.pending ||
         (checkView && !checks) ||
@@ -7864,7 +8195,7 @@ function LocalSurface<
       onWheel={finder.isOpen ? finder.manualScroll : undefined}
       onTouchMove={finder.isOpen ? finder.manualScroll : undefined}
       data-pretable-scrolled={scrolled ? "" : undefined}
-      ref={viewportRef}
+      ref={attachViewport}
       // A grouped grid IS a tree, and the role is what makes Left/Right
       // expand/collapse discoverable to a screen-reader user rather than an
       // undocumented convention. It reverts the moment grouping clears.
@@ -7922,9 +8253,12 @@ function LocalSurface<
       }}
       onCompositionStartCapture={(event) => {
         composition.onCompositionStart(event);
-        if (rangeEdit?.fillDown || checkStore) setRangeComposing(true);
+        composingEditor.current = !!indexedGrid.getState().editing;
+        if (batchEdit || rangeEdit?.fillDown || checkStore)
+          setRangeComposing(true);
       }}
       onCompositionEndCapture={() => {
+        composingEditor.current = false;
         composition.onCompositionEnd();
         setRangeComposing(false);
       }}
@@ -7934,6 +8268,14 @@ function LocalSurface<
           return;
         }
         if (pivotView.visible || composition.isComposing(event)) return;
+        // Let the enclosing review consume Escape before grid selection does.
+        if (
+          batch.review &&
+          !snapshot.editing &&
+          !headerPopover &&
+          event.key === "Escape"
+        )
+          return;
         if (
           checkStore &&
           event.target !== event.currentTarget &&
@@ -8087,7 +8429,11 @@ function LocalSurface<
               return;
             }
           } else if (direction) {
-            if (!commandsAllowed.current() || historyActions.replay(direction))
+            if (
+              batchRef.current?.session() ||
+              !commandsAllowed.current() ||
+              historyActions.replay(direction)
+            )
               event.preventDefault();
             return;
           }
@@ -8102,6 +8448,7 @@ function LocalSurface<
           !(event.target instanceof HTMLTextAreaElement)
         ) {
           event.preventDefault();
+          const copyBatch = batchRef.current?.session();
           const authorized = commandsAllowed.current;
           if (!authorized() || range.staleSelection) return;
           const currentSelection = indexedGrid.getState().selection;
@@ -8182,6 +8529,7 @@ function LocalSurface<
               )
             : serializeRangesWithValueFormatters(args, valueFormatters);
           if (
+            copyBatch === batchRef.current?.session() &&
             payload &&
             authorized() &&
             commandsAllowed.current() &&
@@ -8199,6 +8547,7 @@ function LocalSurface<
             // would put the clipboard write outside the keystroke that earned
             // the permission.
             const announceCopyFailure = (err: unknown) => {
+              if (copyBatch !== batchRef.current?.session()) return;
               if (deliveryScope && !deliveryScope.current()) return;
               console.warn("[pretable] clipboard copy failed", err);
               scheduleAnnouncement(
@@ -8214,7 +8563,12 @@ function LocalSurface<
               return;
             }
             Promise.resolve(write).then(() => {
+              if (copyBatch !== batchRef.current?.session()) return;
               if (deliveryScope && !deliveryScope.current()) return;
+              if (copyBatch) {
+                batchRef.current?.copied(copyBatch);
+                return;
+              }
               try {
                 scheduleAnnouncement(
                   effectiveMessages.copyAnnouncement({
@@ -9484,10 +9838,14 @@ function LocalSurface<
                   return null;
                 }
 
+                const draft = batch.drafts.get(rowId)?.get(column.id);
+                // Keep host callbacks consistent with the report row. Only
+                // built-in cell content and controls see the private overlay.
                 const value =
                   preview && column.id === previewColumn?.id
                     ? preview.value
                     : resolveCellValue(row, column);
+                const displayValue = draft ? draft.value : value;
                 const cellKey = `${id}::${column.id}`;
                 const cellIsFocused =
                   isFocused && snapshot.focus.columnId === column.id;
@@ -9568,9 +9926,33 @@ function LocalSurface<
                 return (
                   <div
                     {...bodyProps}
+                    data-pretable-batch-draft={
+                      draft ? (draft.issue ? "issue" : "draft") : undefined
+                    }
+                    aria-description={
+                      draft
+                        ? batch.label(
+                            "draft",
+                            undefined,
+                            formatBatchValue(
+                              batch,
+                              valueFormatters,
+                              column.id,
+                              draft.original,
+                            ),
+                          )
+                        : bodyProps["aria-description"]
+                    }
                     aria-label={
-                      bodyProps["aria-label"] ??
-                      (match?.spans ? formattedValue : undefined)
+                      draft
+                        ? formatBatchValue(
+                            batch,
+                            valueFormatters,
+                            column.id,
+                            draft.value,
+                          )
+                        : (bodyProps["aria-label"] ??
+                          (match?.spans ? formattedValue : undefined))
                     }
                     data-pretable-find-match={
                       match ? (match.spans ? "text" : "custom") : undefined
@@ -9641,6 +10023,11 @@ function LocalSurface<
                       });
                     }}
                     onDoubleClick={() => {
+                      if (
+                        batchRef.current?.session() &&
+                        indexedGrid.getState().editing
+                      )
+                        return;
                       if (column.id === ROW_SELECT_COLUMN_ID) return;
                       // Boolean cells never popover-edit; the control's own
                       // click toggles (a hidden begin() here would strand an
@@ -9913,8 +10300,15 @@ function LocalSurface<
                       // this branch always wins over the popover branch.
                       <>
                         <BooleanCellControl
-                          checked={toBooleanCell(value)}
-                          editable={Boolean(column.editable)}
+                          checked={toBooleanCell(displayValue)}
+                          editable={
+                            Boolean(column.editable) &&
+                            (!batch.active ||
+                              (!batch.busy &&
+                                !!batch.ctx.grant?.columnIds.includes(
+                                  column.id,
+                                )))
+                          }
                           status={cellEdit ? cellEdit.status : null}
                           errorId={
                             cellEdit?.error
@@ -9937,7 +10331,8 @@ function LocalSurface<
                       </>
                     ) : cellEdit ? (
                       <CellEditor
-                        announceError={!history}
+                        batch={batch.active}
+                        announceError={!history || batch.active}
                         key={editSession.activeToken ?? "edit"}
                         input={
                           {
@@ -9945,13 +10340,16 @@ function LocalSurface<
                             columnId: column.id,
                             row,
                             column,
-                            value,
+                            value: displayValue,
                             status: cellEdit.status,
                             error: cellEdit.error,
                             draft: cellEdit.draft,
                             setDraft: (v: unknown) => grid.setEditDraft(v),
-                            commit: (dir?: PretableFocusDirection) =>
-                              void editController.commit(dir),
+                            commit: (dir?: PretableFocusDirection) => {
+                              if (batch.active)
+                                void batchController?.finish(dir);
+                              else void editController.commit(dir);
+                            },
                             cancel: () => editController.cancel(),
                             seededFromTyping:
                               editSession.activeToken !== null &&
@@ -10054,6 +10452,13 @@ function LocalSurface<
                       >
                         {previewText}
                       </span>
+                    ) : draft ? (
+                      formatWithNative(
+                        draft.value,
+                        valueFormatters.dates.get(column.id),
+                        valueFormatters.numbers.get(column.id),
+                        formatCellValue,
+                      )
                     ) : match?.spans ? (
                       <FindText text={formattedValue} spans={match.spans} />
                     ) : sourceLabel && !column.render && !renderBodyCell ? (
@@ -10238,6 +10643,7 @@ function LocalSurface<
   // content, which would scroll the panel sideways with the data.
   const statisticsStrip = showStatistics ? (
     <SelectionStatisticsStrip
+      savedLabel={batch.active ? batch.label("saved") : undefined}
       request={{
         model: indexed.rowModel,
         grid: indexedGrid,
@@ -10299,6 +10705,7 @@ function LocalSurface<
       {viewportWithDataState}
       {summaryCount > 0 && summaries ? (
         <SummaryRows
+          savedLabel={batch.active ? batch.label("saved") : undefined}
           logical={logical}
           summaries={suppressResults || range.pending ? {} : resolvedSummaries}
           descriptors={summaries}
@@ -10364,14 +10771,16 @@ function LocalSurface<
           readPivot: pivotView.pivot.getSnapshot,
           pivotScope: pivot?.scope,
           pivotMessages: pivot?.messages,
+          savedLabel: batch.active ? batch.label("savedOnly") : undefined,
           dirty: pivotView.visible && pivotView.pivot.dirty,
           modal: pivotView.drawer,
         } satisfies ExcelSurface<TRow>
       }
     />
   );
-  const pivotDisabled =
-    !pivotView.visible && (quick.active || commandsBlocked)
+  const pivotDisabled = batch.active
+    ? batch.label("finish")
+    : !pivotView.visible && (quick.active || commandsBlocked)
       ? effectiveMessages.quickFilterLabel({
           part: "pivot-disabled",
           table: ariaLabel,
@@ -10388,9 +10797,9 @@ function LocalSurface<
             </>
           ) : undefined
         }
-        rangeRefusal={range.refused}
+        rangeRefusal={batch.active || range.refused}
         snapshot={
-          commandsBlocked
+          batch.active || commandsBlocked
             ? { ...historySnapshot, canUndo: false, canRedo: false }
             : historySnapshot
         }
@@ -10398,6 +10807,30 @@ function LocalSurface<
         messages={effectiveMessages}
       />
     ) : null;
+  const tableArea = (
+    <>
+      {bare && findBar}
+      {pivotView.area(
+        verticalStack,
+        history ? liveRegion : null,
+        pivotDisabled,
+      )}
+      {bare && checkControls}
+      {bare && statisticsStrip}
+    </>
+  );
+  const table = batchController ? (
+    <BatchLayout
+      batch={batch}
+      formatters={valueFormatters}
+      columnName={labelForColumn}
+      enabled={canStartBatch}
+    >
+      {tableArea}
+    </BatchLayout>
+  ) : (
+    tableArea
+  );
   if (
     !toolPanelEnabled ||
     (toolPanelSections.length === 0 &&
@@ -10407,14 +10840,7 @@ function LocalSurface<
       <PretableComponentsProvider value={resolvedComponents}>
         {controls}
         {review}
-        {bare && findBar}
-        {pivotView.area(
-          verticalStack,
-          history ? liveRegion : null,
-          pivotDisabled,
-        )}
-        {bare && checkControls}
-        {bare && statisticsStrip}
+        {table}
       </PretableComponentsProvider>
     );
   }
@@ -10433,6 +10859,7 @@ function LocalSurface<
       {review}
       <div
         data-pretable-tool-layout=""
+        {...batchInteractions(batchController, true)}
         ref={observeToolLayout}
         style={getToolPanelLayoutStyle()}
       >
@@ -10448,14 +10875,7 @@ function LocalSurface<
               : getToolPanelGridAreaStyle()
           }
         >
-          {bare && findBar}
-          {pivotView.area(
-            verticalStack,
-            history ? liveRegion : null,
-            pivotDisabled,
-          )}
-          {bare && checkControls}
-          {bare && statisticsStrip}
+          {table}
         </div>
         {toolPanelSections.length > 0 && (
           <ToolPanel

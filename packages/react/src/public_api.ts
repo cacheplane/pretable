@@ -27,6 +27,12 @@ export type {
   PretableCheckedRowsChange,
 } from "./group-selection/use-checked-rows";
 export type { PretableFind, PretableFindColumn } from "./find/source";
+export type {
+  PretableBatchEdit,
+  PretableBatchEditHandle,
+  PretableBatchEditState,
+  PretableBatchEditLabel,
+} from "./batch-edit/types";
 export type { PretableRangeEdit } from "./range-edit";
 export type { PretableSelectionStatistics } from "./pretable-surface";
 export { PretableSurface } from "./pretable-surface";

@@ -101,7 +101,7 @@ export function compileValueFormatters<TRow extends PretableRow>(
   };
 }
 
-function formatWithNative(
+export function formatWithNative(
   value: unknown,
   dateFormatter: Intl.DateTimeFormat | undefined,
   numberFormatter: Intl.NumberFormat | undefined,

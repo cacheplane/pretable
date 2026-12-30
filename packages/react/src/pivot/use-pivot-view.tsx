@@ -40,7 +40,7 @@ interface Args {
   schema: readonly { id: string; type?: string }[];
   filters: readonly unknown[];
   locale: PretableLocale | undefined;
-  beforeEnter: () => void;
+  beforeEnter: () => void | false;
 }
 
 export function usePivotView({
@@ -244,7 +244,7 @@ export function usePivotView({
                 onClick={() => {
                   if (!visible) {
                     prior.current = active;
-                    beforeEnter();
+                    if (beforeEnter() === false) return;
                     pivot.enter();
                   }
                   if (settings) selectSection("pivot");

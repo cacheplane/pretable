@@ -64,8 +64,10 @@ interface TransactionDraftInput<
   readonly root: RevisionRoot<TRow, TRowId, TColumns>;
   readonly transaction: PretableTransaction<TRow, TRowId>;
   readonly trackChange?: (rowId: TRowId, key: string) => void;
-  /** Trusted, fully materialized history replacements, never read from public transactions. */
+  /** Trusted, fully materialized replacements, never read from public transactions. */
   readonly replacements?: PretableHistoryBatch<TRow, TRowId>["rows"];
+  /** Application replacements arrive ID-checked and follow setRows integrity rules. */
+  readonly applicationRows?: boolean;
   readonly getRowId: (row: TRow) => TRowId;
   readonly queryPlan: CompiledQuery<TColumns>;
   readonly nextSourceOrder: number;
@@ -397,6 +399,22 @@ function sameFlatOrder<
   /** The drafting plan's verdict for `next`, computed by the caller. */
   nextPasses: boolean,
 ): boolean {
+  return (
+    previousPasses === nextPasses &&
+    sameSourceAndSortOrder(previousPlan, nextPlan, previous, next)
+  );
+}
+
+function sameSourceAndSortOrder<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  previousPlan: CompiledQuery<TColumns>,
+  nextPlan: CompiledQuery<TColumns>,
+  previous: RowRecord<TRow, TRowId, TColumns>,
+  next: RowRecord<TRow, TRowId, TColumns>,
+): boolean {
   // Each record's keys resolve from the plan that evaluated it: `previous`
   // from the committed root's plan, `next` from the drafting plan. Outside
   // the same-reference-mutation recompile these are one and the same object.
@@ -406,7 +424,6 @@ function sameFlatOrder<
   // shared, which is exactly the same-reference-mutation case.
   return (
     previous.sourceOrder === next.sourceOrder &&
-    previousPasses === nextPasses &&
     sameKeyValues(
       sortKeysOf(previousPlan, previous as never),
       sortKeysOf(nextPlan, next as never),
@@ -1066,7 +1083,7 @@ export function applyFlatTransactionDraft<
       readonly rowId: TRowId;
       readonly row: TRow;
       readonly sourceOrder: number;
-      readonly kind: "add" | "update";
+      readonly kind: "add" | "update" | "application";
       /** An update carries the previous record's slot; an add allocates. */
       readonly previousSlot?: number;
     }[] = [];
@@ -1076,7 +1093,7 @@ export function applyFlatTransactionDraft<
     let ignored = 0;
     let nextSourceOrder = input.nextSourceOrder;
 
-    // The history writer already merged each row (including inverse key
+    // The writer already merged each row (including inverse key
     // deletions). Verify every source before running any derivation callbacks.
     if (input.replacements) {
       for (const { rowId, previousRow, version, row } of input.replacements) {
@@ -1088,9 +1105,9 @@ export function applyFlatTransactionDraft<
           throw new Refusal("unsupported");
         pending.push({
           rowId,
-          row: Object.freeze(row),
+          row: input.applicationRows ? row : Object.freeze(row),
           sourceOrder: previous.sourceOrder,
-          kind: "update",
+          kind: input.applicationRows ? "application" : "update",
           previousSlot: previous.slot,
         });
       }
@@ -1270,6 +1287,13 @@ export function applyFlatTransactionDraft<
     const groupedInsertions: typeof groupedRemovals = [];
     const journalBefore = [...removedRecords];
     let scalarOnly = removedRecords.length === 0;
+    const previousMembership: boolean[] | undefined =
+      previousGroups &&
+      input.replacements &&
+      input.queryPlan === input.root.queryPlan
+        ? []
+        : undefined;
+    let membershipChanged = false;
     for (const rowId of effectiveRemoves) {
       if (previousGroups === undefined) {
         const previousIndex = visibleDraft?.rankOf(rowId);
@@ -1373,24 +1397,32 @@ export function applyFlatTransactionDraft<
         continue;
       }
       if (previous) journalBefore.push(previous);
-      const stable =
+      const sameMembership = previouslyPassed === passes;
+      const sameOrderAndPath =
         previous !== undefined &&
-        sameFlatOrder(
+        (sameMembership || previousMembership !== undefined) &&
+        sameSourceAndSortOrder(
           input.root.queryPlan,
           input.queryPlan,
           previous,
           record,
-          previouslyPassed,
-          passes,
         ) &&
         sameKeyValues(previous.metadata.groupPath, record.metadata.groupPath);
-      if (stable && sameAggregateContribution(previous, record)) continue;
+      if (
+        sameOrderAndPath &&
+        sameMembership &&
+        sameAggregateContribution(previous, record)
+      )
+        continue;
 
-      // Mixed batches, ordered/custom aggregates and blank groups retain
-      // remove-then-insert semantics. Blank groups can change representative
-      // on replacement because null and undefined share their encoded key.
+      // Keep the old verdicts aligned with the history replacements that
+      // actually affect groups. A change in membership still needs a
+      // structural journal. Blank groups can change representative because
+      // null and undefined share their encoded key.
+      previousMembership?.push(previouslyPassed);
+      membershipChanged ||= !sameMembership;
       scalarOnly &&=
-        stable &&
+        sameOrderAndPath &&
         record.metadata.groupPath.every((key) => key.value != null) &&
         record.metadata.aggregateLeaves.every((leaf) =>
           isScalarBuiltinAggregator(leaf.aggregate),
@@ -1410,11 +1442,18 @@ export function applyFlatTransactionDraft<
             previousGroups,
             groupedRemovals,
             groupedInsertions,
-            {
-              kind: "stable",
-              operation: "apply-transaction",
-              passes: passesNext,
-            },
+            membershipChanged
+              ? {
+                  kind: "membership",
+                  operation: "apply-transaction",
+                  previousMembership: previousMembership!,
+                  passes: passesNext,
+                }
+              : {
+                  kind: "stable",
+                  operation: "apply-transaction",
+                  passes: passesNext,
+                },
             input.instrumentation,
           )
         : updateChangedGroups(
@@ -1435,7 +1474,7 @@ export function applyFlatTransactionDraft<
     const groupedOperations =
       grouped === undefined
         ? undefined
-        : scalarOnly && previousGroups
+        : scalarOnly && !membershipChanged && previousGroups
           ? stableGroupUpdates(
               previousGroups,
               grouped,

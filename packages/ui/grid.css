@@ -1870,7 +1870,9 @@
     flex: none;
     overflow: hidden;
     text-overflow: ellipsis;
-    line-height: 1.2;
+    /* Firefox includes overflowing glyphs in the cell's measured Range.
+       Keep the full font line box or rounding can grow the row on every render. */
+    line-height: normal;
     margin-top: 2px;
     color: var(--pretable-text-error);
     font-family: var(--pretable-font-sans);
@@ -4792,5 +4794,355 @@
       [data-pretable-range-pair]
   ) {
     opacity: 0;
+  }
+}
+
+@layer pretable {
+  /* Only the report is measured by the grid. Opening review preserves the
+     viewport and gives its sibling an independent scrolling surface. */
+  :where([data-pretable-batch]) {
+    container: pretable-batch / inline-size;
+    min-inline-size: 0;
+    color: var(--pretable-text-cell);
+    background: var(--pretable-bg-grid);
+    font: 400 var(--pretable-font-size-cell) / 1.45 var(--pretable-font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-pretable-batch-layout]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :where([data-pretable-batch-report]) {
+    min-inline-size: 0;
+  }
+  :where([data-pretable-batch-review]) {
+    min-inline-size: 0;
+    max-block-size: min(44dvh, 360px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-block-start: 1px solid var(--pretable-rule-header);
+    overflow-wrap: anywhere;
+  }
+  @container pretable-batch (min-width: 680px) {
+    :where([data-pretable-batch-layout]:has([data-pretable-batch-review])) {
+      grid-template-columns: minmax(0, 1fr) clamp(280px, 31%, 320px);
+    }
+    :where([data-pretable-batch-review]) {
+      contain: size;
+      max-block-size: none;
+      min-block-size: 0;
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--pretable-rule-strong);
+    }
+  }
+  :where([data-pretable-batch-review] h3) {
+    box-sizing: border-box;
+    min-block-size: var(--pretable-header-height);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 12px 16px;
+    font: 600 var(--pretable-font-size-cell) / 1.4 var(--pretable-font-sans);
+    background: var(--pretable-bg-header);
+    border-block-end: 1px solid var(--pretable-rule-header);
+  }
+  :where([data-pretable-batch-review] ol) {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  :where([data-pretable-batch-review] li) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+    padding: 12px 16px;
+    border-block-end: 1px solid var(--pretable-rule);
+  }
+  :where([data-pretable-batch-review] li > *) {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+  }
+  :where(
+    [data-pretable-batch-tools],
+    [data-pretable-batch-actions],
+    [data-pretable-batch-recovery]
+  ) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  :where([data-pretable-batch-tools]) {
+    padding: 12px 16px;
+    border-block-start: 1px solid var(--pretable-rule-header);
+    background: var(--pretable-bg-grid);
+    font: 500 var(--pretable-font-size-header) / 1.4 var(--pretable-font-sans);
+    overflow-wrap: anywhere;
+  }
+  :where([data-pretable-batch-actions]) {
+    margin-inline-start: auto;
+    justify-content: flex-end;
+  }
+  :where([data-pretable-batch-info]:empty) {
+    display: none;
+  }
+  :where([data-pretable-batch-info] > span) {
+    display: block;
+    font-weight: 400;
+  }
+  :where([data-pretable-batch-info]) {
+    color: var(--pretable-text-dim);
+    flex: 1 1 200px;
+  }
+  :where(
+    [data-pretable-batch-review] button,
+    [data-pretable-batch-tools] button
+  ) {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-block-size: 34px;
+    max-inline-size: 100%;
+    padding: 6px 12px;
+    border: 1px solid var(--pretable-rule-strong);
+    border-radius: var(--pretable-radius-control);
+    background: var(--pretable-bg-grid);
+    color: var(--pretable-text-cell);
+    font: inherit;
+    line-height: 1.35;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    scroll-margin-block-start: 56px;
+  }
+  :where([data-pretable-batch-locate]) {
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-weight: 500;
+    text-align: start;
+  }
+  :where([data-pretable-batch-locate] strong) {
+    font-weight: 600;
+  }
+  :where([data-pretable-batch-revert]) {
+    grid-column: 2;
+    grid-row: 1;
+    color: var(--pretable-text-dim);
+    font-size: var(--pretable-font-size-header);
+    background: transparent;
+    border-color: transparent;
+    padding-inline: 6px;
+  }
+  :where([data-pretable-batch-values]) {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    color: var(--pretable-text-dim);
+    white-space: pre-wrap;
+  }
+  /* Some bundlers rewrite :dir() into a language selector. Account for
+     grids with an explicit direction independent of their locale. */
+  :where(
+    [dir="rtl"] [data-pretable-batch-values] > span,
+    [data-pretable-batch-values]:dir(rtl) > span
+  ) {
+    transform: scaleX(-1);
+  }
+  :where([data-pretable-batch-values] s) {
+    text-decoration: none;
+  }
+  :where([data-pretable-batch-values] b) {
+    font-weight: 600;
+    color: var(--pretable-focus-ring);
+  }
+  :where(
+    [data-pretable-batch-hidden],
+    [data-pretable-batch-saved],
+    [data-pretable-batch-issue]
+  ) {
+    color: var(--pretable-text-dim);
+    font-size: var(--pretable-font-size-header);
+    font-weight: 500;
+  }
+  :where([data-pretable-batch-saved]) {
+    display: inline-block;
+    margin-inline-start: 8px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--pretable-rule-strong);
+  }
+  :where([data-pretable-batch-issue]) {
+    display: grid;
+    gap: 4px;
+  }
+  :where([data-pretable-batch-review] li:has([data-pretable-batch-issue])) {
+    background: color-mix(
+      in srgb,
+      var(--pretable-text-error) 4%,
+      var(--pretable-bg-grid)
+    );
+  }
+  :where([data-pretable-batch-recovery]) {
+    margin-block-start: 4px;
+    font-size: var(--pretable-font-size-header);
+  }
+  :where([data-pretable-batch-action="review"][aria-expanded="true"]) {
+    color: var(--pretable-focus-ring);
+    background: color-mix(
+      in srgb,
+      var(--pretable-focus-ring) 7%,
+      var(--pretable-bg-grid)
+    );
+    border-color: color-mix(
+      in srgb,
+      var(--pretable-focus-ring) 36%,
+      var(--pretable-bg-grid)
+    );
+  }
+  :where(
+    [data-pretable-batch-action="start"],
+    [data-pretable-batch-action="save"]
+  ) {
+    background: var(--pretable-focus-ring);
+    color: var(--pretable-bg-grid);
+    font-weight: 600;
+    border-color: transparent;
+  }
+  :where(
+    [data-pretable-batch-review] button,
+    [data-pretable-batch-tools] button
+  ):where(:enabled:not([aria-disabled="true"]):hover) {
+    cursor: pointer;
+    background-image: linear-gradient(
+      var(--pretable-bg-hover),
+      var(--pretable-bg-hover)
+    );
+  }
+  :where(
+    [data-pretable-batch-review] button,
+    [data-pretable-batch-tools] button
+  ):where(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+    opacity: 0.62;
+  }
+  :where(
+    [data-pretable-batch-review] button:focus-visible,
+    [data-pretable-batch-tools] button:focus-visible,
+    [data-pretable-batch-review] h3:focus-visible
+  ) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: 2px;
+  }
+  :where([data-pretable-batch-review] h3:focus-visible) {
+    outline-offset: -3px;
+  }
+  :where([data-pretable-batch-draft]:not([aria-selected="true"])) {
+    background: color-mix(
+      in srgb,
+      var(--pretable-focus-ring) 7%,
+      var(--pretable-bg-grid)
+    );
+  }
+  :where([data-pretable-batch-draft]) {
+    font-weight: 550;
+    color: var(--pretable-focus-ring);
+  }
+  :where([data-pretable-batch-draft])::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    border-block-start: 7px solid currentColor;
+    border-inline-start: 7px solid transparent;
+    pointer-events: none;
+  }
+  :where(
+    [data-pretable-batch-draft="issue"],
+    [data-pretable-batch-issue],
+    [data-pretable-batch-action="confirm"]
+  ) {
+    color: var(--pretable-text-error);
+  }
+  /* Keep review actions reachable in short windows. At extreme zoom leave
+     them in flow so they can never obscure a focused entry. */
+  @media (min-height: 360px) and (max-height: 640px) {
+    :where(
+      [data-pretable-batch]:has([data-pretable-batch-review])
+        [data-pretable-batch-tools]
+    ) {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 2;
+    }
+    :where([data-pretable-batch-review] button) {
+      scroll-margin-block-end: min(40dvh, 168px);
+    }
+  }
+  @media (max-height: 520px) {
+    :where([data-pretable-batch-tools]) {
+      padding-block: 8px;
+    }
+    :where([data-pretable-batch-review] h3) {
+      min-block-size: 0;
+      padding-block: 8px;
+    }
+    :where([data-pretable-batch-review] li) {
+      padding-block: 8px;
+    }
+  }
+  @container pretable-batch (max-width: 360px) {
+    :where([data-pretable-batch-actions] button) {
+      padding-inline: 5px;
+    }
+    :where([data-pretable-batch-actions]) {
+      gap: 6px;
+    }
+  }
+  @container pretable-batch (max-width: 500px) {
+    :where([data-pretable-batch-actions]) {
+      inline-size: 100%;
+    }
+    :where([data-pretable-batch-actions] button) {
+      flex: 1 1 auto;
+    }
+    :where([data-pretable-batch-tools]) {
+      padding: 12px;
+    }
+  }
+  @media (pointer: coarse) {
+    :where(
+      [data-pretable-batch-review] button,
+      [data-pretable-batch-tools] button
+    ) {
+      min-block-size: 44px;
+      min-inline-size: 44px;
+    }
+  }
+  @media (forced-colors: active) {
+    :where([data-pretable-batch-draft])::after {
+      forced-color-adjust: none;
+      border-block-start-color: CanvasText;
+    }
+    :where([data-pretable-batch-draft][aria-selected="true"]) {
+      color: HighlightText;
+    }
+    :where([data-pretable-batch-draft][aria-selected="true"])::after {
+      border-block-start-color: HighlightText;
+    }
   }
 }

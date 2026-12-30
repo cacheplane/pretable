@@ -3061,3 +3061,41 @@ test("editor state rules preserve boolean placement and system-painted action co
       .join(""),
   ).toMatch(/white-space:\s*nowrap/);
 });
+
+describe("batch review", () => {
+  const css = strippedCss();
+  test("draft corners mirror and leave room for the focus ring", () => {
+    const marker = rulesSelecting(
+      css,
+      (s) => s.includes("[data-pretable-batch-draft]") && s.includes("::after"),
+    )
+      .map((r) => r[2])
+      .join("");
+    expect(marker).toMatch(/position:\s*absolute/);
+    expect(marker).toMatch(/inset-inline-end:/);
+    expect(marker).toMatch(/pointer-events:\s*none/);
+    expect(marker).not.toMatch(/box-shadow:/);
+  });
+  test("the review panel scrolls independently and controls meet coarse target sizes", () => {
+    const panel = rulesSelecting(css, (s) =>
+      s.includes("[data-pretable-batch-review]"),
+    )
+      .map((r) => r[2])
+      .join("");
+    expect(panel).toMatch(/overflow(?:-y)?:\s*auto/);
+    const coarse = css
+      .split("@media (pointer: coarse)")
+      .slice(1)
+      .map((block) => block.split("@media")[0])
+      .join("\n");
+    expect(
+      rulesSelecting(
+        coarse,
+        (s) =>
+          s.includes("[data-pretable-batch-tools]") && s.includes("button"),
+      )
+        .map((r) => r[2])
+        .join(""),
+    ).toMatch(/min-block-size:\s*44px/);
+  });
+});

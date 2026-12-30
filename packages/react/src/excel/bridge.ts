@@ -58,6 +58,7 @@ export interface ExcelSurface<TRow extends object = object> extends Omit<
     readonly pending?: string;
   };
   readonly pivotScope?: Observable;
+  readonly savedLabel?: string;
   readonly dirty?: boolean;
   readonly slot?: MutableRefObject<ExcelSlot>;
   readonly viewport?: { readonly current: HTMLElement | null };

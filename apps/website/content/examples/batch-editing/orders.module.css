@@ -1,0 +1,135 @@
+.orders {
+  container: orders / inline-size;
+  --pretable-row-height: 40px;
+  --pretable-cell-padding-x: 12px;
+  --pretable-radius-frame: 14px;
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: var(--pretable-radius-frame);
+  background: var(--pretable-bg-grid);
+  color: var(--pretable-text-header);
+  font: 12px/1.4 var(--pretable-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar,
+.title,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toolbar {
+  padding: 12px 16px;
+  justify-content: space-between;
+}
+
+.title svg {
+  color: var(--pretable-accent);
+}
+
+.title strong {
+  color: var(--pretable-text-cell);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.orders [data-pretable-history] {
+  padding: 0 16px 12px;
+  font-size: 13px;
+}
+
+.orders [data-pretable-history] button {
+  margin-inline-end: 4px;
+}
+
+.orders [data-pretable-history] button,
+.actions > * {
+  min-block-size: 34px;
+  padding-inline: 10px;
+  color: var(--pretable-text-cell);
+  background: var(--pretable-bg-grid);
+  border: 1px solid var(--pretable-rule-strong);
+  border-radius: var(--pretable-radius-control);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+}
+
+.actions > *:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.actions > *:enabled:hover {
+  background: var(--pretable-bg-hover);
+}
+
+.actions > *:focus-visible {
+  outline: 2px solid var(--pretable-focus-ring);
+  outline-offset: 2px;
+}
+
+.orders [data-pretable-scroll-viewport],
+.orders [data-pretable-summary-wrapper] {
+  border-radius: 0;
+}
+
+.orders [data-pretable-batch],
+.orders [data-pretable-batch-tools] {
+  border-end-start-radius: var(--pretable-radius-frame);
+  border-end-end-radius: var(--pretable-radius-frame);
+}
+
+.pending:not([data-pretable-edit-status])::before,
+.ready:not([data-pretable-edit-status])::before {
+  content: "";
+  flex: none;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: var(--pretable-warning);
+}
+
+.ready:not([data-pretable-edit-status])::before {
+  background: var(--pretable-positive);
+}
+
+@container orders (width < 480px) {
+  .toolbar {
+    padding: 12px;
+  }
+
+  .orders [data-pretable-history] {
+    padding-inline: 12px;
+  }
+
+  .actions {
+    flex: 1 0 100%;
+  }
+
+  .actions > * {
+    flex: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .orders {
+    --pretable-row-height: 44px;
+  }
+  .orders [data-pretable-history] button,
+  .actions > * {
+    min-block-size: 44px;
+  }
+}
+
+[data-example-pane]:has([role="tabpanel"][aria-hidden="false"] > .orders) {
+  height: auto !important;
+}
+
+[role="tabpanel"]:has(> .orders) {
+  position: relative;
+}

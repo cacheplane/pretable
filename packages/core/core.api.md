@@ -887,6 +887,7 @@ export interface PretableHistoryController<Row extends object, Id extends Pretab
     redo(): Promise<PretableHistoryResult>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    readonly supportsBatchEdit?: boolean;
     readonly supportsFillDown?: boolean;
     readonly supportsRangeEdit?: boolean;
     undo(): Promise<PretableHistoryResult>;
@@ -913,6 +914,7 @@ export interface PretableHistoryField<Id extends PretableRowId> {
 export interface PretableHistoryLabel {
     // (undocumented)
     readonly accepted: number;
+    readonly batchCount?: number;
     // (undocumented)
     readonly clipped: number;
     // (undocumented)

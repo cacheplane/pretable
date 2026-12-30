@@ -6,6 +6,11 @@ nav: Grid
 
 `Cmd/Ctrl+C` copies the current selection in **two flavors**: `text/plain` (TSV) and `text/html` (a real `<table>`). Both are written in a single clipboard entry, and the receiving application picks. Plain-text targets — a terminal, a code editor — take the TSV; Excel and Google Sheets both prefer the HTML. The synthetic row-select column is filtered out of both, so a copy from a checkbox-enabled grid produces the same output as the same selection from an unchecked grid.
 
+During [batch editing](/docs/grid/editing#batch-editing), copying a range
+or checked rows uses saved values. **Copied saved values** confirms what
+reached the clipboard. The usual authorization and selection rules apply.
+Inside an editor you can still copy the selected input text.
+
 <Callout type="note">
   This page has no live demo. The artifact a copy produces lands on the **OS
   clipboard**, not the DOM — there is nothing in the page for a screenshot or a

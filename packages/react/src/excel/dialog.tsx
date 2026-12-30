@@ -76,6 +76,7 @@ function valid(value: string) {
 export function ExcelDialog({
   controller,
   state,
+  savedLabel,
   dirty,
   filtered,
   locale,
@@ -212,6 +213,7 @@ export function ExcelDialog({
         <WorkbookIcon />
         <div>
           <h2>{m.title}</h2>
+          {savedLabel && <span data-pretable-batch-saved="">{savedLabel}</span>}
           {report && scope}
         </div>
         {phase === "review" && (
