@@ -177,6 +177,8 @@ interface CreateLocalRowModelBaseOptions<
   readonly query?: PretableQueryFor<TColumns>;
   /** Rows-mode presentation that may replace its own initial grant. @internal */
   readonly ɵquickFilterOwner?: object;
+  /** Internal immutable rows owner. Use transient builders at ingest. @internal */
+  readonly ɵimmutableBatchRows?: boolean;
   readonly quickFilter?: PretableQuickFilter<
     RowForColumns<TColumns>,
     TRowId,
@@ -818,6 +820,7 @@ export function createLocalRowModel<
   let grant = options.quickFilter && captureGrant(options.quickFilter, columns);
   let binding: QuickFilterBinding | undefined;
   const rowsOwner = options.ɵquickFilterOwner;
+  const immutableBatchRows = options.ɵimmutableBatchRows === true;
   let owner: object | undefined = rowsOwner;
   let requested: PretableQueryFor<TColumns> | undefined;
   let queryPlan = compileQuery({
@@ -854,7 +857,7 @@ export function createLocalRowModel<
     queryPlan,
     aggregateFilteredRows,
     initialExpansion.overrides,
-    { quickFilterEnabled: grant !== undefined },
+    { quickFilterEnabled: grant !== undefined, immutableBatchRows },
   );
   let root: RevisionRoot<TRow, TRowId, TColumns> = Object.freeze({
     revision: 0,
@@ -1430,6 +1433,7 @@ export function createLocalRowModel<
   ) =>
     createSummaryBuild(source, source.queryPlan, scopes, instrumentation, {
       quickFilterEnabled: grant !== undefined && state.status.kind === "ready",
+      immutableBatchRows: immutableBatchRows && state.status.kind === "ready",
     });
 
   const restartSummaryAcquisition = (): void => {

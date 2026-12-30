@@ -50,6 +50,11 @@ The million-row nested run exceeded the command budget on Undo. A single change 
 - [x] Test a delayed host echo through Save, Undo and Redo. Confirm the grid reports busy and holds back completion announcements and new writes while updated rows are outstanding.
 - [x] Tie acknowledgement to the displayed snapshot for every touched ID. Release on a matching newer update, barrier, owner loss or unmount. Verify unrelated range and ordinary history behavior. Review.
 
+### Task 4d. Reduce private index allocations for immutable batch rows
+
+- [x] Profile the isolated million-row outliers. Measure row comparisons separately from report updates and capture CPU stacks during publication.
+- [x] Reuse transient builders for initial built-in group indexes and scalar summary acquisition in opted-in application-owned grids. Preserve membership, ordering, custom callbacks, default paths and progress during ongoing host writes. Mirror the real grid constructor in the benchmark. Keep every measured sample and both 8 ms gates.
+
 ### Task 4. Deliver the real example and validation
 
 - [x] Read `apps/website/AGENTS.md` and installed Next guides. Create `apps/website/__tests__/batch-editing.test.tsx` and `apps/website/e2e/batch-editing.spec.ts`. Run `pnpm --filter @pretable/app-website test batch-editing` before the demo. In the real grid assert $160/$160 before Save, $175/$195 after Save, Undo back to five Pending and Redo to four. Include hidden confirmation, conflict, invalid input, discard and narrow layouts.

@@ -596,6 +596,7 @@ export function usePretable(rawOptions: unknown): unknown {
       columns: rowsOptions.columns,
       // Granting access later must preserve rows-mode reader replacement.
       ɵquickFilterOwner: rowsOptions.ɵquickFilterOwner,
+      ɵimmutableBatchRows: rowsOptions.ɵimmutableBatchRows,
       quickFilter: rowsOptions.ɵquickFilter,
       ...(rowsOptions.getRowId === undefined
         ? {}

@@ -217,17 +217,21 @@ export function retainSummaryScopes(
 // only the value, so neither the leaf nor its ordering dependency needs rebasing.
 type ScalarDraft = ReturnType<Tree["asTransient"]>[];
 
-function addScalarRow(
+function applyScalarRow(
   cells: ScalarDraft,
   leaves: readonly { readonly allLeaf: Leaf }[],
+  add: boolean,
   instrumentation?: LocalRowModelInstrumentation,
 ) {
   if (instrumentation) {
     instrumentation.work.summaryRowsVisited += 1;
     instrumentation.work.summaryCellsUpdated += cells.length;
   }
-  for (let i = 0; i < cells.length; i++)
-    cells[i].insertOrReplace(leaves[i].allLeaf);
+  for (let i = 0; i < cells.length; i++) {
+    const leaf = leaves[i].allLeaf;
+    if (add) cells[i].insertOrReplace(leaf);
+    else cells[i].remove(leaf.id, leaf);
+  }
 }
 
 function createScalarSummaryBuild<
@@ -286,7 +290,7 @@ function createScalarSummaryBuild<
       const leaves = record.metadata.aggregateLeaves as readonly {
         allLeaf: Leaf;
       }[];
-      if (all) addScalarRow(all, leaves, instrumentation);
+      if (all) applyScalarRow(all, leaves, true, instrumentation);
       // Acquisitions have committed membership. Transitions have either
       // candidate slot membership or the verdict cached by plan.evaluate.
       if (
@@ -296,7 +300,7 @@ function createScalarSummaryBuild<
           : (matchesSlot?.(record.slot) ??
             filterVerdict(plan, record as never)))
       )
-        addScalarRow(filtered, leaves, instrumentation);
+        applyScalarRow(filtered, leaves, true, instrumentation);
       return false;
     },
     finish() {
@@ -323,11 +327,19 @@ export function createSummaryBuild<
   {
     matchesSlot,
     quickFilterEnabled,
+    immutableBatchRows,
   }: {
     readonly matchesSlot?: (slot: number) => boolean;
     readonly quickFilterEnabled?: boolean;
+    readonly immutableBatchRows?: boolean;
   },
 ) {
+  const scalarOnly = (
+    plan.derivations as readonly { aggregate?: unknown }[]
+  ).every(
+    ({ aggregate }) =>
+      aggregate === undefined || isScalarBuiltinAggregator(aggregate),
+  );
   if (
     (plan.quickFilterBinding ||
       captured.queryPlan.quickFilterBinding ||
@@ -337,10 +349,7 @@ export function createSummaryBuild<
     (plan === captured.queryPlan ||
       classifyQueryDelta(captured.queryPlan, plan)?.derivationsChanged ===
         false) &&
-    (plan.derivations as readonly { aggregate?: unknown }[]).every(
-      ({ aggregate }) =>
-        aggregate === undefined || isScalarBuiltinAggregator(aggregate),
-    )
+    scalarOnly
   )
     return createScalarSummaryBuild(
       captured,
@@ -354,8 +363,38 @@ export function createSummaryBuild<
   const orderingPlan = groupedIdentity ? undefined : plan;
   let latest = captured;
   const roots: Partial<Record<PretableSummaryScope, Roots>> = {};
-  for (const scope of activeScopes)
-    roots[scope] = emptyRoots(plan, instrumentation);
+  // A scalar lease on immutable batch rows can seal each accumulator once.
+  // Keep the normal per-ID replay queue so incoming host updates cannot
+  // repeatedly restart acquisition. Ordered/custom aggregates retain their
+  // persistent ordering keys and callback sequence.
+  const transient =
+    immutableBatchRows && scalarOnly && plan === captured.queryPlan;
+  const drafts: Partial<Record<PretableSummaryScope, ScalarDraft>> = {};
+  for (const scope of activeScopes) {
+    const empty = emptyRoots(plan, instrumentation);
+    if (transient)
+      drafts[scope] = Array.from(empty.values(), (cell) => cell.asTransient());
+    else roots[scope] = empty;
+  }
+  function apply(
+    scope: PretableSummaryScope,
+    row: RowRecord<TRow, TId, TColumns>,
+    add: boolean,
+  ) {
+    const cells = drafts[scope];
+    if (!cells) {
+      roots[scope] = contribute(
+        roots[scope]!,
+        row,
+        orderingPlan,
+        add,
+        instrumentation,
+      );
+      return;
+    }
+    const leaves = row.metadata.aggregateLeaves as readonly { allLeaf: Leaf }[];
+    applyScalarRow(cells, leaves, add, instrumentation);
+  }
   const records = new Map<
     TId,
     { record: RowRecord<TRow, TId, TColumns>; matches: boolean }
@@ -372,14 +411,7 @@ export function createSummaryBuild<
     const old = records.get(id);
     if (old)
       for (const scope of activeScopes)
-        if (scope === "all" || old.matches)
-          roots[scope] = contribute(
-            roots[scope]!,
-            old.record,
-            orderingPlan,
-            false,
-            instrumentation,
-          );
+        if (scope === "all" || old.matches) apply(scope, old.record, false);
     records.delete(id);
     if (!original) return;
     const record =
@@ -402,20 +434,16 @@ export function createSummaryBuild<
         : (matchesSlot?.(record.slot) ?? filterVerdict(plan, record as never));
     records.set(id, { record, matches });
     for (const scope of activeScopes)
-      if (scope === "all" || matches)
-        roots[scope] = contribute(
-          roots[scope]!,
-          record,
-          orderingPlan,
-          true,
-          instrumentation,
-        );
+      if (scope === "all" || matches) apply(scope, record, true);
   }
   return {
     retainScopes(requested: readonly PretableSummaryScope[]) {
       activeScopes = activeScopes.filter((scope) => requested.includes(scope));
       for (const scope of ["all", "filtered"] as const)
-        if (!activeScopes.includes(scope)) delete roots[scope];
+        if (!activeScopes.includes(scope)) {
+          delete roots[scope];
+          delete drafts[scope];
+        }
     },
     append(target: RevisionRoot<TRow, TId, TColumns>, ids: readonly TId[]) {
       latest = target;
@@ -442,6 +470,13 @@ export function createSummaryBuild<
       return true;
     },
     finish() {
+      for (const scope of activeScopes) {
+        const cells = drafts[scope];
+        if (cells)
+          roots[scope] = new Map(
+            plan.aggregateColumnIds.map((id, i) => [id, cells[i].freeze()]),
+          );
+      }
       return finish(roots);
     },
   };

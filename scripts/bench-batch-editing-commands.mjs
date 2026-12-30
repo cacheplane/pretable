@@ -39,6 +39,7 @@ async function fixture(length, validate) {
   }));
   const model = createLocalRowModel({
     rows,
+    ɵimmutableBatchRows: rowsOwner,
     columns,
     initialExpansion: { kind: "expanded" },
     query: {
