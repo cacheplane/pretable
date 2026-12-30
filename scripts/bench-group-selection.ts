@@ -15,6 +15,7 @@ import {
   eligibilityFixture,
   eligibilityRetention,
   policies,
+  settleModelSetup,
   shapes,
 } from "./bench-group-selection-eligibility";
 
@@ -38,6 +39,7 @@ async function fixture(count: number, mode: string) {
   const flat = mode === "flat";
   const closed = mode === "closed" || mode === "sparse";
   const matches = mode === "sparse" ? Math.floor(count / 100) : count;
+  const buildStart = performance.now();
   const model = createLocalRowModel({
     rows,
     columns,
@@ -51,6 +53,7 @@ async function fixture(count: number, mode: string) {
       rowGroups: flat ? [] : [{ columnId: "market" }, { columnId: "desk" }],
     },
   });
+  const setup = await settleModelSetup(buildStart);
   const snapshot = model.getState().snapshot;
   const first = snapshot.rowAt(0);
   const groupId = first?.kind === "group" ? first.groupId : undefined;
@@ -166,6 +169,7 @@ async function fixture(count: number, mode: string) {
     JSON.stringify({
       count,
       mode,
+      ...setup,
       commands: commands.length,
       turns,
       p95CommandCpuMs: p95,

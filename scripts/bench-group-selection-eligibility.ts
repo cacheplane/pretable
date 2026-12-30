@@ -1,6 +1,9 @@
 // The reference set, row model and assertions run outside measured turns.
 import assert from "node:assert/strict";
-import { setImmediate as yieldTurn } from "node:timers/promises";
+import {
+  setImmediate as yieldTurn,
+  setTimeout as delay,
+} from "node:timers/promises";
 import {
   createColumnHelper,
   createLocalRowModel,
@@ -52,6 +55,19 @@ function query(
   } as const;
 }
 
+// Let pending runtime work from building the model run before either engine
+// fixture starts. No selection runs during this fixed pause. The mounted
+// probes measure the cold path separately.
+export async function settleModelSetup(buildStart: number) {
+  const modelBuildMs = performance.now() - buildStart;
+  const heapUsedBeforeIdle = process.memoryUsage().heapUsed;
+  const idleStart = performance.now();
+  await delay(2_000);
+  const setupIdleMs = performance.now() - idleStart;
+  const heapUsedAfterIdle = process.memoryUsage().heapUsed;
+  return { modelBuildMs, setupIdleMs, heapUsedBeforeIdle, heapUsedAfterIdle };
+}
+
 export async function eligibilityFixture(
   count: number,
   shape: string,
@@ -61,12 +77,14 @@ export async function eligibilityFixture(
   const flat = shape === "flat";
   const closed = shape === "closed" || shape === "high-cardinality";
   const rows = orders(count, shape, policy);
+  const buildStart = performance.now();
   const model = createLocalRowModel({
     rows: [...rows],
     columns,
     query: query(flat),
     initialExpansion: { kind: closed ? "collapsed" : "expanded" },
   });
+  const setup = await settleModelSetup(buildStart);
   const snapshot = () => model.getState().snapshot;
   const source = snapshot().ɵgroupSelection!;
   const capacity = source.capacity;
@@ -286,6 +304,7 @@ export async function eligibilityFixture(
         count,
         shape,
         policy,
+        ...setup,
         commands: commands.length,
         p95CommandCpuMs,
         maxTurnCpuMs,
