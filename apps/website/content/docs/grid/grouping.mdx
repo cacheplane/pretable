@@ -114,6 +114,12 @@ const rowModel = createLocalRowModel({
 
 While grouping is active, the surface derives one tree column for the group label, twisty, and child count. Configure it with `groupColumn`; it is presentation state, not a member of the model's typed column tuple — so it is drawn, but never [copied, exported, or pasted into](/docs/grid/clipboard#group-rows). A copied group row carries its label in the leftmost column of the range instead.
 
+### Check records in a group
+
+Enable [group selection](/docs/grid/selection#group-selection) on a complete local table to check all matching records in a branch, including orders behind closed headings. Use the checkbox to change membership and the chevron to change expansion. The group itself never becomes a selected record.
+
+The child count describes immediate children, which may be subgroups. The checked count includes matching records at every depth. West can have three cities and show **11 of 12** orders checked. Its amount still sums all 12 matches. Changing a filter updates the counts and totals without checking newly revealed records.
+
 ## Aggregates and native formatting
 
 Numeric columns support `"sum"`, `"avg"`, `"min"`, `"max"`, and `"count"`.
@@ -200,6 +206,8 @@ The policies are `{ kind: "collapsed" }`, `{ kind: "expanded" }`, and `{ kind: "
 Group IDs are stable, collision-safe, and derived from the complete typed group path. They survive leaf updates and filtering. Reordering grouping levels changes those paths, so obsolete expansion overrides are discarded.
 
 ## Keyboard
+
+With matching checks enabled, press **Shift+Space** in any cell of the focused group, including an aggregate, to toggle that branch’s matching records. The same shortcut on a data row toggles just that record. Focus and expansion stay put.
 
 With focus on a group row, Arrow Left collapses an expanded group and Arrow Right expands a collapsed group. Enter and Space toggle expansion. In the grouping panel, Arrow Left and Arrow Right reorder the focused chip, while Delete or Backspace removes it. These commands preserve the same indexed focus and selection references used by ungrouped rows.
 

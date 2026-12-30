@@ -53,6 +53,8 @@ export type PretableRemoteSurfaceProps<
   /** Enable full-result export using the model's adapter and server registry. */
   readonly remoteExport?: Omit<PretableRemoteExportOptions, "idempotencyKey">;
   readonly state?: never;
+  readonly rowSelectionColumn?: never;
+  readonly onCheckedRowsChange?: never;
   readonly dataState?: never;
   readonly initialExpansion?: never;
   readonly aggregateFilteredRows?: never;

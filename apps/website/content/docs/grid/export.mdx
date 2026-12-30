@@ -95,9 +95,9 @@ In this local grid, write the row type explicitly on `<PretableSurface<Product>`
 so the column types match. Supply your own export button and call `exportCsv`
 on the handle from `onGridReady`.
 
-With `onlySelected`, the local exporter uses the checked rows. **An empty
-selection exports everything** in this mode. To name the exact rows, pass
-`rowIds`. Passing both options throws.
+With `onlySelected`, the local exporter uses the checked rows. In the default
+checkbox mode without an active Quick Filter, **an empty selection exports
+everything**. To name the exact rows, pass `rowIds`. Passing both options throws.
 
 Three props configure local exports. `csvOptions` sets defaults that a
 per-call option overrides, `onExport` replaces the serialization step and can
@@ -108,6 +108,18 @@ choose the name.
 A failed save is not thrown. It is warned and announced, because by then the
 user has already pressed the button and needs to be told rather than to have an
 exception raised behind them.
+
+## Selected CSV with group selection
+
+With [group selection](/docs/grid/selection#group-selection) enabled, call `grid.exportCsv({ onlySelected: true })` to export exactly the checked records in report order with the usual group context. **No checks means no file.**
+
+Try checking West while it’s closed in the [Orders example](/docs/grid/selection#group-selection), then choose **Selected CSV**. The grid stops before serialization and reports two separate counts. **Filtered out** counts checked records outside the current result. **In closed groups** counts checked records that match but are hidden by collapsed branches. The grid never writes a partial selection.
+
+Choose **All statuses** to remove the filter and expand the branches containing checked orders, or choose **Clear checks** and check a smaller set. Request **Selected CSV** again. The grid rechecks the selection and report before delivery.
+
+The filename can still include `-PARTIAL` when other groups in the report are closed. The serializer evaluates the whole report for that marker. For example, check only **0017 Alder** in Boston and leave West closed. The file contains every checked order (0017) and carries the marker because the wider report has collapsed groups.
+
+These safeguards apply to `onlySelected`. Exporting the whole report, passing explicit `rowIds`, Excel exports and remote CSV keep their existing scopes.
 
 ## Export a remote dataset
 

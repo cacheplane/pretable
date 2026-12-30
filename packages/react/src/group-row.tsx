@@ -1,12 +1,14 @@
 import {
   createElement,
   Fragment,
+  type ReactNode,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { GROUP_COLUMN_ID, type PretableRow } from "@pretable/core";
 import type { PlannedColumn } from "@pretable-internal/renderer-dom";
 
+import { ROW_SELECT_COLUMN_ID } from "./constants";
 import { groupLabel } from "./group-model";
 import { formatCellValue } from "./rendering";
 import { ChevronDownIcon } from "./icons";
@@ -15,7 +17,7 @@ import {
   type ValueFormatterRegistry,
 } from "./value-formatting";
 import { resolveColumnAlign } from "./column-align";
-import { getPositionedCellStyle, getRowStyle } from "./styles";
+import { getPositionedCellStyle, getRowStyle, inlinePosition } from "./styles";
 import type { PretableColumn } from "./types";
 
 const EMPTY_VALUE_FORMATTERS: ValueFormatterRegistry = {
@@ -29,6 +31,9 @@ export interface GroupRowProps<TRow extends PretableRow> {
   columns: readonly PlannedColumn[];
   /** Column definitions by id, including the derived group column. */
   columnsById: ReadonlyMap<string, PretableColumn<TRow>>;
+  logical?: boolean;
+  entryColumn?: string;
+  check?: { control: ReactNode; count: string; description: string };
   expanded: boolean;
   focusedColumnId: string | null;
   group: {
@@ -75,6 +80,9 @@ export interface GroupRowProps<TRow extends PretableRow> {
 export function GroupRow<TRow extends PretableRow>({
   columns,
   columnsById,
+  check,
+  entryColumn,
+  logical = false,
   expanded,
   focusedColumnId,
   group,
@@ -120,6 +128,7 @@ export function GroupRow<TRow extends PretableRow>({
       style={getRowStyle(top, height)}
     >
       {columns.map((plannedCol) => {
+        const isCheck = !!check && plannedCol.id === ROW_SELECT_COLUMN_ID;
         const isGroupCell = plannedCol.id === GROUP_COLUMN_ID;
         const column = columnsById.get(plannedCol.id);
         const width =
@@ -154,6 +163,11 @@ export function GroupRow<TRow extends PretableRow>({
 
         return (
           <div
+            aria-description={cellIsFocused ? check?.description : undefined}
+            aria-keyshortcuts={
+              cellIsFocused && check ? "Shift+Space" : undefined
+            }
+            data-pretable-row-select-cell={isCheck ? "true" : undefined}
             aria-colindex={plannedCol.index + 1}
             data-pretable-cell=""
             data-pretable-column-id={plannedCol.id}
@@ -165,7 +179,9 @@ export function GroupRow<TRow extends PretableRow>({
             data-pretable-group-cell={isGroupCell ? "" : undefined}
             data-pretable-pinned={plannedCol.pinned}
             key={plannedCol.id}
-            onClick={(event) => onCellClick(plannedCol.id, event)}
+            onClick={(event) => {
+              if (!isCheck) onCellClick(plannedCol.id, event);
+            }}
             onDoubleClick={(event) => {
               if (!isGroupCell || !expandable) return;
               // A fast double-click on the chevron fires click, click, dblclick
@@ -184,10 +200,12 @@ export function GroupRow<TRow extends PretableRow>({
               registerCell(`${renderId}::${plannedCol.id}`, node);
             }}
             role="gridcell"
-            style={style}
-            tabIndex={cellIsFocused ? 0 : -1}
+            style={inlinePosition(style, logical)}
+            tabIndex={cellIsFocused || entryColumn === plannedCol.id ? 0 : -1}
           >
-            {isGroupCell ? (
+            {isCheck ? (
+              check.control
+            ) : isGroupCell ? (
               <>
                 {expandable ? (
                   <button
@@ -215,6 +233,11 @@ export function GroupRow<TRow extends PretableRow>({
                 <span data-pretable-group-count="">
                   {formatChildCount({ childCount: group.childCount, scope })}
                 </span>
+                {check && (
+                  <span data-pretable-checked-count="">
+                    <span dir="auto">{check.count}</span>
+                  </span>
+                )}
               </>
             ) : hasAggregate ? (
               column ? (

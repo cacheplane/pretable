@@ -22,6 +22,60 @@
 import type { PretableSurfaceMessages } from "./pretable-surface";
 
 export const defaultMessages: Required<PretableSurfaceMessages> = {
+  groupSelectionLabel: ({
+    part,
+    name,
+    action,
+    remove,
+    checked = 0,
+    matching = 0,
+    collapsed = 0,
+    total = 0,
+  }) => {
+    const verb = remove ? "Uncheck" : "Check";
+    const status = () =>
+      `${checked} checked · ${matching} matching` +
+      (checked > matching ? ` · ${checked - matching} filtered out` : "") +
+      (collapsed ? ` · ${collapsed} in closed groups` : "");
+    switch (part) {
+      case "all":
+        return `${verb} all matching`;
+      case "group":
+        return `${verb} matching rows in ${name}`;
+      case "leaf":
+        return `${verb} row ${name}`;
+      case "count":
+        return `${checked} of ${total}`;
+      case "description":
+        return `${checked} of ${total} matching rows checked. Shift+Space to ${remove ? "uncheck" : "check"}.`;
+      case "status":
+        return status();
+      case "settled":
+        if (action === "add") return `Displayed rows checked. ${status()}.`;
+        if (action === "replace") return `Checks replaced. ${status()}.`;
+        return `${name}. ${status()}.`;
+      case "progress":
+        if (action === "add") return "Checking displayed rows…";
+        if (action === "replace") return "Replacing checks…";
+        return `${remove ? "Unchecking" : "Checking"} ${name ?? "all matching rows"}…`;
+      case "busy":
+        return "Wait for the table to be ready.";
+      case "none":
+        return "No matching rows.";
+      case "clear":
+        return "Clear checks";
+      case "cancel":
+        return "Cancel";
+      case "cancelled":
+        return "Checking cancelled. Checks unchanged.";
+      case "empty":
+        return "Check rows before exporting the selection.";
+      case "omitted":
+        return `${checked - matching} filtered out · ${collapsed} in closed groups. Clear filters and expand groups, or clear checks and select fewer rows. Try again.`;
+      case "limit":
+        return "Unable to update checks. Narrow the filter and try again.";
+    }
+  },
   rangeEditLabel: ({ part, column, count, rowId }) =>
     ({
       action: "Apply to selection",

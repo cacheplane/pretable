@@ -1,0 +1,213 @@
+.orders {
+  container: orders / inline-size;
+  --pretable-row-height: 44px;
+  --pretable-cell-padding-x: 12px;
+  --pretable-group-indent: 12px;
+  background: var(--pretable-bg-grid);
+  border: 1px solid var(--pretable-rule-header);
+  border-radius: 14px;
+  color: var(--pretable-text-header);
+  font: 12px/1.4 var(--pretable-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.title,
+.actions,
+.filters,
+.actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title,
+.actions {
+  flex-wrap: wrap;
+}
+
+.title svg {
+  color: var(--pretable-accent);
+}
+
+.title strong {
+  color: var(--pretable-text-cell);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.actions {
+  justify-content: space-between;
+}
+
+.actions button {
+  justify-content: center;
+  min-block-size: 34px;
+  padding-inline: 11px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--pretable-text-cell);
+  border: 1px solid var(--pretable-rule-strong);
+  border-radius: 7px;
+  background: var(--pretable-bg-grid);
+  cursor: pointer;
+}
+
+.actions button:hover {
+  background: var(--pretable-bg-hover);
+}
+
+.actions button:focus-visible {
+  outline: 2px solid var(--pretable-focus-ring);
+  outline-offset: 2px;
+}
+
+.filters {
+  padding: 3px;
+  gap: 2px;
+  background: var(--pretable-bg-header);
+  border-radius: 9px;
+}
+
+.filters button {
+  min-block-size: 29px;
+  color: var(--pretable-text-header);
+  border-color: transparent;
+  background: transparent;
+}
+
+.filters button[aria-pressed="true"] {
+  font-weight: 600;
+  background: var(--pretable-bg-grid);
+  border-color: var(--pretable-rule-strong);
+  color: var(--pretable-text-cell);
+}
+
+.orders [data-pretable-scroll-viewport] {
+  border-radius: 0;
+  border-block-start: 1px solid var(--pretable-rule-header);
+}
+
+.orders
+  [data-pretable-column-id="amount"]:is(
+    [data-pretable-cell],
+    [data-pretable-header-cell]
+  ) {
+  padding-inline-end: 16px;
+}
+
+.orders [data-pretable-group-cell] {
+  gap: 4px;
+}
+
+.orders [data-pretable-header-cell]:has(.checked) {
+  padding-inline-end: 8px;
+}
+
+.checked,
+.orders [data-pretable-checked-count] {
+  flex: none;
+  inline-size: 56px;
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 12px;
+  color: var(--pretable-text-cell);
+}
+
+.orders
+  [data-pretable-group-row]:has([aria-checked="true"], [aria-checked="mixed"])
+  [data-pretable-checked-count] {
+  color: var(--pretable-accent);
+}
+
+.orders [data-pretable-checks] {
+  font-size: 12px;
+  border-end-start-radius: 14px;
+  border-end-end-radius: 14px;
+}
+
+.orders [data-pretable-checks-actions] button {
+  border: none;
+  padding-inline: 4px;
+}
+
+.orders [data-pretable-checks-detail] {
+  background: var(--pretable-selection-bg);
+  padding: 8px;
+  border-radius: 7px;
+}
+
+.pending::before,
+.fulfilled::before {
+  content: "";
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--pretable-warning);
+}
+
+.fulfilled::before {
+  background: var(--pretable-positive);
+}
+
+@container orders (width >= 390px) {
+  .orders [data-pretable-leaf-preview] {
+    display: none;
+  }
+}
+
+@container orders (width < 440px) {
+  .toolbar {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .filters {
+    flex: 1 0 100%;
+  }
+
+  .filters button {
+    flex: auto;
+    padding-inline: 3px;
+  }
+
+  .orders [data-pretable-checks] {
+    padding-inline: 10px;
+    gap: 2px;
+  }
+
+  .orders [data-pretable-group-leaf] {
+    padding-inline-start: 36px;
+  }
+}
+
+@media (pointer: coarse) {
+  .actions button {
+    min-block-size: 44px;
+  }
+  .orders [data-pretable-group-count] {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .filters button[aria-pressed="true"] {
+    text-decoration: underline;
+  }
+}
+
+[data-example-pane]:has([role="tabpanel"][aria-hidden="false"] > .orders) {
+  height: auto !important;
+}
+
+[role="tabpanel"]:has(> .orders) {
+  position: relative;
+}

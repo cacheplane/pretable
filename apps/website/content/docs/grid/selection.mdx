@@ -13,7 +13,9 @@ The captions move independently because the slices are independent:
 - **Cell ranges** — Excel/Sheets semantics, driven by clicking and dragging over cells, and the thing the first caption above is printing. This is the slice `PretableSelectionFor` describes, `state.selection` controls, and `onSelectionChange` reports.
 - **Row selection** — the ticked set behind the `rowSelectionColumn` checkbox column, and the thing the second caption is printing. It is stored separately, as a sparse program that can mean "all rows" without ever listing them, so a select-all over a million rows costs nothing. `PretableRowSelectionState` describes it, `state.rowSelection` controls it, and `onRowSelectionChange` reports it.
 
-The two meet in exactly one place: a checkbox shows as checked when its row is ticked **or** when the cell ranges happen to cover every column of that row. Nowhere else. Ticking a checkbox does not produce a cell range, and does not fire `onSelectionChange` — which is why ticking one above leaves the first caption exactly where it was.
+In the default checkbox mode, a checkbox shows as checked when its row is ticked **or** when the cell ranges happen to cover every column of that row. Nowhere else. Ticking a checkbox does not produce a cell range, and does not fire `onSelectionChange` — which is why ticking one above leaves the first caption exactly where it was.
+
+With [group selection](#group-selection), checkboxes reflect checked IDs alone and can include records inside closed groups.
 
 The same engine state powers `<Pretable>`, `<PretableSurface>`, and the `usePretable` hook.
 
@@ -141,18 +143,19 @@ The first grid on this page already has one. Set `rowSelectionColumn={{ enabled:
 />
 ```
 
-| Config option    | Default | Effect                                       |
-| ---------------- | ------- | -------------------------------------------- |
-| `enabled`        | —       | Required. Pass `true` to inject the column.  |
-| `headerCheckbox` | `true`  | Show the select-all-visible header checkbox. |
-| `pinned`         | `true`  | Pin the column to the left.                  |
-| `width`          | `36`    | Column width in pixels.                      |
+| Config option    | Default | Effect                                                                 |
+| ---------------- | ------- | ---------------------------------------------------------------------- |
+| `enabled`        | —       | Required. Pass `true` to inject the column.                            |
+| `headerCheckbox` | `true`  | Show the select-all-visible header checkbox.                           |
+| `pinned`         | `true`  | Pin the column to the left.                                            |
+| `width`          | `36`    | Column width in pixels. Matching checks default to `48`.               |
+| `groupSelection` | Off     | [Check matching records](#group-selection), even inside closed groups. |
 
 The checkbox column is independent from cell-range gestures: clicking a checkbox ticks the row in the row-selection slice, without moving focus, without creating a cell range, and without collapsing any selection you already had. Shift+click on a body checkbox ticks every row from the last-checked one to the clicked one.
 
 ### Reading the checked set
 
-`onRowSelectionChange` is the callback for this column. It fires whenever the checked set changes, with the ticked row ids **in rendered order** — the order matters, and cannot be recovered from cell ranges, because a range is a pair of endpoint ids whose meaning depends on the sort the grid is currently applying.
+For [matching checks](#group-selection), use `onCheckedRowsChange`. In the default mode, `onRowSelectionChange` is the callback for this column. It fires whenever the checked set changes, with the ticked row ids **in rendered order** — the order matters, and cannot be recovered from cell ranges, because a range is a pair of endpoint ids whose meaning depends on the sort the grid is currently applying.
 
 ```tsx
 <PretableSurface
@@ -178,6 +181,8 @@ The silence lasts as long as the selection stays symbolic, including "all except
 
 ### Three states
 
+The default checkbox mode combines checks and cell coverage.
+
 - `aria-checked="true"` — the row is ticked, **or** the cell ranges cover every column of it.
 - `aria-checked="mixed"` — cell ranges cover some-but-not-all of the row.
 - `aria-checked="false"` — neither.
@@ -185,6 +190,108 @@ The silence lasts as long as the selection stays symbolic, including "all except
 The header checkbox uses the same three-state derivation across visible rows.
 
 Visual customization via `--pretable-checkbox-bg`, `--pretable-checkbox-border`, `--pretable-checkbox-checked-bg`, `--pretable-checkbox-checked-fg` tokens.
+
+## Group selection
+
+Check **West** while it’s closed. All 12 pending orders in West are checked, and the region stays closed. Open West and Seattle, then uncheck **0003 Meridian**. Choose **All statuses**. The same 11 orders stay checked out of 16 now shown for West. The four fulfilled orders start unchecked.
+
+<Example id="group-selection" />
+
+**Selected CSV** includes Order, Status and Amount at every width, even when Status or Amount is hidden to save space.
+
+### Enable matching checks
+
+Use `rowSelectionColumn.groupSelection` on a complete local table. Both `rows` and an explicit `createLocalRowModel` work. This example lets the grid own the checks.
+
+```tsx
+<PretableSurface
+  ariaLabel="Orders"
+  rows={orders}
+  columns={columns}
+  getRowId={(order) => order.id}
+  rowSelectionColumn={{
+    enabled: true,
+    groupSelection: {
+      scope: "matching",
+      coverage: "complete",
+      owner: "orders",
+      generation: 0,
+    },
+  }}
+  viewportHeight={420}
+/>
+```
+
+Supply only records the user may check, with stable, unique IDs. Numeric `7` and string `"7"` are distinct. Reauthorize the IDs before acting on them.
+
+- **Owner** is a stable, nonempty opaque key for one dataset in one account. Change it before switching accounts or datasets.
+- **Generation** is a nonnegative safe integer. Increase it before permissions, eligibility rules or ID meanings change, even if the new rows have identical IDs.
+- **Coverage** must be complete. Manual windows, external processing, remote models, pivots and drill-through cannot supply matching checks. Losing coverage, replacing an explicit model or changing the owner or generation ends the session. Old values cannot restore its checks.
+
+### Which orders count
+
+Each group shows **checked of matching** records. A separate child count can count subgroups. The header covers the whole result after committed column filters and [Quick Filter](/docs/grid/quick-filter), including closed branches. With grouping removed, the header still covers all matches.
+
+| Action                                          | Result                                                                                                                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Check an empty or mixed box                     | Add every matching record in its scope.                                                                                                                |
+| Uncheck a full box                              | Remove only matching records in its scope.                                                                                                             |
+| Click a record checkbox                         | Toggle that one ID.                                                                                                                                    |
+| Shift-click a record checkbox                   | Add the displayed span from the last record checkbox, skipping group headings and closed descendants. Without a valid anchor, toggle just that record. |
+| Press **Shift+Space** in a group or record cell | Toggle its checks without expanding the group or changing the cell range.                                                                              |
+| Press **Enter** or **Space** on a group         | Toggle expansion. The chevron does the same thing.                                                                                                     |
+| Choose **Clear checks**                         | Remove all checks, including filtered-out records, and keep cell ranges.                                                                               |
+
+**Check all matching** and **Uncheck all matching** are keyboard-accessible equivalents of the header checkbox. Set `headerCheckbox: false` to hide both the header checkbox and its equivalent button. If nothing matches, you can still clear hidden checks. Wait for a pending query to settle. Use **Cancel** or **Escape** during a long check to keep the previous set.
+
+Membership is captured when you act. Sorting, filtering, changing columns, regrouping or moving an order to another city preserves its check. New records start unchecked, including a deleted ID later reinserted. A group check never changes totals or creates an Undo step.
+
+**Cmd/Ctrl+A** selects cells only. Even a whole row of selected cells leaves its checkbox unchanged. Cell ranges still take precedence for Copy. With no range, reveal every checked order before copying or requesting [Selected CSV](/docs/grid/export#selected-csv-with-group-selection). **Escape** outside another command clears both slices.
+
+### Read and control matching checks
+
+Read `grid.checkedRows` from the handle passed to `onGridReady`. It can be `undefined` when matching checks are unavailable. Subscribe with `grid.subscribe` for changes to the counts as the view changes.
+
+- `checked` counts all checks. `matching` counts checked records matching the current filters and includes `collapsed`, the matching checks inside closed groups. Subtract `matching` from `checked` for the filtered-out count. `total` counts all matching records, checked or unchecked.
+- Use `ids.has(orderId)` for membership. Iterate `ids` only when you need the full set. `group(groupId)` returns that branch’s checked and matching totals.
+- Use `grid.toggleMatchingGroup(groupId)`, `grid.toggleAllMatching()`, `grid.toggleRowSelection(orderId)` and `grid.clearChecks()` for commands. Get the current group ID from the [group row](/docs/grid/grouping#indexed-group-rows). A display label can occur in multiple paths.
+
+To control checks, start with `null` and echo the proposed opaque value to accept a gesture.
+
+```tsx
+import { useState } from "react";
+import type { PretableCheckedRowsValue } from "@pretable/react";
+
+// Inside the component
+const [checkedRows, setCheckedRows] = useState<PretableCheckedRowsValue | null>(
+  null,
+);
+
+return (
+  <PretableSurface
+    ariaLabel="Orders"
+    rows={orders}
+    columns={columns}
+    getRowId={(order) => order.id}
+    rowSelectionColumn={{
+      enabled: true,
+      groupSelection: {
+        scope: "matching",
+        coverage: "complete",
+        owner: "orders",
+        generation: 0,
+      },
+    }}
+    state={{ checkedRows }}
+    onCheckedRowsChange={({ value }) => setCheckedRows(value)}
+    viewportHeight={420}
+  />
+);
+```
+
+`onCheckedRowsChange` supplies one proposal per effective gesture with its `action`, `scope`, `previousRevision` and `reportRevision`. Keep the prior value to decline. The grid displays only accepted checks and ignores stale proposals. A delayed valid echo updates membership without moving focus or repeating the gesture. Changes to counts alone emit no proposal.
+
+When migrating, replace `state.rowSelection` with `state.checkedRows` and `onRowSelectionChange` with `onCheckedRowsChange`. Using either legacy option with matching checks is a configuration error. The default checkbox mode keeps its symbolic select-all, spans, exclusions and combined cell and checkbox visuals.
 
 ## Controlled vs uncontrolled
 
@@ -226,9 +333,9 @@ Each slice in `state` (`sort`, `filters`, `selection`, `focus`) is independently
 
 `state.selection` is the cell-range slice, and only that. Adding `rowSelectionColumn` alongside it does not fold the checkboxes into the same state:
 
-- Ticking a checkbox does not fire `onSelectionChange`. Add `onRowSelectionChange` — this is the mistake to expect, because a grid whose checkboxes tick but whose application state never moves looks like a broken checkbox rather than the wrong callback.
+- Ticking a checkbox does not fire `onSelectionChange`. Use `onRowSelectionChange` in default mode or `onCheckedRowsChange` with matching checks.
 - Writing `{ ranges: [], anchor: null }` clears the cell ranges and leaves every ticked row ticked.
-- The checkboxes have their own controlled slice, `state.rowSelection`, described next.
+- The default checkbox mode has its own controlled slice, `state.rowSelection`, described next. For [group selection](#group-selection), use `state.checkedRows`.
 
 ## Controlling the checked set
 

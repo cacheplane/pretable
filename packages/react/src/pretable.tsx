@@ -126,6 +126,12 @@ export interface PretableBaseProps<
     TRowId,
     TColumns
   >["onRowActivate"];
+  state?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["state"];
+  onCheckedRowsChange?: PretableSurfaceSharedProps<
+    TRow,
+    TRowId,
+    TColumns
+  >["onCheckedRowsChange"];
   onRowSelectionChange?: PretableSurfaceSharedProps<
     TRow,
     TRowId,
@@ -258,6 +264,17 @@ export function Pretable<
         readonly history?: never;
       } & (
           | { readonly quickFilter: true }
+          | {
+              readonly rowSelectionColumn: NonNullable<
+                PretableSurfaceSharedProps<
+                  TRow,
+                  TRowId,
+                  TColumns
+                >["rowSelectionColumn"]
+              > & {
+                readonly groupSelection: import("./group-selection/use-checked-rows").PretableGroupSelection;
+              };
+            }
           | {
               readonly selectionStatistics: NonNullable<
                 PretableSurfaceSharedProps<

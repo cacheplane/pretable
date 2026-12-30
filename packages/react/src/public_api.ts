@@ -20,6 +20,12 @@ export type {
 
 // Components
 export { Pretable } from "./pretable";
+export type {
+  PretableGroupSelection,
+  PretableCheckedRowsValue,
+  PretableCheckedRows,
+  PretableCheckedRowsChange,
+} from "./group-selection/use-checked-rows";
 export type { PretableFind, PretableFindColumn } from "./find/source";
 export type { PretableRangeEdit } from "./range-edit";
 export type { PretableSelectionStatistics } from "./pretable-surface";

@@ -35,6 +35,7 @@ import find from "../../../content/examples/find/example";
 import firstGrid from "../../../content/examples/first-grid/example";
 import gridLevelRenderers from "../../../content/examples/grid-level-renderers/example";
 import groupExpansionControl from "../../../content/examples/group-expansion-control/example";
+import groupSelection from "../../../content/examples/group-selection/example";
 import groupingPanel from "../../../content/examples/grouping-panel/example";
 import headlessCustomRenderer from "../../../content/examples/headless-custom-renderer/example";
 import headlessDistinctValues from "../../../content/examples/headless-distinct-values/example";
@@ -210,6 +211,10 @@ export const exampleRegistry = {
   },
   "group-expansion-control": {
     meta: groupExpansionControl,
+    hasDemo: true,
+  },
+  "group-selection": {
+    meta: groupSelection,
     hasDemo: true,
   },
   "grouping-panel": {

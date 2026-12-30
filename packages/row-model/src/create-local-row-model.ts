@@ -110,8 +110,9 @@ function createSnapshot<
 >(
   root: RevisionRoot<TRow, TRowId, TColumns>,
   instrumentation: LocalRowModelInstrumentation | undefined,
+  modelIdentity: object,
 ): PretableRowModelState<TRow, TRowId, TColumns>["snapshot"] {
-  const snapshot = createFlatSnapshot(root);
+  const snapshot = createFlatSnapshot(root, modelIdentity);
   if (instrumentation === undefined) return snapshot;
   const count = <T>(value: T | undefined): T | undefined => {
     if (value !== undefined) instrumentation.work.snapshotOutputRowsRead += 1;
@@ -789,12 +790,13 @@ export function createLocalRowModel<
     withheld ||
     (queryPlan.quickFilterBinding !== undefined &&
       queryPlan.quickFilterBinding !== binding);
+  const modelIdentity = Object.freeze({});
   const snapshotForRoot = (): PretableRowModelState<
     TRow,
     TRowId,
     TColumns
   >["snapshot"] => {
-    const result = createSnapshot(root, instrumentation);
+    const result = createSnapshot(root, instrumentation, modelIdentity);
     if (unavailable()) {
       const none = () => undefined;
       const masked = Object.freeze({

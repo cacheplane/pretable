@@ -902,6 +902,31 @@ function rebaseSourceOrder<
   }) as RowRecord<TRow, TRowId, TColumns>["metadata"];
 }
 
+// Initial ingestion, append-only growth and reorder of fresh slots retain
+// the existing two-field key. Only a reused slot adds an integer to this
+// model index. The marker survives moves, with no tombstones or old values.
+function sourceOrderKey<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  root: RevisionRoot<TRow, TRowId, TColumns>,
+  record: RowRecord<TRow, TRowId, TColumns>,
+  previous: RowRecord<TRow, TRowId, TColumns> | undefined,
+) {
+  const { rowId, sourceOrder, slot } = record;
+  const joinedRevision = previous
+    ? root.sourceOrder.get(rowId)?.joinedRevision
+    : slot < root.slotCapacity
+      ? root.revision + 1
+      : undefined;
+  return Object.freeze(
+    joinedRevision === undefined
+      ? { rowId, sourceOrder }
+      : { rowId, sourceOrder, joinedRevision },
+  );
+}
+
 /** Validates and prepares a complete transaction before acquiring transient roots. */
 export function applyFlatTransactionDraft<
   TRow extends object,
@@ -1272,10 +1297,7 @@ export function applyFlatTransactionDraft<
       rowDraft.set(record.rowId, record);
       if (previous === undefined)
         sourceDraft.insertOrReplace(
-          Object.freeze({
-            rowId: record.rowId,
-            sourceOrder: record.sourceOrder,
-          }),
+          sourceOrderKey(input.root, record, previous),
         );
       if (previousGroups === undefined) {
         if (
@@ -1871,10 +1893,7 @@ export function replaceFlatRowsDraft<
         previous.sourceOrder !== record.sourceOrder
       ) {
         sourceDraft.insertOrReplace(
-          Object.freeze({
-            rowId: record.rowId,
-            sourceOrder: record.sourceOrder,
-          }),
+          sourceOrderKey(input.root, record, previous),
         );
       }
     }
