@@ -39,6 +39,7 @@ globalThis.cold = async function ({ shape, owner, n, rule, builder }) {
     first,
     last,
     calls = 0;
+  const reasonReads = [];
   const marks = {};
   globalThis.__draft = builder === "draft";
   globalThis.__mark = (name) => {
@@ -73,7 +74,14 @@ globalThis.cold = async function ({ shape, owner, n, rule, builder }) {
           ? {
               eligibility: ({ row }) => {
                 first ??= performance.now();
-                if (++calls === n) last = performance.now();
+                if (calls < n) {
+                  if (row.id !== calls) throw Error("Unexpected scan order");
+                  if (++calls === n) last = performance.now();
+                } else {
+                  if (!flat || !row.held)
+                    throw Error("Unexpected second evaluation");
+                  reasonReads.push(row.id);
+                }
                 return row.held ? { eligible: false, reason: "On hold" } : true;
               },
             }
@@ -163,6 +171,7 @@ globalThis.cold = async function ({ shape, owner, n, rule, builder }) {
       builder,
       expected,
       calls,
+      reasonReads,
       ms: ms(end - start),
       setup: ms((first ?? flushed) - start),
       store: ms(marks.stored - marks.store),

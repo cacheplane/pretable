@@ -13,11 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        owner: [node, rows, model]
-        shape: [flat, few, many]
-        include:
-          - owner: node
-            shape: expanded
+        owner: [rows, model]
+        shape: [flat]
     env:
       SHAPE: ${{ matrix.shape }}
       OWNER: ${{ matrix.owner }}
@@ -27,7 +24,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - run: |
-          test "$(git rev-parse HEAD^)" = e2c93c2857ab7c6f8ccb290e2417e17bb002b8cf
+          test "$(git rev-parse HEAD^)" = 207eee8de30d120994989565afac9f7ecd175e1c
           lscpu | grep 'Model name'
           free -h
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
