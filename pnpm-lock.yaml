@@ -5,8 +5,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  gray-matter>js-yaml: 3.15.3
-  webpack-cli>js-yaml: 4.3.3
   '@eslint/config-array>minimatch': 11.0.31
   '@microsoft/api-extractor>minimatch': 11.0.31
   '@typescript-eslint/typescript-estree>minimatch': 11.0.31
@@ -4189,7 +4187,7 @@ packages:
     hasBin: true
     peerDependencies:
       '@bomb.sh/tab': ^0.0.22 || ^0.0.23
-      js-yaml: 4.3.3
+      js-yaml: ^4.0.0 || ^5.0.0
       json5: ^2.2.3
       toml: ^3.0.0 || ^4.0.0 || ^5.0.0
       webpack: ^5.101.0
