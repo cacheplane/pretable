@@ -14,7 +14,8 @@ const columns: PretableColumn<Row>[] = [
     header: "Done",
     type: "boolean",
     editable: true,
-    widthPx: 240,
+    flex: 1,
+    minWidthPx: 240,
   },
 ];
 
@@ -23,11 +24,6 @@ export function BooleanEditingGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Mark the launch review done: click the checkbox, or focus the cell and
-        press Enter or Space. Each toggle saves immediately; toggle again to
-        reverse it.
-      </p>
       <PretableSurface
         ariaLabel="Task completion editing"
         columns={columns}
@@ -46,7 +42,7 @@ export function BooleanEditingGrid() {
       <p
         role="status"
         aria-label="Saved completion"
-        style={{ margin: "12px 0 0", fontSize: 13, overflowWrap: "anywhere" }}
+        style={{ margin: "12px 0 0", overflowWrap: "anywhere" }}
       >
         Saved value: <code>{JSON.stringify(rows[0]?.done)}</code>
       </p>

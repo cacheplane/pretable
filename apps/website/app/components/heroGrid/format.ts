@@ -12,6 +12,13 @@ export function fmtSignedUsd(value: number): string {
   return `${sign}$${usd.format(Math.abs(Math.round(value)))}`;
 }
 
+/** Whole thousands, for a column with no room for the rest: "+$246K". */
+export function fmtSignedThousands(value: number): string {
+  const thousands = Math.round(Math.abs(value) / 1_000);
+  if (thousands === 0) return "$0K";
+  return `${value > 0 ? "+" : MINUS}$${usd.format(thousands)}K`;
+}
+
 export function fmtPct(value: number): string {
   if (value === 0) return "0.00%"; // unsigned at zero, matching fmtSignedUsd("$0")
   const sign = value > 0 ? "+" : MINUS;

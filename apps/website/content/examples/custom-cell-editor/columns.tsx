@@ -10,7 +10,7 @@ const PRIORITY_LABEL: Record<number, string> = {
 };
 
 export const columns: PretableColumn<Task>[] = [
-  { id: "title", header: "Title", editable: true, widthPx: 220 },
+  { id: "title", header: "Title", editable: true, flex: 1, minWidthPx: 220 },
   {
     id: "priority",
     header: "Priority",

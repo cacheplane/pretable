@@ -18,7 +18,7 @@ export function InvoiceDatesGrid() {
   });
 
   return (
-    <div style={{ fontSize: 13 }}>
+    <div>
       <div
         style={{
           display: "flex",
@@ -68,10 +68,6 @@ export function InvoiceDatesGrid() {
         onQueryChange={setQuery}
         viewportHeight={280}
       />
-      <p style={{ margin: "12px 0 0" }}>
-        Locale changes the display, not the stored date. INV-104 has no due date
-        and stays last in both date sort directions.
-      </p>
     </div>
   );
 }

@@ -4,7 +4,7 @@ description: "Update one fixed row ID from partial async-iterable values."
 nav: Streaming
 ---
 
-Use `connectPartialStream` when one row grows over time, such as a token-streamed assistant message. Row `msg-1` below is seeded before its stream connects, so that connection only ever patches it. Row `msg-2` isn't seeded — its first partial is reported through `onIssue`, then `createRow` turns the accumulated changes into the row. Both fill in one partial at a time:
+Use `connectPartialStream` when one row grows over time, such as a token-streamed assistant message. Row `msg-1` below is seeded before its stream connects, so that connection only ever patches it. Row `msg-2` isn't seeded: its first partial is reported through `onIssue`, then `createRow` turns the accumulated changes into the row. Both fill in one partial at a time:
 
 <Example id="partial-row-stream" />
 
@@ -40,7 +40,7 @@ const connection = connectPartialStream(rowModel, partials, {
 
 ## Create a missing row explicitly
 
-The connector never asserts that a partial is a complete row. Supply a factory when creation is allowed — `msg-2` above follows exactly this pattern:
+The connector never asserts that a partial is a complete row. Supply a factory when creation is allowed; `msg-2` above follows exactly this pattern:
 
 ```ts
 connectPartialStream(rowModel, partials, {
@@ -56,7 +56,7 @@ connectPartialStream(rowModel, partials, {
 });
 ```
 
-`onIssue` fires whether or not `createRow` is supplied — the connector reports the unknown target first, then builds the row if it has a factory. That ordering is what `msg-2` shows above: it logs the `unknown-update-id` warning for its first partial and _then_ gains its row. Without `createRow`, the report is all that happens and no row is fabricated.
+`onIssue` fires whether or not `createRow` is supplied: the connector reports the unknown target first, then builds the row if it has a factory. That ordering is what `msg-2` shows above: it logs the `unknown-update-id` warning for its first partial and _then_ gains its row. Without `createRow`, the report is all that happens and no row is fabricated.
 
 `createRow` receives the changes **accumulated** across that frame, not just the one partial that triggered it: partials arriving in the same animation frame are batched into a single transaction, so a row created on the first frame already carries every field that landed in it.
 

@@ -1,7 +1,7 @@
 {
   "name": "pretable",
   "private": true,
-  "description": "A React data grid for AI product surfaces with wrapped text, variable-height rows, streaming-friendly rendering, and benchmarked virtualization.",
+  "description": "The data grid for agents: a React grid with streaming rows, wrapped text, variable row heights and benchmarked virtualization.",
   "license": "MIT",
   "repository": {
     "type": "git",

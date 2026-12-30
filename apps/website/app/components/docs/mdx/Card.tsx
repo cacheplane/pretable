@@ -1,18 +1,25 @@
 import Link from "next/link";
 import { Children, isValidElement, type ReactNode } from "react";
 
+/**
+ * `cols` defaults to a layout that leaves no card alone on a row. Docs pages
+ * always get the default: the MDX compiler drops `cols={3}` because it is a
+ * JavaScript expression.
+ */
 export function CardGroup({
-  cols = 2,
+  cols,
   children,
 }: {
   cols?: 1 | 2 | 3;
   children: ReactNode;
 }) {
   const grid = { 1: "grid-cols-1", 2: "md:grid-cols-2", 3: "md:grid-cols-3" }[
-    cols
+    cols ?? (Children.count(children) % 3 === 0 ? 3 : 2)
   ];
   return (
-    <div className={`my-6 grid grid-cols-1 gap-3 ${grid}`}>{children}</div>
+    <div className={`my-6 grid grid-cols-1 gap-card-gap ${grid}`}>
+      {children}
+    </div>
   );
 }
 
@@ -25,12 +32,8 @@ export function CardGroup({
  *
  * Written that way, remark parses the body as flow content and wraps it in
  * its own paragraph node, so `children` here arrives as a single `<p>`
- * element rather than raw text. Rendering that straight into this
- * component's own `<p>` below would nest a `<p>` inside a `<p>` — invalid
- * HTML that the browser's parser silently repairs by closing the outer tag
- * early, producing a DOM that no longer matches what React rendered on the
- * server (a hydration mismatch). Unwrap that single paragraph so only one
- * `<p>` ever reaches the DOM, regardless of how MDX chose to parse the body.
+ * element rather than raw text. That `<p>` would pick up prose margins and
+ * size, and is not valid inside the `<span>` below. Unwrap it.
  */
 function unwrapSoleParagraph(children: ReactNode): ReactNode {
   const kids = Children.toArray(children);
@@ -53,12 +56,14 @@ export function Card({
   return (
     <Link
       href={href}
-      className="block rounded-[4px] border border-rule bg-bg-card/50 p-4 hover:border-rule"
+      className="docs-card block min-w-0 rounded-docs-card bg-surface p-6 text-ink transition-colors duration-150 hover:bg-surface-hover"
     >
-      <h4 className="font-display text-[15px] text-text-primary">{title}</h4>
-      <p className="mt-1 text-[13px] text-text-secondary">
+      <span className="block text-[18px] leading-[1.4] font-semibold">
+        {title}
+      </span>
+      <span className="mt-1 block text-ui text-muted">
         {unwrapSoleParagraph(children)}
-      </p>
+      </span>
     </Link>
   );
 }

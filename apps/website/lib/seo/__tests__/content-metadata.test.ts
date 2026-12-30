@@ -4,7 +4,7 @@ import path from "node:path";
 import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
 
-import { BENCH_PAGE_DESCRIPTOR } from "../../../app/bench/page";
+import { LANDING_PAGE_DESCRIPTORS } from "../landing";
 import { HOME_PAGE_DESCRIPTOR } from "../page";
 import { routes } from "../routes";
 
@@ -54,27 +54,22 @@ function readContentMetadata(): ContentMetadata[] {
       return {
         path: route.path,
         title,
-        renderedTitle: `${title} — Pretable`,
+        renderedTitle: `${title} | pretable docs`,
         description,
         fields: Object.keys(data).sort(),
       };
     });
 
+  const descriptors = [HOME_PAGE_DESCRIPTOR, ...LANDING_PAGE_DESCRIPTORS];
+
   return [
-    {
-      path: HOME_PAGE_DESCRIPTOR.canonicalPath,
-      title: HOME_PAGE_DESCRIPTOR.title,
-      renderedTitle: HOME_PAGE_DESCRIPTOR.title,
-      description: HOME_PAGE_DESCRIPTOR.description,
+    ...descriptors.map((descriptor) => ({
+      path: descriptor.canonicalPath,
+      title: descriptor.title,
+      renderedTitle: descriptor.title,
+      description: descriptor.description,
       fields: ALLOWED_FRONTMATTER_FIELDS,
-    },
-    {
-      path: BENCH_PAGE_DESCRIPTOR.canonicalPath,
-      title: BENCH_PAGE_DESCRIPTOR.title,
-      renderedTitle: BENCH_PAGE_DESCRIPTOR.title,
-      description: BENCH_PAGE_DESCRIPTOR.description,
-      fields: ALLOWED_FRONTMATTER_FIELDS,
-    },
+    })),
     ...docs,
   ];
 }
@@ -109,6 +104,14 @@ describe("canonical content metadata", () => {
       routes.map((route) => route.path),
     );
     expect(duplicates).toEqual([]);
+  });
+
+  it("keeps titles free of em dashes and within 70 characters", () => {
+    const invalid = pages
+      .map((page) => page.renderedTitle)
+      .filter((title) => title.includes("\u2014") || title.length > 70);
+
+    expect(invalid).toEqual([]);
   });
 
   it("gives each API reference a distinct, front-loaded title", () => {

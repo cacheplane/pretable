@@ -1,12 +1,6 @@
 /**
- * APG roving-tabindex arithmetic, shared by the two MDX tab strips (`Tabs`
- * and `CodeGroup`).
- *
- * `ExampleShell` implements the same pattern over its own two tablists and
- * carries its own copy of this arithmetic; it is deliberately left alone here
- * because its tab order is pinned by `e2e/example-tab-order.spec.ts` and this
- * change had no reason to disturb it. Folding all three onto this module is a
- * worthwhile follow-up, not part of an accessibility fix.
+ * APG roving-tabindex arithmetic, shared by the tab strips in `Tabs`,
+ * `CodeGroup` and `ExampleShell`.
  *
  * The pattern itself: exactly one tab in a strip carries `tabindex="0"` and
  * the rest carry `-1`, so Tab enters and leaves the whole strip once, and the

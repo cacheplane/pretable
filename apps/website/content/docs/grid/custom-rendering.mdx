@@ -4,7 +4,7 @@ description: "Customize cells, headers, and rows while retaining Pretable's inde
 nav: Grid
 ---
 
-Prefer `<PretableSurface>` render hooks when you need custom markup. They preserve windowing, variable-height layout, keyboard behavior, selection, and accessibility. `renderBodyCell` and `renderHeaderCell`, below, pick presentation for every column from one place — the shape a design-system wrapper reaches for:
+Prefer `<PretableSurface>` render hooks when you need custom markup. They preserve windowing, variable-height layout, keyboard behavior, selection, and accessibility. `renderBodyCell` and `renderHeaderCell`, below, pick presentation for every column from one place, the shape a design-system wrapper reaches for:
 
 <Example id="grid-level-renderers" />
 
@@ -31,7 +31,7 @@ The general shape behind the example above:
 />
 ```
 
-Column-level `render` and `renderEditor` callbacks are useful when presentation belongs with one typed column — see the `render` example on [Cell renderers](/docs/grid/cell-renderers#render). Surface-level hooks, shown above, are better for a design-system wrapper: one function covers every column, and `column.render` still wins per-column when both are present. Shared presentations such as `PretableBadge`, `PretableDelta`, `PretableEntity`, and `PretableStatus` keep semantic color, contrast, and secondary text aligned with the active theme regardless of which hook renders them. See [Cell presentations](/docs/grid/cell-presentations).
+Column-level `render` and `renderEditor` callbacks are useful when presentation belongs with one typed column; see the `render` example on [Cell renderers](/docs/grid/cell-renderers#render). Surface-level hooks, shown above, are better for a design-system wrapper: one function covers every column, and `column.render` still wins per-column when both are present. Shared presentations such as `PretableBadge`, `PretableDelta`, `PretableEntity`, and `PretableStatus` keep semantic color, contrast, and secondary text aligned with the active theme regardless of which hook renders them. See [Cell presentations](/docs/grid/cell-presentations).
 
 ## Props and data attributes
 
@@ -54,7 +54,7 @@ For an imperative producer, create a local row model and pass `model={rowModel}`
 
 ## Fully custom renderer
 
-If you need canvas, another framework, or markup that cannot use the surface, use the [headless engine](/docs/headless) directly — no `<PretableSurface>` in sight, just the row model, `useSyncExternalStore`, and a snapshot range you render yourself:
+If you need canvas, another framework, or markup that cannot use the surface, use the [headless engine](/docs/headless) directly: no `<PretableSurface>` in sight, just the row model, `useSyncExternalStore`, and a snapshot range you render yourself:
 
 <Example id="headless-custom-renderer" />
 

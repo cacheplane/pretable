@@ -68,7 +68,7 @@ export function DistinctValuesDemo() {
 
   return (
     <div>
-      <label style={{ display: "block", marginBottom: 8, fontSize: 13 }}>
+      <label style={{ display: "block", marginBottom: 8 }}>
         Search teams{" "}
         <input
           aria-label="Search teams"
@@ -80,7 +80,7 @@ export function DistinctValuesDemo() {
           }}
         />
       </label>
-      <p role="status" style={{ fontSize: 13 }}>
+      <p role="status">
         {pending
           ? "Searching…"
           : `${totalDistinct} matching team${totalDistinct === 1 ? "" : "s"}`}

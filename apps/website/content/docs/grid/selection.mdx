@@ -4,26 +4,26 @@ description: "Select cells, check subtotals with selection statistics, and contr
 nav: Grid
 ---
 
-Pretable has **two selection slices**, and knowing which one you are touching saves an afternoon. The grid below runs both at once, each wired to its own callback and echoed in its own caption — shift-click to extend a range, Cmd/Ctrl-click to add a discontiguous one, drag for a marquee, tick a checkbox, and watch which caption moves:
+Pretable has **two selection slices**, and knowing which one you are touching saves an afternoon. The grid below runs both at once, each wired to its own callback and echoed in its own caption. Shift-click to extend a range, Cmd/Ctrl-click to add a discontiguous one, drag for a marquee, tick a checkbox, and watch which caption moves:
 
 <Example id="range-selection" />
 
 The captions move independently because the slices are independent:
 
-- **Cell ranges** — Excel/Sheets semantics, driven by clicking and dragging over cells, and the thing the first caption above is printing. This is the slice `PretableSelectionFor` describes, `state.selection` controls, and `onSelectionChange` reports.
-- **Row selection** — the ticked set behind the `rowSelectionColumn` checkbox column, and the thing the second caption is printing. It is stored separately, as a sparse program that can mean "all rows" without ever listing them, so a select-all over a million rows costs nothing. `PretableRowSelectionState` describes it, `state.rowSelection` controls it, and `onRowSelectionChange` reports it.
+- **Cell ranges**: Excel/Sheets semantics, driven by clicking and dragging over cells, and the thing the first caption above is printing. This is the slice `PretableSelectionFor` describes, `state.selection` controls, and `onSelectionChange` reports.
+- **Row selection**: the ticked set behind the `rowSelectionColumn` checkbox column, and the thing the second caption is printing. It is stored separately, as a sparse program that can mean "all rows" without ever listing them, so a select-all over a million rows costs nothing. `PretableRowSelectionState` describes it, `state.rowSelection` controls it, and `onRowSelectionChange` reports it.
 
-In the default checkbox mode, a checkbox shows as checked when its row is ticked **or** when the cell ranges happen to cover every column of that row. Nowhere else. Ticking a checkbox does not produce a cell range, and does not fire `onSelectionChange` — which is why ticking one above leaves the first caption exactly where it was.
+In the default checkbox mode, a checkbox shows as checked when its row is ticked **or** when the cell ranges happen to cover every column of that row. Nowhere else. Ticking a checkbox does not produce a cell range, and does not fire `onSelectionChange`, which is why ticking one above leaves the first caption exactly where it was.
 
 With [group selection](#group-selection), checkboxes reflect checked IDs alone and can include records inside closed groups.
 
 The same engine state powers `<Pretable>`, `<PretableSurface>`, and the `usePretable` hook.
 
-Under [row grouping](/docs/grid/grouping), group header rows are focus targets but are never selectable or editable — `Enter` / `Space` toggles the group instead of selecting it, and arrowing onto one leaves the previously selected row selected.
+Under [row grouping](/docs/grid/grouping), group header rows are focus targets but are never selectable or editable: `Enter` / `Space` toggles the group instead of selecting it, and arrowing onto one leaves the previously selected row selected.
 
 ## Selection model
 
-The cell-range slice is an anchor plus a list of ranges. The checkbox slice is not in here — see [Checkbox column](#checkbox-column):
+The cell-range slice is an anchor plus a list of ranges. The checkbox slice is not in here; see [Checkbox column](#checkbox-column):
 
 ```ts
 interface PretableSelectionFor<TColumns> {
@@ -44,7 +44,7 @@ interface PretableCellAddressFor<TColumns> {
 }
 ```
 
-`PretableSelectionFor`, `PretableCellRangeFor`, and `PretableCellAddressFor` are exported from `@pretable/react`. They take the same column tuple as your `columns` declaration — `PretableSelectionFor<typeof columns>` — and narrow `columnId` to your actual column ids, the same way `PretableQueryFor<typeof columns>` narrows a controlled query. Use this family whenever `columns` comes from `createColumnHelper` + `as const`, which is what the [filtering](/docs/grid/filtering) and [grouping](/docs/grid/grouping) docs teach and what preserves the tuple typed query inference depends on:
+`PretableSelectionFor`, `PretableCellRangeFor`, and `PretableCellAddressFor` are exported from `@pretable/react`. They take the same column tuple as your `columns` declaration (`PretableSelectionFor<typeof columns>`) and narrow `columnId` to your actual column ids, the same way `PretableQueryFor<typeof columns>` narrows a controlled query. Use this family whenever `columns` comes from `createColumnHelper` + `as const`, which is what the [filtering](/docs/grid/filtering) and [grouping](/docs/grid/grouping) docs teach and what preserves the tuple typed query inference depends on:
 
 ```ts
 import { createColumnHelper } from "@pretable/core";
@@ -63,17 +63,17 @@ const initialSelection: PretableSelectionFor<typeof columns> = {
 };
 ```
 
-`@pretable/core`'s `PretableSelectionState` (with sibling `PretableCellRange` / `PretableCellAddress`) is the loose, `string`-id counterpart the underlying engine uses, and is the right type when `columns` is not a literal tuple — built at runtime, for instance — so there is no column-id union to narrow against.
+`@pretable/core`'s `PretableSelectionState` (with sibling `PretableCellRange` / `PretableCellAddress`) is the loose, `string`-id counterpart the underlying engine uses, and is the right type when `columns` is not a literal tuple (built at runtime, for instance), so there is no column-id union to narrow against.
 
 A few invariants worth knowing:
 
-- **IDs, not indices.** Ranges reference rows and columns by stable id (`getRowId`, `column.id`). Sort, filter, and column reorder do not invalidate the selection — the cells you selected stay selected even when their visual position changes.
+- **IDs, not indices.** Ranges reference rows and columns by stable id (`getRowId`, `column.id`). Sort, filter, and column reorder do not invalidate the selection; the cells you selected stay selected even when their visual position changes.
 - **Focus has its own slice.** Surface focus is `{ ref, columnId }`, where `ref` is discriminated as `{ kind: "data", rowId }` or `{ kind: "group", groupId }`. Group focus stays unambiguous even if a data row has the same serialized id. A plain click selects a single cell. Pressing Esc after selecting a range clears the selection and leaves focus in the grid.
 - **Multiple ranges allowed.** Cmd/Ctrl+click adds discontiguous ranges. The anchor moves to the most recent range start.
 
 ## Click + drag
 
-Cell-level click semantics match Excel/Sheets — the same gestures you just tried in the grid above. Selection visuals tint the cell background (`--pretable-selection-bg`) and the focused cell shows a 2px `outline`, inset by its own width (`--pretable-focus-ring`).
+Cell-level click semantics match Excel/Sheets: the same gestures you just tried in the grid above. Selection visuals tint the cell background (`--pretable-selection-bg`) and the focused cell shows a 2px `outline`, inset by its own width (`--pretable-focus-ring`).
 
 | Gesture                                | Effect                                                                                                     |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -83,7 +83,7 @@ Cell-level click semantics match Excel/Sheets — the same gestures you just tri
 | Drag (pointer down → enter cells → up) | Marquee selection from the drag-start cell to the cell under the pointer at release.                       |
 | Esc during drag                        | Revert to the pre-drag selection.                                                                          |
 
-Drag is suppressed when shift or cmd/ctrl is held on pointer-down — those click variants apply instead.
+Drag is suppressed when shift or cmd/ctrl is held on pointer-down; those click variants apply instead.
 
 ## Selection statistics
 
@@ -160,7 +160,7 @@ The checkbox column is independent from cell-range gestures: clicking a checkbox
 
 ### Reading the checked set
 
-For [matching checks](#group-selection), use `onCheckedRowsChange`. In the default mode, `onRowSelectionChange` is the callback for this column. It fires whenever the checked set changes, with the ticked row ids **in rendered order** — the order matters, and cannot be recovered from cell ranges, because a range is a pair of endpoint ids whose meaning depends on the sort the grid is currently applying.
+For [matching checks](#group-selection), use `onCheckedRowsChange`. In the default mode, `onRowSelectionChange` is the callback for this column. It fires whenever the checked set changes, with the ticked row ids **in rendered order**. The order matters, and cannot be recovered from cell ranges, because a range is a pair of endpoint ids whose meaning depends on the sort the grid is currently applying.
 
 ```tsx
 <PretableSurface
@@ -178,9 +178,9 @@ For [matching checks](#group-selection), use `onCheckedRowsChange`. In the defau
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Click a body cell        | `onSelectionChange`                                                                                                                             |
 | Tick a row checkbox      | `onRowSelectionChange`                                                                                                                          |
-| Tick the header checkbox | `onRowSelectionChange` is **silent** — see below; `onSelectionChange` fires with an emptied `ranges`, because select-all clears the cell ranges |
+| Tick the header checkbox | `onRowSelectionChange` is **silent** (see below); `onSelectionChange` fires with an emptied `ranges`, because select-all clears the cell ranges |
 
-The header checkbox stays deliberately silent because select-all is _symbolic_: the grid records "all rows" rather than a list, so a million-row grid does not pay a million row ids to report the click. If you need the resolved set, read it from your own data using the same filter the grid is showing. If you need to _save_ the selection rather than resolve it, keep it symbolic — see [Controlling the checked set](#controlling-the-checked-set).
+The header checkbox stays deliberately silent because select-all is _symbolic_: the grid records "all rows" rather than a list, so a million-row grid does not pay a million row ids to report the click. If you need the resolved set, read it from your own data using the same filter the grid is showing. If you need to _save_ the selection rather than resolve it, keep it symbolic; see [Controlling the checked set](#controlling-the-checked-set).
 
 The silence lasts as long as the selection stays symbolic, including "all except the three I unticked". It ends the moment the slice becomes an explicit list again, and `onRowSelectionChange` fires with that list.
 
@@ -188,9 +188,9 @@ The silence lasts as long as the selection stays symbolic, including "all except
 
 The default checkbox mode combines checks and cell coverage.
 
-- `aria-checked="true"` — the row is ticked, **or** the cell ranges cover every column of it.
-- `aria-checked="mixed"` — cell ranges cover some-but-not-all of the row.
-- `aria-checked="false"` — neither.
+- `aria-checked="true"`: the row is ticked, **or** the cell ranges cover every column of it.
+- `aria-checked="mixed"`: cell ranges cover some-but-not-all of the row.
+- `aria-checked="false"`: neither.
 
 The header checkbox uses the same three-state derivation across visible rows.
 
@@ -235,7 +235,7 @@ Supply only records the user may check, with stable, unique IDs. Numeric `7` and
 
 ### Which orders count
 
-Each group shows **checked of matching** records. A separate child count can count subgroups. The header covers the whole result after committed column filters and [Quick Filter](/docs/grid/quick-filter), including closed branches. With grouping removed, the header still covers all matches.
+Each group shows **checked of matching** records. A separate child count can count subgroups. The header covers the whole result after committed column filters and [quick filter](/docs/grid/quick-filter), including closed branches. With grouping removed, the header still covers all matches.
 
 | Action                                          | Result                                                                                                                                                 |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -300,7 +300,7 @@ When migrating, replace `state.rowSelection` with `state.checkedRows` and `onRow
 
 ## Controlled vs uncontrolled
 
-By default `<PretableSurface>` owns the cell-range slice — the engine maintains state internally and emits user-driven changes via `onSelectionChange`. To control it, pass the `state.selection` slice:
+By default `<PretableSurface>` owns the cell-range slice: the engine maintains state internally and emits user-driven changes via `onSelectionChange`. To control it, pass the `state.selection` slice:
 
 ```tsx
 import { useState } from "react";
@@ -332,7 +332,7 @@ export function ControlledGrid({ rows }: { rows: Row[] }) {
 }
 ```
 
-Each slice in `state` (`sort`, `filters`, `selection`, `focus`) is independently controlled — pass the slices you want to own, omit the rest. The engine still owns viewport, virtualization, and any uncontrolled slices. The first grid on this page uses this pattern. Its first caption is rendered straight from the controlled `selection` state, which is how it stays in lockstep with whatever you click or drag.
+Each slice in `state` (`sort`, `filters`, `selection`, `focus`) is independently controlled; pass the slices you want to own, omit the rest. The engine still owns viewport, virtualization, and any uncontrolled slices. The first grid on this page uses this pattern. Its first caption is rendered straight from the controlled `selection` state, which is how it stays in lockstep with whatever you click or drag.
 
 ### `state.selection` does not control the checkboxes
 
@@ -352,7 +352,7 @@ Check a few orders below, then **Mark shipped** to update just those orders and 
 
 The example subscribes to the public grid handle and echoes `describeRowSelection(grid.getState().selection.rows)` into React state, preserving select-all and exclusions even when `onRowSelectionChange` is silent. It compares descriptions before updating state, so unrelated grid changes do not replace the controlled selection. For the count and bulk action, it checks the three local orders with `grid.isRowSelected(order.id)`. The subscription is removed when the grid changes or the component unmounts.
 
-Its type is `PretableRowSelectionState`, exported from `@pretable/core` and `@pretable/react`. It is deliberately not a list of row ids, because the engine's own representation is not one either — flattening it here would make select-all over a million rows cost a million ids to express:
+Its type is `PretableRowSelectionState`, exported from `@pretable/core` and `@pretable/react`. It is deliberately not a list of row ids, because the engine's own representation is not one either; flattening it here would make select-all over a million rows cost a million ids to express:
 
 ```ts
 type PretableRowSelectionState<TRowId> =
@@ -365,7 +365,7 @@ type PretableRowSelectionState<TRowId> =
   | { kind: "all"; excludedRowIds?: readonly TRowId[] };
 ```
 
-`{ kind: "all" }` is symbolic: applying it costs the same on three rows and on five hundred thousand, because it never enumerates the population. `ranges` carries a shift-checked span as its two endpoints. `excludedRowIds` is points rather than spans, matching what the engine can store — it is what "everything except these" is made of.
+`{ kind: "all" }` is symbolic: applying it costs the same on three rows and on five hundred thousand, because it never enumerates the population. `ranges` carries a shift-checked span as its two endpoints. `excludedRowIds` is points rather than spans, matching what the engine can store; it is what "everything except these" is made of.
 
 The everyday case is feeding `onRowSelectionChange` straight back:
 
@@ -389,23 +389,23 @@ return (
 );
 ```
 
-To save a selection that might be symbolic — a select-all, or a shift-checked span — do not go through `onRowSelectionChange`, which reports resolved ids and is silent while the selection is symbolic. Take the engine's own value from the grid handle and convert it:
+To save a selection that might be symbolic (a select-all, or a shift-checked span), do not go through `onRowSelectionChange`, which reports resolved ids and is silent while the selection is symbolic. Take the engine's own value from the grid handle and convert it:
 
 ```tsx
 import { describeRowSelection } from "@pretable/react";
 
 // inside onGridReady: keep the handle, then whenever you want a snapshot
 const saved = describeRowSelection(grid.getState().selection.rows);
-// `saved` is a `PretableRowSelectionState` — store it, and hand it back to
+// `saved` is a `PretableRowSelectionState`. Store it, and hand it back to
 // `state.rowSelection` later. A select-all round-trips as `{ kind: "all" }`.
 ```
 
 Two behaviours worth knowing:
 
 - **Applied when the value changes**, not on every render. `onRowSelectionChange` fires from an effect rather than from the click, so for one commit after a tick the value you hold is a generation behind the grid; re-asserting it there would untick the row the user just ticked, and the report would follow the untick rather than the tick. Echo the callback back and the two stay in lockstep.
-- **Resolved against the rows the grid currently shows.** Ids it cannot see are dropped, exactly as ticking them by hand would be — and the request is re-applied when the row model publishes, so a grid that streams its rows in ends up with what you asked for rather than with what it meant at mount.
+- **Resolved against the rows the grid currently shows.** Ids it cannot see are dropped, exactly as ticking them by hand would be, and the request is re-applied when the row model publishes, so a grid that streams its rows in ends up with what you asked for rather than with what it meant at mount.
 
-To clear both slices in one go, keep the grid handle from `onGridReady` and call `clearSelection()` on it. On a grid whose `selection` slice is controlled, clear your own state in the same handler — otherwise the controlled value is written straight back on the next render and the cell ranges reappear:
+To clear both slices in one go, keep the grid handle from `onGridReady` and call `clearSelection()` on it. On a grid whose `selection` slice is controlled, clear your own state in the same handler; otherwise the controlled value is written straight back on the next render and the cell ranges reappear:
 
 ```tsx
 const gridRef = useRef<null | { clearSelection: () => void }>(null);
@@ -429,7 +429,7 @@ return (
 
 ## See also
 
-- [Keyboard](/docs/grid/keyboard) — full keyboard contract for navigating and extending the selection.
-- [Clipboard](/docs/grid/clipboard) — Cmd/Ctrl+C TSV defaults and overrides.
-- [Row grouping](/docs/grid/grouping) — why group rows are focusable but never selectable.
-- [API reference](/docs/grid/api-reference) — complete type signatures.
+- [Keyboard](/docs/grid/keyboard): full keyboard contract for navigating and extending the selection.
+- [Clipboard](/docs/grid/clipboard): Cmd/Ctrl+C TSV defaults and overrides.
+- [Row grouping](/docs/grid/grouping): why group rows are focusable but never selectable.
+- [API reference](/docs/grid/api-reference): complete type signatures.

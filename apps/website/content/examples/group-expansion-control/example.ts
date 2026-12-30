@@ -3,6 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Expansion policy: through-depth",
   description:
-    "Two group levels seeded from the start, with sector groups collapsed by initialExpansion — click a twisty or use the arrow keys to expand one and reveal its positions.",
+    "The through-depth policy at depth 0 opens only the top level. Click a sector's arrow, or focus its row and press Arrow Right, to see its positions.",
   files: ["GroupExpansionGrid.tsx", "columns.ts", "data.ts"],
+  height: 368,
+  compactHeight: 408,
 });

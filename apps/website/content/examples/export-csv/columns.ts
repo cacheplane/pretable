@@ -4,7 +4,7 @@ import type { Product } from "./data";
 
 export const columns: PretableColumn<Product>[] = [
   { id: "sku", header: "SKU", widthPx: 110 },
-  { id: "name", header: "Product", widthPx: 200 },
+  { id: "name", header: "Product", flex: 1, minWidthPx: 200 },
   { id: "category", header: "Category", widthPx: 130 },
   {
     id: "unitsInStock",

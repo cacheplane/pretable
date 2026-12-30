@@ -10,7 +10,7 @@ export function parseQty(raw: string): number {
 export function sanityCheckQty(qty: number, currentQty: number): true | string {
   if (!Number.isInteger(qty) || qty <= 0)
     return "Enter a whole number of shares";
-  if (qty > currentQty * 10) return "Too large — over 10× current position";
+  if (qty > currentQty * 10) return "Too large: over 10× the current position";
   return true;
 }
 

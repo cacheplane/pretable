@@ -19,7 +19,7 @@ const isServer = () => false;
  * `useEffect(() => setState(true))`:
  *
  * - The effect form trips `react-hooks/set-state-in-effect`, which is on in
- *   this repo (see the disables in `useDrawer` and `NavBar`).
+ *   this repo.
  * - It also defers the flip by an extra tick — the effect runs after the
  *   hydration commit, so the "hydrated" render lands one paint later than it
  *   needs to.

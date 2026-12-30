@@ -3,7 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "An explicit dataState lifecycle over a real endpoint",
   description:
-    'A customer search against /api/docs/rows, with its real 500ms delay, so loading, stale, idle and error are the actual phases rather than a description of them — search for "fail" to reach the error phase, and the rows already on screen stay sortable through it.',
+    'A customer search against a real endpoint with a 500ms delay. Search for "fail" to see the error phase. The rows on screen stay clickable and sortable throughout.',
   files: ["DataStateGrid.tsx", "columns.ts", "search-orders.ts"],
-  height: 420,
+  height: 416,
+  compactHeight: 428,
 });

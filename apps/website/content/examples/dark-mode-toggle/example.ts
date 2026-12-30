@@ -3,6 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Dark mode toggle",
   description:
-    "A button flips the data-theme attribute to dark on a wrapper div — pretable.css's dark block is a bare attribute selector, so the grid repaints instantly with no JavaScript touching a token value.",
+    "The button sets the data-theme attribute on a wrapper so that only this grid goes dark. A real app sets it on the html element.",
   files: ["DarkModeToggleGrid.tsx", "columns.ts", "data.ts"],
+  height: 312,
+  compactHeight: 332,
 });

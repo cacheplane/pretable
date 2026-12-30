@@ -15,7 +15,8 @@ const columns: PretableColumn<Row>[] = [
     type: "text",
     wrap: true,
     editable: true,
-    widthPx: 240,
+    flex: 1,
+    minWidthPx: 240,
   },
 ];
 
@@ -29,11 +30,6 @@ export function MultilineEditingGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Double-click the handoff note. Enter adds a line; Cmd/Ctrl + Enter or
-        Tab saves. Escape cancels. Saved JSON shows line breaks as{" "}
-        <code>{"\\n"}</code>.
-      </p>
       <PretableSurface
         ariaLabel="Handoff note editing"
         columns={columns}
@@ -52,7 +48,7 @@ export function MultilineEditingGrid() {
       <p
         role="status"
         aria-label="Saved handoff note"
-        style={{ margin: "12px 0 0", fontSize: 13, overflowWrap: "anywhere" }}
+        style={{ margin: "12px 0 0", overflowWrap: "anywhere" }}
       >
         Saved value: <code>{JSON.stringify(rows[0]?.notes)}</code>
       </p>

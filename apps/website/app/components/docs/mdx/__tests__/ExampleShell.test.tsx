@@ -174,6 +174,13 @@ describe("ExampleShell", () => {
     expect(screen.getByText("A demo.")).toBeInTheDocument();
   });
 
+  it("names the figure by its title", () => {
+    renderShell();
+    expect(screen.getByRole("figure")).toContainElement(
+      screen.getByText("Demo").closest("figcaption"),
+    );
+  });
+
   it("offers Preview and Code tabs when a demo is present", () => {
     renderShell();
     expect(screen.getByRole("tab", { name: "Preview" })).toHaveAttribute(
@@ -386,6 +393,13 @@ describe("ExampleShell", () => {
     renderShell();
     fireEvent.click(screen.getByRole("button", { name: /copy for agent/i }));
     expect(writeText).toHaveBeenCalledWith("### Example: Demo\n");
+    // Announced, without adding a second role="status" beside a demo's own.
+    await waitFor(() =>
+      expect(
+        screen.getByText("Copied", { selector: "[aria-live=polite]" }),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("shows a distinct failure label when the clipboard API is unavailable", async () => {
@@ -460,6 +474,17 @@ describe("ExampleShell", () => {
     const { container } = renderShell({ height: 300 });
     const pane = container.querySelector<HTMLElement>("[data-example-pane]");
     expect(pane?.style.height).toBe("300px");
+    expect(pane).not.toHaveAttribute("data-compact-height");
+  });
+
+  it("offers a compact height to the phone stylesheet", () => {
+    const { container } = renderShell({ height: 300, compactHeight: 420 });
+    const pane = container.querySelector<HTMLElement>("[data-example-pane]");
+    expect(pane?.style.height).toBe("300px");
+    expect(pane).toHaveAttribute("data-compact-height", "420");
+    expect(pane?.style.getPropertyValue("--example-compact-height")).toBe(
+      "420px",
+    );
   });
 
   it("names a multi-file example's active file exactly once — in its tab", () => {
@@ -514,7 +539,7 @@ describe("ExampleShell", () => {
           .getByRole("tab", { name: "Code" })
           .getAttribute("aria-controls")!,
       )!;
-      expect(codePane.querySelector("div.border-b")).toBeNull();
+      expect(codePane.querySelector("[data-code-header]")).toBeNull();
     });
 
     it("hides the toolbar's truncation controls while Preview is showing", () => {

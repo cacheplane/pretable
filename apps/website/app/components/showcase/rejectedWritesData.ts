@@ -66,21 +66,39 @@ export function corruptPage(tick: number, variant: number): Position[] {
 
 export function makePositionColumns(): PretableColumn<Position>[] {
   return [
-    { id: "ticker", header: "Ticker", widthPx: 96, value: (row) => row.ticker },
-    { id: "qty", header: "Qty", widthPx: 88, value: (row) => row.qty },
+    {
+      id: "ticker",
+      header: "Ticker",
+      flex: 1,
+      minWidthPx: 96,
+      value: (row) => row.ticker,
+    },
+    {
+      id: "qty",
+      header: "Qty",
+      type: "number",
+      flex: 1,
+      minWidthPx: 88,
+      value: (row) => row.qty,
+    },
     {
       id: "price",
       header: "Price",
-      widthPx: 104,
+      type: "number",
+      flex: 1,
+      minWidthPx: 104,
       value: (row) => row.price,
       format: ({ value }) => `$${(value as number).toFixed(2)}`,
     },
     {
       id: "value",
       header: "Value",
-      widthPx: 120,
+      type: "number",
+      flex: 1,
+      minWidthPx: 120,
       value: (row) => Math.round(row.qty * row.price * 100) / 100,
-      format: ({ value }) => `$${(value as number).toLocaleString("en-US")}`,
+      format: ({ value }) =>
+        `$${(value as number).toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
     },
   ];
 }

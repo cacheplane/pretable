@@ -4,11 +4,9 @@ description: "Operator-based column filters: the built-in header menu, per-colum
 nav: Grid
 ---
 
-Every column is filterable **by default**. Hover a header row and a funnel button appears in each header; click it and a small menu opens with an operator picker and a typed value control. On a touch device there is no hover, so the funnel is [drawn all the time](#the-funnel-on-touch) instead. Filters apply live as you type, combine across columns with AND, and survive row updates — set `filterable: false` on a column to opt it out.
+Every column is filterable **by default**. Hover a header row and a funnel button appears in each header; click it and a small menu opens with an operator picker and a typed value control. On a touch device there is no hover, so the funnel is [drawn all the time](#the-funnel-on-touch) instead. Filters apply live as you type, combine across columns with AND, and survive row updates. Set `filterable: false` on a column to opt it out.
 
-Column filters live in `query.filters` alongside `sort` and `rowGroups`. On a complete local table, [Quick Filter](/docs/grid/quick-filter) adds an optional `quickFilterText` constraint across approved columns. The two filters clear independently. The grid owns the query by default. To control it, pass both `query` and `onQueryChange`.
-
-Hover a header for its funnel (on a phone it is already drawn), open the **Status** menu to watch its checklist load distinct values from the rows rather than a declared list, and set only one of **Total**'s `between` bounds to see the column stay unfiltered until both are set:
+Column filters live in `query.filters` alongside `sort` and `rowGroups`. On a complete local table, [quick filter](/docs/grid/quick-filter) adds an optional `quickFilterText` constraint across approved columns. The two filters clear independently. The grid owns the query by default. To control it, pass both `query` and `onQueryChange`.
 
 <Example id="column-filters" />
 
@@ -26,7 +24,7 @@ Three column fields shape filtering:
 import type { PretableColumn } from "@pretable/react";
 
 const columns: PretableColumn<Order>[] = [
-  { id: "customer", header: "Customer" }, // text — the default
+  { id: "customer", header: "Customer" }, // text, the default
   { id: "total", header: "Total", type: "number" },
   {
     id: "status",
@@ -48,28 +46,28 @@ When an `enum` column omits `options`, the menu requests a bounded distinct-valu
 
 Each `type` gets its own operator family, plus two shared operators available everywhere:
 
-| Family    | Operators                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| `text`    | `contains`, `notContains`, `equals`, `notEquals`, `startsWith`, `endsWith`                                    |
-| `number`  | `equals`, `notEquals`, `gt` (greater than), `gte`, `lt` (less than), `lte`, `between`                         |
-| `date`    | `on`, `before`, `after`, `dateBetween`                                                                        |
-| `enum`    | `isAnyOf`, `isNoneOf`                                                                                         |
-| `boolean` | enum operators (`isAnyOf`, `isNoneOf`, plus the shared empty checks) over implicit `True`/`False` options     |
-| shared    | `isEmpty`, `isNotEmpty` — no value; a cell is "empty" when it's `null`, `undefined`, `NaN`, or a blank string |
+| Family    | Operators                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| `text`    | `contains`, `notContains`, `equals`, `notEquals`, `startsWith`, `endsWith`                                   |
+| `number`  | `equals`, `notEquals`, `gt` (greater than), `gte`, `lt` (less than), `lte`, `between`                        |
+| `date`    | `on`, `before`, `after`, `dateBetween`                                                                       |
+| `enum`    | `isAnyOf`, `isNoneOf`                                                                                        |
+| `boolean` | enum operators (`isAnyOf`, `isNoneOf`, plus the shared empty checks) over implicit `True`/`False` options    |
+| shared    | `isEmpty`, `isNotEmpty`: no value; a cell is "empty" when it's `null`, `undefined`, `NaN`, or a blank string |
 
 Semantics worth knowing:
 
 - **Evaluation keys on `type`, not the operator name.** `equals` on a `text` column is case-insensitive string equality; on a `number` column it's numeric equality. An operator outside the column's family simply matches nothing.
 - **Columns AND-combine.** A row must pass every column's active filter. Within an `enum` column, `isAnyOf` is an OR across the selected values.
 - **Text operators are case-insensitive.** Both cell and value are lowercased before comparison.
-- **Boolean cells are coerced before matching.** `"true"` / `1` / `"1"` match **True**, `"false"` / `0` / `"0"` match **False**, and anything else falls back to plain truthiness — the same rule the [editable checkbox](/docs/grid/editing#booleans) renders from, so a cell that looks checked also matches the True filter. (`isEmpty` / `isNotEmpty` run before coercion, so `null` still reads as empty rather than as `false`.) A boolean column's `options` may relabel the two states (`{ value: "true", label: "Yes" }`), but their **values** must remain `"true"` and `"false"` — those are the only strings a coerced cell can equal, so any other value matches nothing.
-- **`between` / `dateBetween` are inclusive** and order-tolerant — swapped bounds are normalized.
+- **Boolean cells are coerced before matching.** `"true"` / `1` / `"1"` match **True**, `"false"` / `0` / `"0"` match **False**, and anything else falls back to plain truthiness, the same rule the [editable checkbox](/docs/grid/editing#booleans) renders from, so a cell that looks checked also matches the True filter. (`isEmpty` / `isNotEmpty` run before coercion, so `null` still reads as empty rather than as `false`.) A boolean column's `options` may relabel the two states (`{ value: "true", label: "Yes" }`), but their **values** must remain `"true"` and `"false"`: those are the only strings a coerced cell can equal, so any other value matches nothing.
+- **`between` / `dateBetween` are inclusive** and order-tolerant: swapped bounds are normalized.
 - **Dates compare canonical calendar values only.** Cells and operands are exact `YYYY-MM-DD` strings under Gregorian calendar rules; `null` is the canonical empty cell. Invalid or empty cells never match. A controlled/headless filter with a semantically invalid string stays active and matches zero rows, while a wrong JavaScript operand type is a structured query error. `dateBetween` is inclusive, order-tolerant, and zero-matches when either string bound is invalid. See [Date formatting](/docs/grid/date-formatting#sorting-filtering-and-grouping).
 - **The menu removes unusable drafts.** Empty selections and incomplete range controls are inactive. For a date menu specifically, cleared, incomplete, or invalid visible input removes the menu-owned filter instead of leaving the previous valid one active. Application-controlled query strings are not silently removed.
 
 ## The built-in menu
 
-The funnel button renders in every filterable header. With the `@pretable/ui` skin **on a fine pointer** it stays hidden until you hover the header row, focus it with the keyboard, or the column has an active filter — an active funnel stays visible and tinted with the accent color. On a coarse pointer it is always drawn; see [The funnel on touch](#the-funnel-on-touch).
+The funnel button renders in every filterable header. With the `@pretable/ui` skin **on a fine pointer** it stays hidden until you hover the header row, focus it with the keyboard, or the column has an active filter; an active funnel stays visible and tinted with the accent color. On a coarse pointer it is always drawn; see [The funnel on touch](#the-funnel-on-touch).
 
 Clicking the funnel opens a popover (`role="dialog"`, labeled `Filter {header}`) anchored under the button, with the operator picker focused. From there:
 
@@ -77,24 +75,24 @@ Clicking the funnel opens a popover (`role="dialog"`, labeled `Filter {header}`)
 - **Ranges wait for both bounds.** `between` / `dateBetween` only take effect once min and max are both set (and numeric, for numbers). An incomplete value clears the column's filter rather than half-applying it.
 - **Enum checklists are permissive when empty.** Zero boxes checked means no constraint, not zero rows.
 - **Clear** resets the column's filter and the menu's controls in one click.
-- **`Escape`, clicking outside, or scrolling** closes the menu. Filters keep applying after it closes — the funnel's tint tells you which columns are constrained.
+- **`Escape`, clicking outside, or scrolling** closes the menu. Filters keep applying after it closes; the funnel's tint tells you which columns are constrained.
 
-For styling or testing, the parts expose stable DOM hooks: the button carries `data-pretable-filter-funnel`, `data-pretable-column-id`, and `data-pretable-filter-active`; the menu carries `data-pretable-filter-menu`, with `data-pretable-filter-operator`, `data-pretable-filter-value`, `data-pretable-filter-min` / `-max`, `data-pretable-filter-set`, and `data-pretable-filter-clear` on its controls; and inside an enum checklist, `data-pretable-filter-choice` on each box, each of those also carrying its own value as `data-pretable-option-value` — the same funnel and menu you opened in the grid above.
+For styling or testing, the parts expose stable DOM hooks: the button carries `data-pretable-filter-funnel`, `data-pretable-column-id`, and `data-pretable-filter-active`; the menu carries `data-pretable-filter-menu`, with `data-pretable-filter-operator`, `data-pretable-filter-value`, `data-pretable-filter-min` / `-max`, `data-pretable-filter-set`, and `data-pretable-filter-clear` on its controls; and inside an enum checklist, `data-pretable-filter-choice` on each box, each of those also carrying its own value as `data-pretable-option-value`. These are the same funnel and menu you opened in the grid above.
 
 ### The funnel on touch
 
 The funnel is not a tab stop, and on a phone there is nothing to hover. Both routes to it are therefore explicit:
 
-- **By finger.** Under `@media (pointer: coarse)` the `@pretable/ui` skin draws the funnel at `opacity: 1` at rest, on every filterable column, whether or not a filter is active. Hover-reveal is not subtlety on a device with no hover — it is absence, and it made a control nobody could see. The fine-pointer reveal above is unchanged. The tap target is 24×24 (a transparent `::after`; the glyph itself stays 18×18, so the header box is the same size it was), which is [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) Level AA.
+- **By finger.** Under `@media (pointer: coarse)` the `@pretable/ui` skin draws the funnel at `opacity: 1` at rest, on every filterable column, whether or not a filter is active. Hover-reveal is not subtlety on a device with no hover: it is absence, and it made a control nobody could see. The fine-pointer reveal above is unchanged. The tap target is 24×24 (a transparent `::after`; the glyph itself stays 18×18, so the header box is the same size it was), which is [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) Level AA.
 - **By keyboard.** `↑` from the first data row puts the focus cursor on that column's header, and `Alt + ↓` opens the funnel's popover from there. `Escape` closes it and returns focus to the header. See [Keyboard § The column header](/docs/grid/keyboard#the-column-header).
 
 The column menu (`⋮`, rendered on data columns when [`groupPanel={{ enabled: true }}`](/docs/grid/grouping)) follows the same two rules: always drawn on a coarse pointer, with a 24×24 target, and opened from the keyboard with `Shift + F10`.
 
-The resize strip is the one header control that goes the other way — it is **not rendered** on a coarse pointer at all, which is where the space for the two 24px targets above comes from. See [Column layout § Resizing is a pointer affordance](/docs/grid/column-layout#resizing-is-a-pointer-affordance).
+The resize strip is the one header control that goes the other way: it is **not rendered** on a coarse pointer at all, which is where the space for the two 24px targets above comes from. See [Column layout § Resizing is a pointer affordance](/docs/grid/column-layout#resizing-is-a-pointer-affordance).
 
 ## Controlling the query
 
-Omit both query props for uncontrolled filtering. To seed, observe, or persist filters, own the complete typed query and publish every returned query — the example above does exactly this: it seeds an initial `status` filter and echoes the active filters below the grid. Its `ColumnFiltersGrid.tsx` source (Code tab) shows the full pattern. With plain (non-`createColumnHelper`) columns, type the query by pulling `PretableSurface`'s own `query` prop through `ComponentProps` rather than applying `PretableQueryFor` directly to `typeof columns` — those columns carry no `accessor` field, which `PretableQueryFor` needs to resolve anything but `never`.
+Omit both query props for uncontrolled filtering. To seed, observe, or persist filters, own the complete typed query and publish every returned query. The example above does exactly this: it seeds an initial `status` filter and echoes the active filters below the grid. Its `ColumnFiltersGrid.tsx` source (Code tab) shows the full pattern. With plain (non-`createColumnHelper`) columns, type the query by pulling `PretableSurface`'s own `query` prop through `ComponentProps` rather than applying `PretableQueryFor` directly to `typeof columns`; those columns carry no `accessor` field, which `PretableQueryFor` needs to resolve anything but `never`.
 
 Because you own the query, clear filters with `setQuery((current) => ({ ...current, filters: [] }))`. Funnels and menus reflect the published value. An already-open menu keeps its in-progress draft and re-reads the controlled value the next time it opens.
 
@@ -123,7 +121,7 @@ Query publication is atomic and distinct-value lookup is asynchronous and cancel
 
 ## See also
 
-- [Selection](/docs/grid/selection) — selection state under a filtered row set.
-- [Row grouping and aggregation](/docs/grid/grouping) — choose whether aggregates use filtered or all rows.
-- [`<PretableSurface>`](/docs/grid/pretable-surface) — the `state` prop and the controlled/uncontrolled pattern.
-- [API reference](/docs/grid/api-reference) — `ColumnFilter`, `FilterOperator`, `ColumnType`, `ColumnOption` types.
+- [Selection](/docs/grid/selection): selection state under a filtered row set.
+- [Row grouping and aggregation](/docs/grid/grouping): choose whether aggregates use filtered or all rows.
+- [`<PretableSurface>`](/docs/grid/pretable-surface): the `state` prop and the controlled/uncontrolled pattern.
+- [API reference](/docs/grid/api-reference): `ColumnFilter`, `FilterOperator`, `ColumnType`, `ColumnOption` types.

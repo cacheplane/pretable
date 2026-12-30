@@ -8,9 +8,12 @@ import { CodeBlock } from "./mdx/CodeBlock";
 import { CodeGroup } from "./mdx/CodeGroup";
 import { Example } from "./mdx/Example";
 import { Frame } from "./mdx/Frame";
+import { H2, H3, H4 } from "./mdx/Heading";
+import { InlineCode } from "./mdx/InlineCode";
 import { Prompt } from "./mdx/Prompt";
 import { Step, Steps } from "./mdx/Steps";
 import { Tab, Tabs } from "./mdx/Tabs";
+import { Table } from "./mdx/Table";
 
 interface PreProps {
   children: React.ReactElement<{
@@ -122,6 +125,11 @@ function Figure(props: {
 export const docsMdxComponents: MDXComponents = {
   pre: Pre as unknown as MDXComponents["pre"],
   figure: Figure as unknown as MDXComponents["figure"],
+  h2: H2,
+  h3: H3,
+  h4: H4,
+  code: InlineCode,
+  table: Table as unknown as MDXComponents["table"],
   Callout,
   Steps,
   Step,

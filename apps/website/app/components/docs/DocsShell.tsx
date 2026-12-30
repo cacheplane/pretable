@@ -1,36 +1,76 @@
 import type { ReactNode } from "react";
 
 import { DocsMobileDrawer } from "./DocsMobileDrawer";
-import { DocsSearch } from "./DocsSearch";
+import { DocsSearch, DocsSearchTrigger } from "./DocsSearch";
+import { DocsToolbar } from "./DocsToolbar";
 
-export interface DocsShellProps {
+/**
+ * The frame every docs page sits in. From 1024px: a surface sidebar beside the
+ * page. Below that: one sticky toolbar with the menu, the current page and
+ * search. styles/docs-shell.css keys off `data-docs-shell`.
+ */
+export function DocsShell({
+  sidebar,
+  children,
+}: {
   sidebar: ReactNode;
-  toc: ReactNode | null;
   children: ReactNode;
-}
-
-export function DocsShell({ sidebar, toc, children }: DocsShellProps) {
+}) {
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-5 md:px-6 lg:px-8">
+    <div data-docs-shell="">
       <DocsSearch />
-      <DocsMobileDrawer>{sidebar}</DocsMobileDrawer>
-      <div className="grid gap-8 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)_220px] xl:gap-12">
-        <aside className="hidden md:block">
-          <div className="sticky top-11 max-h-[calc(100vh-44px)] overflow-y-auto py-8">
-            {sidebar}
+      <DocsToolbar menu={<DocsMobileDrawer>{sidebar}</DocsMobileDrawer>} />
+      <div className="lg:grid lg:grid-cols-[var(--docs-sidebar-w)_minmax(0,1fr)]">
+        <aside className="hidden bg-surface lg:block" data-docs-sidebar="">
+          <div className="sticky top-header flex h-[calc(100dvh-var(--header-h))] flex-col">
+            {/* 20px here plus 12px in each row puts the text on the header's
+                32px edge. */}
+            <div className="border-b border-rule px-5 pt-7 pb-5">
+              <DocsSearchTrigger />
+            </div>
+            <div
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-10"
+              data-docs-scroller=""
+            >
+              {sidebar}
+            </div>
           </div>
         </aside>
-        <main className="min-w-0 py-8">
-          <div className="mx-auto max-w-[72ch]">{children}</div>
-        </main>
-        {toc && (
-          <aside className="hidden xl:block">
-            <div className="sticky top-11 max-h-[calc(100vh-44px)] overflow-y-auto py-8">
-              {toc}
-            </div>
-          </aside>
-        )}
+        {children}
       </div>
+    </div>
+  );
+}
+
+/**
+ * One docs page: the article, and its table of contents from 1280px.
+ *
+ * Between 1024 and 1280px the gap after the sidebar is 24px, not the gutter's
+ * 32: at 1024px that makes the article 704px wide, and the pivot example on
+ * /docs/grid/grouping needs 702 to fit without scrolling sideways.
+ */
+export function DocsArticle({
+  toc,
+  children,
+}: {
+  toc: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid px-site-gutter lg:pl-6 xl:grid-cols-[minmax(0,var(--docs-article-w))_var(--docs-toc-w)] xl:justify-center xl:gap-x-12 xl:pl-site-gutter">
+      <main className="min-w-0 pt-8 pb-section lg:pt-10">
+        <article className="mx-auto max-w-(--docs-article-w)">
+          {children}
+        </article>
+      </main>
+      <aside className="hidden xl:block">
+        <div
+          className="sticky top-header max-h-[calc(100dvh-var(--header-h))] overflow-y-auto overscroll-contain pt-10 pb-10"
+          data-docs-scroller=""
+        >
+          {toc}
+        </div>
+      </aside>
     </div>
   );
 }

@@ -2,7 +2,7 @@
   container-type: inline-size;
   min-width: 0;
   color: var(--pt-text-primary);
-  font: 13px/1.4 var(--pt-font-sans);
+  font: 13px/1.4 var(--pretable-font-sans);
   font-variant-numeric: tabular-nums;
 }
 
@@ -33,6 +33,10 @@
   padding: 4px 10px;
   font-weight: 500;
   color: var(--pt-text-primary);
+}
+
+.demo select {
+  border-color: var(--pretable-text-header);
 }
 
 .demo button,
@@ -77,7 +81,7 @@
 
 .counters strong {
   color: var(--pt-text-primary);
-  font-family: var(--pt-font-mono);
+  font-family: var(--pretable-font-mono);
 }
 
 .demo [data-pretable-remote] > div:first-child {

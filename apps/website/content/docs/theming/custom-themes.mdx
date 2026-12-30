@@ -12,7 +12,7 @@ When overrides grow beyond a handful of tokens, switch from override-on-top-of-e
 
 ## Start from a template
 
-`brand.css` began as a shipped theme. Copy one out of `node_modules/@pretable/ui/themes/` into your project, rename it (say, `themes/brand.css`), and edit the values. They are hand-readable CSS — no preprocessing, no build step needed.
+`brand.css` began as a shipped theme. Copy one out of `node_modules/@pretable/ui/themes/` into your project, rename it (say, `themes/brand.css`), and edit the values. They are hand-readable CSS: no preprocessing, no build step needed.
 
 Start from `pretable.css` unless you have a reason not to. It is the most complete of the three: it declares all 58 tokens as literals, ships a full `[data-theme="dark"]` block, and defines all three density tiers, so nothing is missing when you begin editing. Its comments also explain why each value is what it is, which is the part you most want when you change one. Start from `excel.css` or `material.css` instead when your brand theme is a variation on one of those looks rather than a departure from it.
 
@@ -76,7 +76,7 @@ The excerpt below shows the same shape as the example's `brand.css` in miniature
 }
 ```
 
-Import your theme file in place of the shipped one. `grid.css` still comes from the package — it is the chrome layer that reads your tokens, and it is not something a custom theme replaces:
+Import your theme file in place of the shipped one. `grid.css` still comes from the package. It is the chrome layer that reads your tokens, and it is not something a custom theme replaces:
 
 ```css
 @import "./themes/brand.css";
@@ -122,13 +122,13 @@ If your theme should have dark mode, add a `[data-theme="dark"]` block. Override
 
 Toggle `data-theme="dark"` on `<html>` to activate. See [Light / dark switching](/docs/theming/light-dark) for the React wiring.
 
-That block is an excerpt, and the tokens it leaves out are the ones that go wrong. Restate **every** color token your theme declares, not just the obvious surfaces: the editor surface, the error color, the semantic ramp, the elevation shadows, and the grid controls all need dark values too. The failure this prevents is quiet — a checkmark color left at `#ffffff` survives into dark mode and lands on a light-blue chip at 1.70:1, and nothing errors. It is also why `pretable.css`'s dark block writes literals rather than aliasing one token to another: an alias makes it possible for an affordance to inherit a value that was only ever tuned for light mode. `brand.css` in the example above restates every one of them, including its own version of this exact checkbox pair.
+That block is an excerpt, and the tokens it leaves out are the ones that go wrong. Restate **every** color token your theme declares, not just the obvious surfaces: the editor surface, the error color, the semantic ramp, the elevation shadows, and the grid controls all need dark values too. The failure this prevents is quiet: a checkmark color left at `#ffffff` survives into dark mode and lands on a light-blue chip at 1.70:1, and nothing errors. It is also why `pretable.css`'s dark block writes literals rather than aliasing one token to another: an alias makes it possible for an affordance to inherit a value that was only ever tuned for light mode. `brand.css` in the example above restates every one of them, including its own version of this exact checkbox pair.
 
 Add `color-scheme: dark` to the block as well. It tells the browser to render form controls, scrollbars, and the default canvas in dark, which is a layer of the page your tokens do not reach.
 
 ## Add density variants
 
-If you want compact/standard/spacious tiers, add explicit blocks for the non-default tiers. Don't redefine the natural default — let `:root` handle that.
+If you want compact/standard/spacious tiers, add explicit blocks for the non-default tiers. Don't redefine the natural default; let `:root` handle that.
 
 If your `:root` is the standard tier:
 
@@ -156,13 +156,13 @@ If your `:root` is the standard tier:
 }
 ```
 
-Skip the `[data-density="standard"]` block since `:root` already provides those values. CSS handles the rest — when the user sets `data-density="standard"`, no rule matches and the cascade falls back to `:root`.
+Skip the `[data-density="standard"]` block since `:root` already provides those values. CSS handles the rest: when the user sets `data-density="standard"`, no rule matches and the cascade falls back to `:root`.
 
-Declare all three height tokens in every tier you write, and keep them strictly growing from compact to standard to spacious. Custom properties inherit, so a tier that simply forgets one silently resolves to the `:root` value and still looks like a valid `<number>px` to the engine — the omission is invisible until someone notices that the group panel did not change size.
+Declare all three height tokens in every tier you write, and keep them strictly growing from compact to standard to spacious. Custom properties inherit, so a tier that simply forgets one silently resolves to the `:root` value and still looks like a valid `<number>px` to the engine, so the omission is invisible until someone notices that the group panel did not change size.
 
 ## Validate against the contract
 
-Pretable doesn't enforce that custom themes define all 58 tokens — if you skip one, that token resolves to whatever else is in scope, or to the literal fallback `grid.css` supplies where one exists. `@pretable/ui`'s own contract test holds all three shipped themes to the presence list, checks that every density tier resolves to `<number>px`, and checks that `grid.css` has no `var(--pretable-*)` reference a theme leaves unresolved. If you want the same assurance for your theme, that test is the pattern to copy.
+Pretable doesn't enforce that custom themes define all 58 tokens. If you skip one, that token resolves to whatever else is in scope, or to the literal fallback `grid.css` supplies where one exists. `@pretable/ui`'s own contract test holds all three shipped themes to the presence list, checks that every density tier resolves to `<number>px`, and checks that `grid.css` has no `var(--pretable-*)` reference a theme leaves unresolved. If you want the same assurance for your theme, that test is the pattern to copy.
 
 The full token list is in [Token reference](/docs/theming/token-reference).
 
@@ -178,7 +178,7 @@ For most apps, overriding individual tokens at `:root` is sufficient. Switch to 
 
 ## Where to go next
 
-- [Override tokens](/docs/theming/override-tokens) — when single-token overrides are enough.
-- [Token reference](/docs/theming/token-reference) — the canonical 58-token list.
-- [Light / dark switching](/docs/theming/light-dark) — toggle the dark variant of your custom theme.
-- [Density switching](/docs/theming/density) — runtime tier toggle for your custom density blocks.
+- [Override tokens](/docs/theming/override-tokens): when single-token overrides are enough.
+- [Token reference](/docs/theming/token-reference): the canonical 58-token list.
+- [Light / dark switching](/docs/theming/light-dark): toggle the dark variant of your custom theme.
+- [Density switching](/docs/theming/density): runtime tier toggle for your custom density blocks.

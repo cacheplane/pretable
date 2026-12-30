@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Prompt } from "../Prompt";
@@ -13,6 +13,10 @@ describe("Prompt", () => {
       </Prompt>,
     );
     fireEvent.click(screen.getByRole("button", { name: /copy prompt/i }));
-    expect(writeText).toHaveBeenCalledWith("Summarize the last 10 incidents.");
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        "Summarize the last 10 incidents.",
+      ),
+    );
   });
 });

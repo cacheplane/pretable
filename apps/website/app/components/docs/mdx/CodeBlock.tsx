@@ -24,7 +24,7 @@ export function CodeBlock({
   language,
 }: CodeBlockProps) {
   return (
-    <figure className="my-6 overflow-hidden rounded-md border border-rule bg-bg-card">
+    <figure className="my-6 overflow-hidden rounded-code bg-code-bg text-code-fg">
       <CodeSurface
         filename={filename}
         language={language}

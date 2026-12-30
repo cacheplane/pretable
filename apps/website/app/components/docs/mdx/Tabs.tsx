@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { cx } from "../../ui/cx";
 import { isNavKey, nextTabIndex } from "./rovingTabs";
 
 interface TabProps {
@@ -60,7 +61,14 @@ function isTab(child: ReactNode): child is ReactElement<TabProps> {
   );
 }
 
-export function Tabs({ children }: { children: ReactNode }) {
+export function Tabs({
+  children,
+  label = "Options",
+}: {
+  children: ReactNode;
+  /** What the tabs choose between, for screen readers. */
+  label?: string;
+}) {
   const tabs = Children.toArray(children).filter(isTab);
   const [active, setActive] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -88,10 +96,11 @@ export function Tabs({ children }: { children: ReactNode }) {
   if (tabs.length === 0) return null;
 
   return (
-    <div className="my-6 rounded-md border border-rule">
+    <div className="my-6">
       <div
         role="tablist"
-        className="flex border-b border-rule font-mono text-[12px]"
+        aria-label={label}
+        className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-pill bg-surface p-1 text-ui font-medium"
       >
         {tabs.map((t, i) => (
           <button
@@ -111,7 +120,12 @@ export function Tabs({ children }: { children: ReactNode }) {
             }}
             onKeyDown={(e) => onKeyDown(e, i)}
             onClick={() => select(i)}
-            className={`px-3 py-2 ${i === active ? "text-accent border-b-2 border-b-accent -mb-px" : "text-text-secondary hover:text-text-primary"}`}
+            className={cx(
+              "min-h-11 shrink-0 cursor-pointer rounded-pill px-4 whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
+              i === active
+                ? "bg-accent-tint text-ink"
+                : "text-muted hover:bg-surface-hover hover:text-ink",
+            )}
           >
             {t.props.label}
           </button>
@@ -121,7 +135,7 @@ export function Tabs({ children }: { children: ReactNode }) {
         role="tabpanel"
         id={panelId}
         aria-labelledby={tabId(active)}
-        className="p-4"
+        className="mt-4 [&>:first-child]:mt-0 [&>:last-child]:mb-0"
       >
         {tabs[active]?.props.children}
       </div>

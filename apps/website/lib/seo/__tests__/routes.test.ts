@@ -7,12 +7,14 @@ import { docsNav } from "../../../app/docs/_nav";
 import { slugToContentPath } from "../../docs/paths";
 import { routes } from "../routes";
 
+const REPOSITORY_ROOT = path.resolve(__dirname, "../../../../..");
+const BENCH_DIR = "apps/website/app/bench";
 const DOCS_ROOT = path.join(__dirname, "../../../content/docs");
 
 describe("SEO route registry", () => {
   it("contains the canonical route set in navigation order", () => {
     const paths = routes.map((route) => route.path);
-    expect(paths).toHaveLength(57);
+    expect(paths).toHaveLength(61);
     expect(paths).toContain("/docs/grid/find");
     expect(paths).toContain("/docs/grid/quick-filter");
     expect(paths).toContain("/docs/grid/excel-export");
@@ -21,7 +23,11 @@ describe("SEO route registry", () => {
     expect(paths).toContain("/docs/grid/undo-redo");
     expect(paths).toEqual([
       "/",
+      "/agents",
+      "/streaming",
+      "/compare",
       "/bench",
+      "/brand",
       ...docsNav.flatMap((section) => section.items.map((item) => item.href)),
     ]);
     expect(new Set(paths).size).toBe(routes.length);
@@ -29,32 +35,40 @@ describe("SEO route registry", () => {
     expect(routes.every((route) => route.sources.length > 0)).toBe(true);
   });
 
-  it("maps every docs route to an existing MDX page", () => {
-    expect(routes[0]).toEqual({
-      path: "/",
-      kind: "home",
-      sources: [
-        "apps/website/app/page.tsx",
-        "apps/website/app/layout.tsx",
-        "apps/website/app/globals.css",
-        "apps/website/app/styles",
-        "apps/website/app/components",
-        ":(exclude)apps/website/app/components/docs",
-      ],
-    });
-    expect(routes[1]).toEqual({
-      path: "/bench",
-      kind: "bench",
-      sources: [
-        "apps/website/app/bench",
-        "apps/website/app/globals.css",
-        "status/milestones/2026-05-08-b2-comparative-bench.hypotheses.json",
-        "status/milestones/2026-05-08-b2-scroll-summary.json",
-        "status/milestones/2026-05-09-b2-h1-high-repeat-correction.json",
-        "status/milestones/2026-05-10-b2-sort-filter-summary.json",
-      ],
-    });
+  it("dates each page by files that exist", () => {
+    for (const { path: routePath, sources } of routes) {
+      for (const source of sources) {
+        expect(
+          fs.existsSync(path.join(REPOSITORY_ROOT, source)),
+          `${routePath}: ${source}`,
+        ).toBe(true);
+      }
+    }
+  });
 
+  it("dates the home and bench pages by their own content", () => {
+    const home = routes.find((route) => route.path === "/");
+    expect(home?.kind).toBe("home");
+    expect(home?.sources).toContain("apps/website/app/page.tsx");
+    expect(home?.sources).toContain("apps/website/lib/positioning.ts");
+
+    // Every result file /bench reads, so a new measurement moves its date.
+    const benchCode = ["page.tsx", "data.ts"]
+      .map((file) =>
+        fs.readFileSync(path.join(REPOSITORY_ROOT, BENCH_DIR, file), "utf8"),
+      )
+      .join();
+    const files = new Set(
+      benchCode.match(/status\/milestones\/[\w.-]+\.json/g),
+    );
+    const bench = routes.find((route) => route.path === "/bench");
+    expect(files.size).toBeGreaterThan(5);
+    expect([...files].filter((file) => !bench?.sources.includes(file))).toEqual(
+      [],
+    );
+  });
+
+  it("maps every docs route to an existing MDX page", () => {
     for (const section of docsNav) {
       for (const item of section.items) {
         const slug = item.href.replace(/^\/docs\/?/, "").split("/");

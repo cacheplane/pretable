@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { codeToHtml, type BundledLanguage, type BundledTheme } from "shiki";
+import { codeToHtml, type BundledLanguage } from "shiki";
 
+import { CODE_THEME } from "../code-theme";
 import {
   langForFile,
   type ExampleLang,
@@ -10,12 +11,6 @@ import {
   type LoadedFile,
 } from "./define";
 import { stripFocusMarkers, type StripResult } from "./markers";
-
-/**
- * One theme, named once. The docs site is light-only today; when it gains dark
- * mode this is the single place that changes, rather than every example folder.
- */
-const SHIKI_THEME: BundledTheme = "github-light";
 
 const SHIKI_LANG: Readonly<Record<ExampleLang, BundledLanguage>> = {
   ts: "typescript",
@@ -93,15 +88,14 @@ export async function loadExampleFiles(
     const lang = langForFile(file);
     const html = await codeToHtml(source, {
       lang: SHIKI_LANG[lang],
-      theme: SHIKI_THEME,
+      theme: CODE_THEME,
       transformers: [
         {
           // Shiki bakes a `background-color` onto every <pre> as an inline
           // style, for every theme. Inline style beats any CSS class, so
           // `.pretable-example-code pre { background: transparent }` in
-          // globals.css can never win against it — the code pane would
-          // paint the theme's own white behind the reader's actual page
-          // background instead of sitting flush with the card. Stripping it
+          // docs-content.css can never win against it, and the code would sit
+          // on the theme's own background instead of the panel's. Stripping it
           // here, at generation time, keeps that CSS rule honest instead of
           // escalating to `!important` (which only wins the fight, not ends
           // it — the next themed surface hits the same wall).

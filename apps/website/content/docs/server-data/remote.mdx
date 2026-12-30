@@ -107,7 +107,7 @@ export function ordersProvider(
 }
 ```
 
-Return `{ ok: true, value }` or `{ ok: false, error }`. Validate decoded data, including your row schema. Return plain data and leave it unchanged after delivery. Preserve typed failures on non-success HTTP responses. Bridge `signal` to an `AbortController` for fetch, handle an already aborted signal, remove listeners in cleanup and settle cancelled operations promptly. Outstanding requests keep their resources until they settle.
+Return `{ ok: true, value }` or `{ ok: false, error }`. Validate decoded data, including your row schema. Return plain data and leave it unchanged after delivery. Preserve typed failures on non-success HTTP responses. Bridge `signal` to an `AbortController` for fetch, handle an already aborted signal, remove listeners in cleanup and settle canceled operations promptly. Outstanding requests keep their resources until they settle.
 
 ### Validate the query and open a session
 

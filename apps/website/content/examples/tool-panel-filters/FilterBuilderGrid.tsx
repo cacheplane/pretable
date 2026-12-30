@@ -32,16 +32,6 @@ export function FilterBuilderGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        The Filters pane is open on load. <strong>+ filter</strong> adds a
-        condition on the first column — switch its picker to{" "}
-        <strong>Sector</strong>, then open that header&apos;s funnel: the filter
-        you just built is already in it, and one written there appears here.{" "}
-        <strong>+ group</strong> nests a list, and the <strong>and</strong> /{" "}
-        <strong>or</strong> button sets the connective for that whole list. A
-        filter inside a group has no funnel to appear in — a funnel addresses
-        only a top-level row.
-      </p>
       {/*
         The query is deliberately uncontrolled — the panel writes filters
         straight into the engine, and the funnel writes into the same tree.
@@ -56,7 +46,7 @@ export function FilterBuilderGrid() {
         toolPanel={{ defaultActiveSection: "filters" }}
         viewportHeight={VIEWPORT_HEIGHT}
       />
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+      <p style={{ margin: "8px 0 0" }}>
         Showing <code data-testid="filtered-row-count">{counts.shown}</code> of{" "}
         <code data-testid="total-row-count">{counts.total}</code> holdings.
       </p>

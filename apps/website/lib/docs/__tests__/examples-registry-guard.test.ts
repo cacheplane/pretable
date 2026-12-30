@@ -13,25 +13,27 @@ import {
 import { toMarkdown } from "../examples/serialize";
 
 /**
- * Reads the same `--docs-code-size` / `--docs-code-leading` tokens the code
- * pane actually renders at (see globals.css's `.docs-code-type`) — not a
- * hardcoded guess at the type scale, or this guard drifts from the pane it's
- * guarding the moment either value is retuned.
+ * Reads the type scale the code pane renders at from the stylesheets, not a
+ * hardcoded guess, or this guard drifts from the pane it's guarding the moment
+ * either value is retuned.
  */
 function readDocsCodeTypeScale(): { fontSizePx: number; leading: number } {
-  const globalsCss = path.join(process.cwd(), "app", "globals.css");
-  const css = fs.readFileSync(globalsCss, "utf8");
-  const sizeMatch = css.match(/--docs-code-size:\s*([\d.]+)px/);
-  const leadingMatch = css.match(/--docs-code-leading:\s*([\d.]+)/);
-  if (!sizeMatch || !leadingMatch) {
-    throw new Error(
-      `Could not find --docs-code-size / --docs-code-leading in ${globalsCss}. ` +
-        "The focus-placement guard's visible-window formula reads these " +
-        "directly — if they were renamed or restructured, update the regex " +
-        "in this file too.",
-    );
-  }
-  return { fontSizePx: Number(sizeMatch[1]), leading: Number(leadingMatch[1]) };
+  const read = (file: string, pattern: RegExp): number => {
+    const full = path.join(process.cwd(), "app", "styles", file);
+    const match = fs.readFileSync(full, "utf8").match(pattern);
+    if (!match) {
+      throw new Error(
+        `Could not find ${pattern} in ${full}. The focus-placement guard's ` +
+          "visible-window formula reads it directly. If it was renamed or " +
+          "restructured, update the pattern in this file too.",
+      );
+    }
+    return Number(match[1]);
+  };
+  return {
+    fontSizePx: read("tokens.css", /--pt-fs-code:\s*([\d.]+)px/),
+    leading: read("docs-content.css", /--docs-code-leading:\s*([\d.]+)/),
+  };
 }
 
 /**

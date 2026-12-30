@@ -73,7 +73,7 @@ export function TransactionDemo() {
       <button type="button" onClick={runBatch}>
         Apply batch: add one, complete one, remove one unknown
       </button>
-      <p role="status" style={{ fontSize: 13, minHeight: 18 }}>
+      <p role="status" style={{ minHeight: 18 }}>
         {result
           ? `revision ${result.previousRevision} → ${result.revision} · ` +
             `${result.added} added, ${result.updated} updated, ${result.removed} removed` +

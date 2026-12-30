@@ -28,6 +28,7 @@ export async function Example({ id, initial }: ExampleProps) {
       title={example.meta.title}
       description={example.meta.description}
       height={example.meta.height ?? DEFAULT_EXAMPLE_HEIGHT}
+      compactHeight={example.meta.compactHeight}
       // Re-shaped rather than passed through: `LoadedFile.focusLines` only
       // exists to compute `.line-focus` classes into `html` at load time
       // (see load.ts) — the client shell only ever reads `path`/`lang`/

@@ -45,7 +45,7 @@ export function RebuildProgress<
       : progressText;
 
   return (
-    <p role="status" aria-live="polite" style={{ fontSize: 13 }}>
+    <p role="status" aria-live="polite">
       {label}
     </p>
   );

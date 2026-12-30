@@ -6,12 +6,15 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 
+import { cx } from "../../ui/cx";
 import { useInView } from "../../showcase/useInView";
 import { CodeSurface } from "./CodeSurface";
+import { isNavKey, nextTabIndex } from "./rovingTabs";
 import { WEBKIT_TABBABLE } from "./tabbable";
 
 export interface ShellFile {
@@ -27,6 +30,8 @@ export interface ExampleShellProps {
   title: string;
   description: string;
   height: number;
+  /** `height` below 768px. See `ExampleMeta.compactHeight`. */
+  compactHeight?: number;
   files: readonly ShellFile[];
   agentMarkdown: string;
   mdHref: string;
@@ -34,36 +39,23 @@ export interface ExampleShellProps {
   children?: ReactNode;
 }
 
-const NAV_KEYS = ["ArrowRight", "ArrowLeft", "Home", "End"] as const;
-type NavKey = (typeof NAV_KEYS)[number];
+const tabClass = (selected: boolean) =>
+  cx(
+    "min-h-11 shrink-0 cursor-pointer rounded-pill px-2.5 whitespace-nowrap md:px-4 transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
+    selected
+      ? "bg-accent-tint text-ink"
+      : "text-muted hover:bg-surface-hover hover:text-ink",
+  );
 
-function isNavKey(key: string): key is NavKey {
-  return (NAV_KEYS as readonly string[]).includes(key);
-}
-
-/**
- * Shared APG roving-tabindex arithmetic for both tablists below (view, and
- * file). Left/Right wrap around; Home/End jump to the ends — all four are
- * part of the APG tab pattern, not just Left/Right.
- */
-function nextTabIndex(current: number, count: number, key: NavKey): number {
-  switch (key) {
-    case "ArrowRight":
-      return (current + 1) % count;
-    case "ArrowLeft":
-      return (current - 1 + count) % count;
-    case "Home":
-      return 0;
-    case "End":
-      return count - 1;
-  }
-}
+const ACTION_CLASS =
+  "inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-pill px-2 whitespace-nowrap text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:-outline-offset-2 md:px-3 lg:min-h-9";
 
 export function ExampleShell({
   id,
   title,
   description,
   height,
+  compactHeight,
   files,
   agentMarkdown,
   mdHref,
@@ -127,6 +119,7 @@ export function ExampleShell({
   // `expanded` term keeps the control in place for as long as the reader is
   // looking at the expanded pane.
   const truncatable = overflowing || expanded;
+  const grown = view === "code" && expanded && naturalHeight > 0;
 
   useEffect(() => {
     return () => {
@@ -214,20 +207,20 @@ export function ExampleShell({
 
   return (
     <figure
-      className="my-6 overflow-hidden rounded-md border border-rule bg-bg-card"
+      className="my-6 min-w-0 overflow-hidden rounded-docs-card border border-rule bg-surface"
       data-example-id={id}
     >
-      <div className="border-b border-rule px-3 py-2.5">
-        <div className="text-[13px] font-semibold text-text-primary">
-          {title}
-        </div>
-        <p className="mt-0.5 text-[12px] leading-[1.45] text-text-secondary">
-          {description}
-        </p>
-      </div>
+      <figcaption className="px-4 pt-4 md:px-6 md:pt-5">
+        <div className="text-body font-semibold text-ink">{title}</div>
+        <p className="mt-1 text-caption text-muted">{description}</p>
+      </figcaption>
 
-      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-rule bg-bg-card/40 px-2">
-        <div role="tablist" aria-label="Example view" className="flex shrink-0">
+      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-rule py-2 pr-2 pl-1.5 text-caption font-medium md:pr-3 md:pl-2">
+        <div
+          role="tablist"
+          aria-label="Example view"
+          className="flex shrink-0 md:gap-1"
+        >
           {hasDemo && (
             <button
               type="button"
@@ -241,11 +234,7 @@ export function ExampleShell({
               }}
               onKeyDown={(e) => onViewTabKey(e, 0)}
               onClick={() => selectView("preview", 0)}
-              className={`whitespace-nowrap border-b-2 px-3 py-2 font-mono text-[10.5px] uppercase tracking-[0.11em] ${
-                view === "preview"
-                  ? "border-accent text-accent"
-                  : "border-transparent text-text-secondary hover:text-text-primary"
-              }`}
+              className={tabClass(view === "preview")}
             >
               Preview
             </button>
@@ -262,11 +251,7 @@ export function ExampleShell({
             }}
             onKeyDown={(e) => onViewTabKey(e, hasDemo ? 1 : 0)}
             onClick={() => selectView("code", hasDemo ? 1 : 0)}
-            className={`whitespace-nowrap border-b-2 px-3 py-2 font-mono text-[10.5px] uppercase tracking-[0.11em] ${
-              view === "code"
-                ? "border-accent text-accent"
-                : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
+            className={tabClass(view === "code")}
           >
             Code
           </button>
@@ -280,26 +265,26 @@ export function ExampleShell({
           already showing it — so hosting them here retires a whole bar.
         */}
         {view === "code" && truncatable && (
-          <div className="ml-3 flex shrink-0 flex-nowrap items-center gap-2 font-mono text-[11px] text-text-dim">
+          <div className="ml-2 flex shrink-0 flex-nowrap items-center font-normal text-muted">
             <span className="whitespace-nowrap">{lineCount} lines</span>
             <button
               type="button"
               tabIndex={WEBKIT_TABBABLE}
               onClick={() => setExpanded((e) => !e)}
-              className="whitespace-nowrap rounded-[3px] border border-rule px-2 py-1 text-[10px] text-text-secondary hover:text-text-primary"
+              className={ACTION_CLASS}
             >
               {expanded ? "Show less" : "Expand"}
             </button>
           </div>
         )}
 
-        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1.5 py-1.5">
+        <div className="ml-auto flex shrink-0 flex-nowrap items-center">
           {view === "code" && (
             <button
               type="button"
               tabIndex={WEBKIT_TABBABLE}
               onClick={() => copy("file", file.source)}
-              className="whitespace-nowrap rounded-[3px] border border-rule px-2 py-1 font-mono text-[10px] text-text-secondary hover:text-text-primary"
+              className={ACTION_CLASS}
             >
               {copyLabel("Copy file", "file")}
             </button>
@@ -308,17 +293,24 @@ export function ExampleShell({
             type="button"
             tabIndex={WEBKIT_TABBABLE}
             onClick={() => copy("agent", agentMarkdown)}
-            className="whitespace-nowrap rounded-[3px] border border-rule px-2 py-1 font-mono text-[10px] text-text-secondary hover:text-text-primary"
+            className={ACTION_CLASS}
           >
             {copyLabel("Copy for agent", "agent")}
           </button>
           <a
             href={mdHref}
             tabIndex={WEBKIT_TABBABLE}
-            className="whitespace-nowrap rounded-[3px] border border-rule px-2 py-1 font-mono text-[10px] text-text-secondary hover:text-text-primary"
+            className={cx(ACTION_CLASS, "min-w-11 justify-center")}
           >
             .md
           </a>
+          <span aria-live="polite" className="sr-only">
+            {copied === null
+              ? null
+              : copied.endsWith("-failed")
+                ? "Copy failed"
+                : "Copied"}
+          </span>
         </div>
       </div>
 
@@ -326,7 +318,7 @@ export function ExampleShell({
         <div
           role="tablist"
           aria-label="Example files"
-          className="flex flex-nowrap overflow-x-auto border-b border-rule px-2"
+          className="flex flex-nowrap gap-1 overflow-x-auto px-1.5 py-2 font-mono text-[13px] md:px-2"
         >
           {files.map((f, i) => (
             <button
@@ -342,11 +334,7 @@ export function ExampleShell({
               tabIndex={i === active ? 0 : -1}
               onKeyDown={(e) => onFileTabKey(e, i)}
               onClick={() => selectFile(i)}
-              className={`whitespace-nowrap border-b-2 px-2.5 py-1.5 font-mono text-[10.5px] ${
-                i === active
-                  ? "border-text-primary text-text-primary"
-                  : "border-transparent text-text-secondary hover:text-text-primary"
-              }`}
+              className={tabClass(i === active)}
             >
               {f.path}
             </button>
@@ -375,6 +363,11 @@ export function ExampleShell({
       <div
         data-example-pane
         ref={previewPaneRef}
+        // docs-content.css reads the property on phones. It goes while the pane
+        // is expanded, which sets its own height.
+        data-compact-height={
+          compactHeight != null && !grown ? compactHeight : undefined
+        }
         className="relative overflow-hidden"
         // Fixed at `height` by default — toggling Preview/Code must never
         // shift the page. The one exception is a deliberate reader action:
@@ -382,19 +375,20 @@ export function ExampleShell({
         // via `naturalHeight` (measured by CodeSurface below), only while
         // that pane is both active and expanded. Leaving Code, or switching
         // files, drops back to `height` (see `selectFile`/`selectView`).
-        style={{
-          height:
-            view === "code" && expanded && naturalHeight > 0
-              ? naturalHeight
-              : height,
-        }}
+        style={
+          {
+            height: grown ? naturalHeight : height,
+            "--example-compact-height":
+              compactHeight == null ? undefined : `${compactHeight}px`,
+          } as CSSProperties
+        }
       >
         {hasDemo && (
           <div
             id={previewPaneId}
             role="tabpanel"
             aria-labelledby={previewTabId}
-            className={`absolute inset-0 overflow-auto p-3 transition-opacity ${
+            className={`docs-stage absolute inset-0 overflow-auto bg-page p-3 transition-opacity ${
               view === "preview"
                 ? "opacity-100"
                 : "pointer-events-none opacity-0"
@@ -409,7 +403,7 @@ export function ExampleShell({
           id={codePaneId}
           role="tabpanel"
           aria-labelledby={codeTabId}
-          className={`pretable-example-code absolute inset-0 overflow-auto transition-opacity ${
+          className={`pretable-example-code absolute inset-0 overflow-auto bg-code-bg text-code-fg transition-opacity ${
             view === "code" ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
           aria-hidden={view !== "code"}

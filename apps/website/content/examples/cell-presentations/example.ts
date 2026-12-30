@@ -3,6 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Cell presentations",
   description:
-    "A positions grid using all four presentation components together — PretableEntity for the symbol and name, PretableDelta for day P&L, PretableStatus for settlement, and PretableBadge for a risk or watch flag.",
+    "Position is a PretableEntity, Day P&L a PretableDelta, Settlement a PretableStatus and Flag a PretableBadge. None of them relies on color alone.",
   files: ["CellPresentationsGrid.tsx", "columns.tsx", "data.ts"],
+  height: 428,
+  compactHeight: 448,
 });

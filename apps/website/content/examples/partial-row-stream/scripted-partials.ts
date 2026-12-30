@@ -14,6 +14,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** How the demo plays its script. A real stream has no use for this. */
+export interface Playback {
+  /** Skip to the finished text, for a reader who prefers reduced motion. */
+  readonly instant: boolean;
+  readonly isPaused: () => boolean;
+}
+
 /**
  * Yields the growing prefix of `text`, one character at a time. Each
  * partial carries the *whole* value so far, not just the newly-added
@@ -24,20 +31,25 @@ function sleep(ms: number): Promise<void> {
  */
 async function* growingContent(
   text: string,
-  intervalMs: number,
+  { instant, isPaused }: Playback,
 ): AsyncIterable<Partial<MessageRow>> {
-  for (let i = 1; i <= text.length; i++) {
+  for (let i = instant ? text.length : 1; i <= text.length; i++) {
     yield { content: text.slice(0, i), tokens: i };
-    await sleep(intervalMs);
+    do await sleep(INTERVAL_MS);
+    while (isPaused());
   }
 }
 
 /** Drives "msg-1": a row that was seeded before this stream connects. */
-export function scriptedFirstReply(): AsyncIterable<Partial<MessageRow>> {
-  return growingContent(FIRST_REPLY, INTERVAL_MS);
+export function scriptedFirstReply(
+  playback: Playback,
+): AsyncIterable<Partial<MessageRow>> {
+  return growingContent(FIRST_REPLY, playback);
 }
 
 /** Drives "msg-2": a row created on the fly by `createRow`. */
-export function scriptedSecondReply(): AsyncIterable<Partial<MessageRow>> {
-  return growingContent(SECOND_REPLY, INTERVAL_MS);
+export function scriptedSecondReply(
+  playback: Playback,
+): AsyncIterable<Partial<MessageRow>> {
+  return growingContent(SECOND_REPLY, playback);
 }

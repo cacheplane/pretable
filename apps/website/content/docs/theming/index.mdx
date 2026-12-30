@@ -1,5 +1,5 @@
 ---
-title: Theming Overview
+title: Theming overview
 description: "Three cooperating layers: the prebuilt themes, the override CSS, and the density toggle."
 nav: Theming
 ---
@@ -8,7 +8,7 @@ Pretable's theming is built around three cooperating layers. Each owns one thing
 
 <Example id="theming-composition-order" />
 
-Both buttons above touch the same wrapper, and both write tokens that the theme also writes. Neither wins by being more specific — the reading below is what actually decides it.
+Both buttons above touch the same wrapper, and both write tokens that the theme also writes. Neither wins by being more specific; the reading below is what actually decides it.
 
 ## The three layers
 
@@ -44,11 +44,11 @@ Both buttons above touch the same wrapper, and both write tokens that the theme 
 └─────────────────────────────────────┘
 ```
 
-**Layer 1 — theme tokens.** A theme file declares all 58 `--pretable-*` tokens at `:root`. This is the single source of truth for what the grid looks like. Three ship: `themes/pretable.css` is the house theme and the default, and `themes/excel.css` and `themes/material.css` are compatibility skins for apps whose design language is already one of those. See [Pick a theme](/docs/theming/pick-a-theme).
+**Layer 1: theme tokens.** A theme file declares all 58 `--pretable-*` tokens at `:root`. This is the single source of truth for what the grid looks like. Three ship: `themes/pretable.css` is the house theme and the default, and `themes/excel.css` and `themes/material.css` are compatibility skins for apps whose design language is already one of those. See [Pick a theme](/docs/theming/pick-a-theme).
 
-**Layer 2 — grid.css.** A selector-based stylesheet (`grid.css`) targets the engine's data attributes (`[data-pretable-scroll-viewport]`, `[data-pretable-cell]`, etc.) and applies `var(--pretable-*)` references. The engine emits the markup; this layer makes it visible.
+**Layer 2: grid.css.** A selector-based stylesheet (`grid.css`) targets the engine's data attributes (`[data-pretable-scroll-viewport]`, `[data-pretable-cell]`, etc.) and applies `var(--pretable-*)` references. The engine emits the markup; this layer makes it visible.
 
-**Layer 3 — your CSS.** Whatever you put in your application's stylesheet, loaded after the imports. A redefinition at `:root` in your stylesheet carries exactly the same specificity as the theme's `:root`, so what decides it is source order: yours is read later, so yours wins. The override story.
+**Layer 3: your CSS.** Whatever you put in your application's stylesheet, loaded after the imports. A redefinition at `:root` in your stylesheet carries exactly the same specificity as the theme's `:root`, so what decides it is source order: yours is read later, so yours wins. The override story.
 
 All grid selectors ship inside a single `@layer pretable` cascade layer and are wrapped in `:where()` (zero specificity), so your overrides win without specificity tricks. See [Cascade & overrides](/docs/theming/cascade-and-overrides) for the full contract and the layer-order line for Tailwind/reset users.
 
@@ -78,10 +78,10 @@ Each prefixed `--pretable-`. See [Token reference](/docs/theming/token-reference
 
 Two `data-*` attributes toggle runtime variants. `<html>` is the usual place for both; either also works on a wrapper element, scoping the variant to that subtree.
 
-- **`data-theme="dark"`** — activates the `[data-theme="dark"]` block in the active theme file. `pretable` and Material both ship one; Excel is light-only, so the attribute has nothing to match and the grid stays light.
-- **`data-density="compact|standard|spacious"`** — switches density tokens. Each theme defines its own three tiers; the engine picks up the change via a `MutationObserver` on the grid element and its ancestors, re-reads the new heights, and re-renders.
+- **`data-theme="dark"`** activates the `[data-theme="dark"]` block in the active theme file. `pretable` and Material both ship one; Excel is light-only, so the attribute has nothing to match and the grid stays light.
+- **`data-density="compact|standard|spacious"`** switches density tokens. Each theme defines its own three tiers; the engine picks up the change via a `MutationObserver` on the grid element and its ancestors, re-reads the new heights, and re-renders.
 
-The two axes compose independently. `<html data-theme="dark" data-density="compact">` gives you the active theme's dark colors at its compact dimensions. Nothing has to be resolved between them: in every theme that ships both, the two blocks write disjoint sets of tokens, so neither can win or lose against the other. A dark block restates appearance — the color tokens, plus the elevation tokens, whose values are colors too (`pretable` restates `--pretable-shadow-overlay`, `--pretable-shadow-header` and `--pretable-seam-color`, and re-declares `--pretable-shadow-card` as `none`; Material restates the first), plus — in `pretable` alone — the `color-scheme` property that steers form controls and scrollbars. The density blocks restate dimensions. No token is written by both.
+The two axes compose independently. `<html data-theme="dark" data-density="compact">` gives you the active theme's dark colors at its compact dimensions. Nothing has to be resolved between them: in every theme that ships both, the two blocks write disjoint sets of tokens, so neither can win or lose against the other. A dark block restates appearance: the color tokens, plus the elevation tokens, whose values are colors too (`pretable` restates `--pretable-shadow-overlay`, `--pretable-shadow-header` and `--pretable-seam-color`, and re-declares `--pretable-shadow-card` as `none`; Material restates the first), plus, in `pretable` alone, the `color-scheme` property that steers form controls and scrollbars. The density blocks restate dimensions. No token is written by both.
 
 ## Composition order
 
@@ -90,10 +90,10 @@ When the cascade resolves, layers compose in this order:
 1. Theme file's `:root` block writes initial token values.
 2. Theme file's `[data-density]` block (if attribute is set) overrides density tokens.
 3. Theme file's `[data-theme="dark"]` block (`pretable` and Material, if the attribute is set) overrides color tokens.
-4. Your application's `:root` block (if you redefine any tokens) wins — not on specificity, which is identical, but because it is read after the theme.
+4. Your application's `:root` block (if you redefine any tokens) wins, not on specificity, which is identical, but because it is read after the theme.
 5. `grid.css` reads `var(--pretable-*)` references and applies them to the engine's data-attribute selectors.
 
-You can mix any of these — the demo at the top of this page is exactly this: the default theme, in dark mode, with the accent color overridden. Here's the same thing as static CSS and HTML rather than a wrapper div and a button:
+You can mix any of these. The demo at the top of this page is exactly this: the default theme, in dark mode, with the accent color overridden. Here's the same thing as static CSS and HTML rather than a wrapper div and a button:
 
 ```css
 @import "@pretable/ui/themes/pretable.css";
@@ -110,14 +110,14 @@ You can mix any of these — the demo at the top of this page is exactly this: t
 </html>
 ```
 
-The accent override applies in **both** light and dark mode — the demo's caption shows this directly: toggle dark mode with the override on, and the resolved value doesn't move. That's not because the override sits outside the `[data-theme="dark"]` block. `:root` is a pseudo-class and `[data-theme="dark"]` is an attribute selector, and both weigh the same: specificity (0,1,0). Where a rule sits relative to that block decides nothing on its own.
+The accent override applies in **both** light and dark mode. The demo's caption shows this directly: toggle dark mode with the override on, and the resolved value doesn't move. That's not because the override sits outside the `[data-theme="dark"]` block. `:root` is a pseudo-class and `[data-theme="dark"]` is an attribute selector, and both weigh the same: specificity (0,1,0). Where a rule sits relative to that block decides nothing on its own.
 
-What decides it is step 4 above. Your stylesheet is read after the theme, so on a tie your `:root` beats the theme's dark block just as it beats the theme's light one, and for the tokens you redefined the theme's dark values stop having any effect. Reverse the load order — let the theme come after your stylesheet in your bundler entry — and the very same rule loses in both modes. To vary a token per mode, write your own `[data-theme="dark"]` block after the theme import — see [Override tokens](/docs/theming/override-tokens).
+What decides it is step 4 above. Your stylesheet is read after the theme, so on a tie your `:root` beats the theme's dark block just as it beats the theme's light one, and for the tokens you redefined the theme's dark values stop having any effect. Reverse the load order (let the theme come after your stylesheet in your bundler entry) and the very same rule loses in both modes. To vary a token per mode, write your own `[data-theme="dark"]` block after the theme import. See [Override tokens](/docs/theming/override-tokens).
 
 ## Where to go next
 
-- [Pick a theme](/docs/theming/pick-a-theme) — why `pretable` is the default, and when a compatibility skin is the better answer.
-- [Override tokens](/docs/theming/override-tokens) — recipes for redefining `--pretable-*` values.
-- [Light / dark switching](/docs/theming/light-dark) — wire up `data-theme="dark"` from React.
-- [Density switching](/docs/theming/density) — wire up `data-density` from React.
-- [Custom themes](/docs/theming/custom-themes) — author your own from scratch.
+- [Pick a theme](/docs/theming/pick-a-theme): why `pretable` is the default, and when a compatibility skin is the better answer.
+- [Override tokens](/docs/theming/override-tokens): recipes for redefining `--pretable-*` values.
+- [Light / dark switching](/docs/theming/light-dark): wire up `data-theme="dark"` from React.
+- [Density switching](/docs/theming/density): wire up `data-density` from React.
+- [Custom themes](/docs/theming/custom-themes): author your own from scratch.

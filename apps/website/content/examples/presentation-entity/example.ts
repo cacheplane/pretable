@@ -5,5 +5,6 @@ export default defineExample({
   description:
     "An identity with a secondary line sits beside one with only a primary line.",
   files: ["EntityLinesExample.tsx"],
-  height: 240,
+  height: 132,
+  compactHeight: 200,
 });

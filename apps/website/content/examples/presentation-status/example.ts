@@ -5,5 +5,6 @@ export default defineExample({
   description:
     "All five status tones pair a dot with a meaningful state label, including the neutral state.",
   files: ["StatusTonesExample.tsx"],
-  height: 240,
+  height: 120,
+  compactHeight: 264,
 });

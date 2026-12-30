@@ -7,12 +7,13 @@ const column = createColumnHelper<Order>();
 export const columns = [
   {
     ...column.accessor("id", { type: "text", header: "Order" }),
-    widthPx: 90,
+    widthPx: 100,
     filterable: false,
   },
   {
     ...column.accessor("customer", { type: "text", header: "Customer" }),
-    widthPx: 100,
+    flex: 1,
+    minWidthPx: 100,
     filterable: false,
   },
   {

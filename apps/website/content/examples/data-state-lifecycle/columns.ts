@@ -13,16 +13,41 @@ import type { Order } from "./search-orders";
  * pair, which /docs/server-data/query-ownership covers.
  */
 export const columns: PretableColumn<Order>[] = [
-  { id: "id", header: "Order", filterable: false, widthPx: 100 },
-  { id: "customer", header: "Customer", filterable: false, widthPx: 160 },
-  { id: "region", header: "Region", type: "enum", filterable: false },
-  { id: "status", header: "Status", type: "enum", filterable: false },
+  { id: "id", header: "Order", filterable: false, widthPx: 96 },
+  {
+    id: "customer",
+    header: "Customer",
+    filterable: false,
+    flex: 1,
+    minWidthPx: 148,
+  },
+  {
+    id: "region",
+    header: "Region",
+    type: "enum",
+    filterable: false,
+    widthPx: 80,
+  },
+  {
+    id: "status",
+    header: "Status",
+    type: "enum",
+    filterable: false,
+    widthPx: 100,
+  },
   {
     id: "total",
     header: "Total",
     type: "number",
+    widthPx: 110,
     filterable: false,
     numberFormat: numberFormats.money({ currency: "USD" }),
   },
-  { id: "placedAt", header: "Placed", type: "date", filterable: false },
+  {
+    id: "placedAt",
+    header: "Placed",
+    type: "date",
+    filterable: false,
+    widthPx: 116,
+  },
 ];

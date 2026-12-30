@@ -150,8 +150,8 @@ hydration constraint for localized output.
 ## Sorting, filtering, and grouping
 
 Without a custom comparator, canonical dates sort chronologically. Every
-non-date value—including `null`, `undefined`, invalid strings, objects, and
-numbers—forms one terminal rank and stays last in both ascending and descending
+non-date value (including `null`, `undefined`, invalid strings, objects, and
+numbers) forms one terminal rank and stays last in both ascending and descending
 sorts. The date-specific terminal rank ignores the column’s `nulls` setting.
 Equal dates and equal non-dates fall through to later sort keys and then stable
 source order. Date-valued sibling groups use the same rule. A custom comparator

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +17,7 @@ describe("partial-row-stream demo", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("seeds msg-1 up front, then creates msg-2 via createRow and grows both in place", async () => {
@@ -46,5 +47,44 @@ describe("partial-row-stream demo", () => {
     expect(finalCells).toContain(SECOND_REPLY);
 
     warnSpy.mockRestore();
+  });
+
+  it("stops while paused and carries on from there", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    render(<Demo />);
+    const text = () =>
+      screen.getAllByRole("gridcell").map((cell) => cell.textContent ?? "");
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    await advance(INTERVAL_MS * 5);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await advance(INTERVAL_MS * 2);
+    const paused = text();
+    expect(paused).not.toContain(FIRST_REPLY);
+    await advance(FULL_DURATION_MS);
+    expect(text()).toEqual(paused);
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await advance(FULL_DURATION_MS);
+    expect(text()).toContain(FIRST_REPLY);
+    expect(screen.getByRole("button", { name: "Play again" })).toBeTruthy();
+  });
+
+  it("opens on the finished rows under reduced motion", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    render(<Demo />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2);
+    });
+    const text = screen
+      .getAllByRole("gridcell")
+      .map((cell) => cell.textContent ?? "");
+    expect(text).toContain(FIRST_REPLY);
+    expect(text).toContain(SECOND_REPLY);
+    vi.unstubAllGlobals();
   });
 });

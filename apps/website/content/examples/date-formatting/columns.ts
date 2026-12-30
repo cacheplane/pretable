@@ -16,6 +16,7 @@ export const columns = [
     type: "text",
     header: "Stored value",
     format: ({ value }) => (value === null ? "null" : String(value)),
-    widthPx: 130,
+    flex: 1,
+    minWidthPx: 130,
   }),
 ] as const;

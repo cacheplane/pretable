@@ -16,13 +16,27 @@ describe("Card", () => {
   });
 });
 
+describe("Card body from MDX", () => {
+  it("drops the paragraph MDX wraps a block-style body in", () => {
+    render(
+      <Card title="Get started" href="/docs/getting-started">
+        <p>Body</p>
+      </Card>,
+    );
+    expect(screen.getByText("Body").tagName).not.toBe("P");
+  });
+});
+
 describe("CardGroup", () => {
-  it("renders children inside a grid container", () => {
-    const { container } = render(
+  it("renders its children", () => {
+    render(
       <CardGroup cols={3}>
         <div>one</div>
+        <div>two</div>
       </CardGroup>,
     );
-    expect(container.querySelector(".md\\:grid-cols-3")).not.toBeNull();
+    expect(screen.getByText("one").parentElement).toBe(
+      screen.getByText("two").parentElement,
+    );
   });
 });

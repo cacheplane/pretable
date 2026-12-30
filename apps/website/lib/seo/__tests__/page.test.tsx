@@ -2,27 +2,23 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { getDocsBreadcrumbItems } from "../../../app/components/docs/DocsBreadcrumb";
+import { SITE_DESCRIPTION, SITE_TITLE } from "../../positioning";
 import { JsonLd } from "../JsonLd";
 import {
   buildBreadcrumbSchema,
   buildPageSchema,
   buildSiteSchema,
+  HOME_PAGE_DESCRIPTOR,
   OG_IMAGE_URL,
   resolvePageMetadata,
   serializeJsonLd,
   type PageDescriptor,
 } from "../page";
 
-const home: PageDescriptor = {
-  title: "pretable",
-  description: "The grid that treats scroll as a first-class feature.",
-  canonicalPath: "/",
-  schemaHeadline: "Pretable",
-  kind: "webPage",
-};
+const home = HOME_PAGE_DESCRIPTOR;
 
 const bench: PageDescriptor = {
-  title: "Bench results — pretable",
+  title: "Bench results | pretable",
   description: "Evidence from the Pretable benchmark harness.",
   canonicalPath: "/bench",
   schemaHeadline: "Bench results",
@@ -30,7 +26,7 @@ const bench: PageDescriptor = {
 };
 
 const docs: PageDescriptor = {
-  title: "Filtering — Pretable",
+  title: "Filtering | pretable docs",
   description: "Filter Pretable rows with controlled column state.",
   canonicalPath: "/docs/grid/filtering",
   schemaHeadline: "Filtering",
@@ -59,7 +55,7 @@ describe("resolvePageMetadata", () => {
           url: OG_IMAGE_URL,
           width: 1200,
           height: 630,
-          alt: "Pretable",
+          alt: "pretable",
         },
       ]);
       expect(metadata.twitter).toMatchObject({
@@ -87,6 +83,13 @@ describe("resolvePageMetadata", () => {
       expect(pageSchema.description).toBe(descriptor.description);
     },
   );
+});
+
+describe("the home page", () => {
+  it("takes its title and description from the shared positioning", () => {
+    expect(home.title).toBe(SITE_TITLE);
+    expect(home.description).toBe(SITE_DESCRIPTION);
+  });
 });
 
 describe("structured data", () => {
@@ -129,13 +132,13 @@ describe("structured data", () => {
       "@graph": [
         {
           "@type": "Organization",
-          name: "Pretable",
+          name: "pretable",
           url: "https://pretable.ai",
           sameAs: ["https://github.com/cacheplane/pretable"],
         },
         {
           "@type": "WebSite",
-          name: "Pretable",
+          name: "pretable",
           url: "https://pretable.ai",
         },
       ],
