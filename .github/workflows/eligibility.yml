@@ -1,0 +1,33 @@
+name: Eligibility timing
+on:
+  push:
+    branches: [blove/eligibility-timing-8f48451d]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [engine, browser]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8f48451d251282b1cfae8b17006e537ad0c9d045
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 8f48451d251282b1cfae8b17006e537ad0c9d045
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - if: matrix.suite == 'browser'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.suite == 'engine'
+        run: pnpm exec tsx scripts/bench-group-selection.ts
+      - if: matrix.suite == 'browser'
+        run: node scripts/bench-group-selection-browser.mjs
