@@ -16,6 +16,11 @@ const GAP = 4;
 const MARGIN = 8;
 /** Below-space under which the popover prefers to flip upward. */
 const MIN_SPACE = 160;
+/**
+ * The same for a finger. `@pretable/ui` makes the controls inside 44px tall on
+ * a coarse pointer, so a range filter is 222px and a six-week calendar 356.
+ */
+const MIN_SPACE_COARSE = 360;
 
 /**
  * Where the popover sits: `position: fixed` coordinates from the anchor rect.
@@ -39,7 +44,11 @@ function placement(rect: DOMRect): CSSProperties {
 
   const spaceBelow = vh - rect.bottom - GAP - MARGIN;
   const spaceAbove = rect.top - GAP - MARGIN;
-  const flip = spaceBelow < MIN_SPACE && spaceAbove > spaceBelow;
+  const coarse =
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(pointer: coarse)").matches;
+  const minSpace = coarse ? MIN_SPACE_COARSE : MIN_SPACE;
+  const flip = spaceBelow < minSpace && spaceAbove > spaceBelow;
 
   return {
     position: "fixed",

@@ -83,10 +83,10 @@ For styling or testing, the parts expose stable DOM hooks: the button carries `d
 
 The funnel is not a tab stop, and on a phone there is nothing to hover. Both routes to it are therefore explicit:
 
-- **By finger.** Under `@media (pointer: coarse)` the `@pretable/ui` skin draws the funnel at `opacity: 1` at rest, on every filterable column, whether or not a filter is active. Hover-reveal is not subtlety on a device with no hover: it is absence, and it made a control nobody could see. The fine-pointer reveal above is unchanged. The tap target is 24×24 (a transparent `::after`; the glyph itself stays 18×18, so the header box is the same size it was), which is [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) Level AA.
+- **By finger.** Under `@media (pointer: coarse)` the `@pretable/ui` skin draws the funnel at `opacity: 1` at rest, on every filterable column, whether or not a filter is active. Hover-reveal is not subtlety on a device with no hover: it is absence, and it made a control nobody could see. The fine-pointer reveal above is unchanged. The tap target is 24px wide and as tall as the header allows, up to 44px (a transparent `::after`; the glyph itself stays 18×18, so the header box is the same size it was). That clears the 24×24 of [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) Level AA.
 - **By keyboard.** `↑` from the first data row puts the focus cursor on that column's header, and `Alt + ↓` opens the funnel's popover from there. `Escape` closes it and returns focus to the header. See [Keyboard § The column header](/docs/grid/keyboard#the-column-header).
 
-The column menu (`⋮`, rendered on data columns when [`groupPanel={{ enabled: true }}`](/docs/grid/grouping)) follows the same two rules: always drawn on a coarse pointer, with a 24×24 target, and opened from the keyboard with `Shift + F10`.
+The column menu (`⋮`, rendered on data columns when [`groupPanel={{ enabled: true }}`](/docs/grid/grouping)) follows the same two rules: always drawn on a coarse pointer, with a target the same size, and opened from the keyboard with `Shift + F10`.
 
 The resize strip is the one header control that goes the other way: it is **not rendered** on a coarse pointer at all, which is where the space for the two 24px targets above comes from. See [Column layout § Resizing is a pointer affordance](/docs/grid/column-layout#resizing-is-a-pointer-affordance).
 

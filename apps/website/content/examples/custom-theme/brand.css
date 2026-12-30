@@ -19,6 +19,7 @@
   /* --- Lines and radii ---------------------------------------------------- */
   --pretable-rule: #dbe6e0; /* [!focus] */
   --pretable-rule-strong: #7c9086;
+  --pretable-control-border: #74887e;
   --pretable-rule-header: var(--pretable-rule-strong);
   --pretable-frame: 1px solid var(--pretable-rule-strong);
   --pretable-rule-vertical: transparent;
@@ -53,7 +54,7 @@
   /* --- Grid controls ---------------------------------------------------------*/
   --pretable-selection-bg: rgba(15, 122, 82, 0.12);
   --pretable-checkbox-bg: #ffffff;
-  --pretable-checkbox-border: #7c9086;
+  --pretable-checkbox-border: #74887e;
   --pretable-checkbox-checked-bg: #0f7a52;
   --pretable-checkbox-checked-fg: #ffffff;
   --pretable-resize-handle: transparent;
@@ -146,6 +147,7 @@
 
   --pretable-rule: #1d3830;
   --pretable-rule-strong: #3c5f52;
+  --pretable-control-border: #5f8a7a;
   --pretable-rule-vertical: transparent;
 
   --pretable-bg-hover: rgba(255, 255, 255, 0.06);
@@ -167,7 +169,7 @@
 
   --pretable-selection-bg: rgba(79, 216, 165, 0.16);
   --pretable-checkbox-bg: #0a1512;
-  --pretable-checkbox-border: #3c5f52;
+  --pretable-checkbox-border: #5f8a7a;
   --pretable-checkbox-checked-bg: #4fd8a5; /* [!focus] */
   --pretable-checkbox-checked-fg: #06140f; /* [!focus] */
   --pretable-resize-handle: transparent;
@@ -199,7 +201,7 @@
  * to a class keeps the theme contained to the wrapper div in
  * CustomThemeGrid.tsx without changing a single token's value.
  *
- * All 58 --pretable-* tokens are defined in this file, so it works as a
+ * All 59 --pretable-* tokens are defined in this file, so it works as a
  * starting point on its own — nothing here depends on a shipped theme
  * being imported first.
  */

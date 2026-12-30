@@ -16,6 +16,7 @@ const TOKENS = [
   "pretable-rule",
   "pretable-rule-strong",
   "pretable-rule-header",
+  "pretable-control-border",
   "pretable-frame",
   "pretable-rule-vertical",
   "pretable-rule-width",
@@ -371,7 +372,8 @@ describe("token contract", () => {
       "--pretable-rule": "#ececf0",
       "--pretable-rule-header": "#e6e6eb",
       "--pretable-rule-strong": "#c2c2cb",
-      "--pretable-checkbox-border": "#8e8e99",
+      "--pretable-control-border": "#82828d",
+      "--pretable-checkbox-border": "#82828d",
       "--pretable-selection-bg": "rgba(37, 84, 207, 0.07)",
     };
     const DARK: Record<string, string> = {
@@ -384,7 +386,8 @@ describe("token contract", () => {
       "--pretable-rule": "#25252c",
       "--pretable-rule-header": "#2a2a32",
       "--pretable-rule-strong": "#3a3a44",
-      "--pretable-checkbox-border": "#6a6a78",
+      "--pretable-control-border": "#7a7a88",
+      "--pretable-checkbox-border": "#7a7a88",
       "--pretable-selection-bg": "rgba(138, 176, 255, 0.12)",
     };
     // [foreground token, background token, minimum ratio]. Header ink is

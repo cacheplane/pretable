@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { menuPopoverStyle, popoverStyle } from "../overlay/popover-position";
 
@@ -40,6 +40,7 @@ function rect(
 
 afterEach(() => {
   setViewport(originalWidth, originalHeight);
+  vi.unstubAllGlobals();
 });
 
 describe("popoverStyle", () => {
@@ -51,6 +52,20 @@ describe("popoverStyle", () => {
     expect(style.bottom).toBeUndefined();
     expect(style.left).toBe(200);
     expect(style.position).toBe("fixed");
+  });
+
+  it("wants more room below on a coarse pointer, whose controls are taller", () => {
+    setViewport(390, 844);
+    // 240px below, more above: enough for a mouse, not for a 356px calendar.
+    const anchor = rect(560, 20, 592, 120);
+    expect(popoverStyle(anchor).top).toBe(596);
+
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)",
+    }));
+    const style = popoverStyle(anchor);
+    expect(style.top).toBeUndefined();
+    expect(style.bottom).toBe(844 - 560 + 4);
   });
 
   it("flips upward, anchored by bottom, when there is no room below", () => {

@@ -488,7 +488,7 @@ describe("grid.css cascade contract", () => {
       /align-items:\s*center/,
       /justify-content:\s*space-between/,
       /box-sizing:\s*border-box/,
-      /border:\s*1px solid var\(--pretable-rule\)/,
+      /border:\s*1px solid var\(--pretable-control-border\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /background:\s*var\(--pretable-bg-grid\)/,
       /color:\s*var\(--pretable-text-cell\)/,
@@ -662,7 +662,7 @@ describe("grid.css cascade contract", () => {
     expect(base.length, "no kit text-input rule").toBeGreaterThan(0);
     const body = base.map((m) => m[2]).join("");
     for (const decl of [
-      /border:\s*1px solid var\(--pretable-rule\)/,
+      /border:\s*1px solid var\(--pretable-control-border\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /background:\s*var\(--pretable-bg-grid\)/,
       /color:\s*var\(--pretable-text-cell\)/,
@@ -875,7 +875,7 @@ describe("grid.css cascade contract", () => {
     // back. Its SIZE and its flex participation are its own, and stay.
     const SELECT_OWNED = [
       /(?:^|[;{\s])display:\s*inline-flex/,
-      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-rule\)/,
+      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-control-border\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /(?:^|[;{\s])background:\s*var\(--pretable-bg-grid\)/,
       /(?:^|[;{\s])color:\s*var\(--pretable-text-cell\)/,
@@ -888,7 +888,7 @@ describe("grid.css cascade contract", () => {
     // box — a field and the picker beside it are one family. A site keeps
     // its SIZE, its inset and its flex participation.
     const TEXT_INPUT_OWNED = [
-      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-rule\)/,
+      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-control-border\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /(?:^|[;{\s])background:\s*var\(--pretable-bg-grid\)/,
       /(?:^|[;{\s])color:\s*var\(--pretable-text-cell\)/,
@@ -2915,7 +2915,10 @@ describe("grid.css cascade contract", () => {
       expect(after).toMatch(/content:\s*""/);
       expect(after).toMatch(/position:\s*absolute/);
       expect(after).toMatch(/width:\s*24px/);
-      expect(after).toMatch(/height:\s*24px/);
+      // Never under 24px, and as tall as the header allows up to 44.
+      expect(after).toMatch(
+        /height:\s*clamp\(24px, calc\(var\(--pretable-header-height\) - 1px\), 44px\)/,
+      );
       // Anchored to the trailing edge like the funnel's, so the two 24px boxes
       // abut instead of overlapping: the menu slot ends exactly where the
       // funnel's hit area begins.

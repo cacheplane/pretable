@@ -2826,7 +2826,8 @@ function LocalSurface<
       return { min: PANE_MIN_WIDTH_PX, max: null };
     }
     // The grid keeps `surface − rail − pane`: 36 mirrors the rail's
-    // stylesheet `inline-size` (grid.css), and 160 is the grid-area floor —
+    // stylesheet `inline-size` (grid.css; 44 on a coarse pointer, which takes
+    // 8 from the floor), and 160 is the grid-area floor —
     // room for one 40px-minimum column beside a pinned selection column with
     // the scrollbar's gutter, a UX floor rather than a contract. `max` never
     // drops below `min`, or a small container would make the clamp oscillate.
