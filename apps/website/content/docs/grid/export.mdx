@@ -18,6 +18,11 @@ The two halves are separate on purpose: the serializer is pure, so you can
 upload the result, hand it to a worker, or assert on its bytes in a test without
 a browser.
 
+During [batch editing](/docs/grid/editing#batch-editing), CSV export uses
+the saved snapshot. Drafts stay out of the file and the `onExport` callback.
+Keep your usual field and row authorization checks. Save the batch first
+to include the changes.
+
 ## Getting a file
 
 The framework-agnostic form serializes a snapshot directly, without a React

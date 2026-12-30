@@ -54,7 +54,13 @@ const initialState = (
   };
 };
 
-export function DateCellEditor({ input }: { input: PretableEditorInput }) {
+export function DateCellEditor({
+  input,
+  batch,
+}: {
+  input: PretableEditorInput;
+  batch?: boolean;
+}) {
   const { TextInput, IconButton } = usePretableComponents();
   const { attachRef, pending, fieldProps, isComposing } =
     useEditorField<HTMLInputElement>(input);
@@ -116,6 +122,10 @@ export function DateCellEditor({ input }: { input: PretableEditorInput }) {
 
   const blur = () => {
     if (input.status !== "editing") return;
+    if (batch) {
+      input.commit();
+      return;
+    }
     if (!state.userModified) {
       if (input.column.parseEditValue) input.cancel();
       else if (input.draft === null || isValidDateValue(input.draft))

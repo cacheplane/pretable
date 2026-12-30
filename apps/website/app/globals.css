@@ -182,8 +182,8 @@ html[data-drawer] .drawer-content {
 }
 
 /* Docs MDX prose styles. Tables especially need explicit borders/padding because
-   MDX emits raw <table>/<thead>/<th>/<td> with no classes. Pivot and export dialogs
-   in live examples supply their own heading, filter and table styles. */
+   MDX emits raw <table>/<thead>/<th>/<td> with no classes. Dialogs and batch reviews
+   in live examples supply their own heading, list, filter and table styles. */
 .docs-prose {
   max-width: 72ch;
 }
@@ -195,7 +195,12 @@ html[data-drawer] .drawer-content {
   color: var(--pt-text-primary);
 }
 .docs-prose
-  h3:not(:where(dialog:is([data-pretable-pivot], [data-pretable-excel]) *)) {
+  h3:not(
+    :where(
+      dialog:is([data-pretable-pivot], [data-pretable-excel]) *,
+      [data-pretable-batch-review] *
+    )
+  ) {
   margin-top: 2rem;
   font-family: var(--font-display, ui-sans-serif);
   font-size: 18px;
@@ -242,7 +247,7 @@ html[data-drawer] .drawer-content {
      scrolls: verified, and it measurably did not fix the page. */
   overflow-wrap: anywhere;
 }
-.docs-prose ol {
+.docs-prose ol:not(:where([data-pretable-batch-review] *)) {
   margin-top: 1rem;
   list-style: decimal;
   padding-left: 1.5rem;
@@ -252,7 +257,7 @@ html[data-drawer] .drawer-content {
   list-style: disc;
   padding-left: 1.5rem;
 }
-.docs-prose li {
+.docs-prose li:not(:where([data-pretable-batch-review] *)) {
   margin-top: 0.25rem;
   font-size: 15px;
   line-height: 1.65;

@@ -40,6 +40,9 @@ The grid above applies all accepted cells in one state update.
 />
 ```
 
+During [batch editing](/docs/grid/editing#batch-editing), you can paste
+text into the active editor. Finish the session to paste a block of cells.
+
 ## The trigger
 
 A DOM `paste` listener on the surface root reads `event.clipboardData.getData("text/plain")`. It is not `navigator.clipboard.readText()`: the paste event carries the data with no permission prompt at all, and the listener lives on the grid root rather than the document, so two grids on one page never handle each other's paste.

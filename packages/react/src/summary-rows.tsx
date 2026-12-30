@@ -20,6 +20,7 @@ import { resolveColumnAlign } from "./column-align";
 
 /** Read-only tables share the data viewport's geometry and scroll authority. */
 export function SummaryRows<TRow extends PretableRow>({
+  savedLabel,
   logical = false,
   summaries,
   descriptors,
@@ -37,6 +38,7 @@ export function SummaryRows<TRow extends PretableRow>({
   loadedOnly,
   onHeightChange,
 }: {
+  savedLabel?: string;
   logical?: boolean;
   summaries: Partial<Record<PretableSummaryScope, PretableResolvedSummary>>;
   descriptors: PretableSummaries;
@@ -151,6 +153,9 @@ export function SummaryRows<TRow extends PretableRow>({
               }}
             >
               {caption}
+              {savedLabel && (
+                <span data-pretable-batch-saved="">{savedLabel}</span>
+              )}
               {context ? <span> · {context}</span> : null}
             </caption>
             <thead

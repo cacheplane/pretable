@@ -34,7 +34,7 @@ export type PretableProps<
   TColumns extends readonly { readonly id: string }[] =
     readonly PretableColumn<TRow>[],
 > = PretableBaseProps<TRow, TRowId, TColumns> &
-  PretableRowsWriter<TRow, TRowId> &
+  PretableRowsWriter<TRow, TRowId, PretableSurfaceColumnId<TColumns>> &
   PretableRowIdRequirement<TRow, TRowId>;
 
 /**
@@ -260,6 +260,7 @@ export function Pretable<
         PretableSurfaceModelProps<TRow, TRowId, TColumns>,
         "viewportHeight" | "viewportStyle"
       > & {
+        readonly batchEdit?: never;
         readonly rangeEdit?: never;
         readonly history?: never;
       } & (
@@ -321,7 +322,11 @@ export function Pretable<
     | (Omit<
         PretableSurfaceModelProps<TRow, TRowId, TColumns>,
         "viewportHeight" | "viewportStyle"
-      > & { readonly rangeEdit?: never; readonly history?: never }),
+      > & {
+        readonly batchEdit?: never;
+        readonly rangeEdit?: never;
+        readonly history?: never;
+      }),
 ): ReactElement {
   const viewport = {
     viewportStyle: BENCHMARK_VIEWPORT_STYLE,

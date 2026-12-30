@@ -74,6 +74,7 @@ export type PretableRemoteSurfaceProps<
   readonly processing?: never;
   readonly query?: never;
   readonly onQueryChange?: never;
+  readonly batchEdit?: never;
   readonly rangeEdit?: never;
   readonly history?: never;
   readonly find?: never;
@@ -101,6 +102,7 @@ const incompatible = [
   "rows",
   "model",
   "getRowId",
+  "batchEdit",
   "history",
   "onPaste",
   "onRowChange",

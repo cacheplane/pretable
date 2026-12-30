@@ -1,12 +1,13 @@
 ---
 title: Undo and redo
-description: "Enable local undo and redo for cell edits and multi-cell pastes. Try both ownership modes and recover from a conflicting update."
+description: "Enable local undo and redo for edits, batches and multi-cell pastes. Try both ownership modes and recover from a conflicting update."
 nav: Grid
 ---
 
-One **Undo** reverses the last confirmed edit or all the accepted cells in a
-paste. **Redo** reapplies that change. Both `Pretable` and `PretableSurface`
-support opt-in local history starting in 0.23.0.
+One **Undo** reverses the last confirmed edit, an entire
+[batch](/docs/grid/editing#batch-editing) or all accepted cells in a paste.
+**Redo** reapplies that change. Both `Pretable` and `PretableSurface`
+support opt-in local history.
 
 With [Apply to selection](/docs/grid/editing#apply-to-selection), one **Undo**
 restores every changed cell, including orders that left the filtered view.
@@ -73,6 +74,72 @@ history controller. The store in the example follows three rules.
 3. After an outside update, call `history.externalChange([{ rowId, key }])`
    for the changed fields. An overlapping update invalidates redo.
 
+## Batch history
+
+A batch becomes one edit command when the write succeeds. Its
+`batchCount` is the number of changed cells. Each surface keeps drafts
+private, so other grids sharing the controller see only saved values.
+Staging and discarding leave both stacks intact. Save or discard before
+using grid Undo, Redo or Clear history.
+
+With `createModelHistory`, use the same model and owner as the editing
+surface. Pretable publishes the changed rows and derived report in one
+revision. With `createRowsHistory`, pass the same `batchEdit` grant to a
+grid with `rows`, `columns` and `history`. Add `compareAndSwapRange` to
+the ordinary store callbacks. Batch Save, Undo and Redo all call it.
+Repeated single-row updates cannot provide this guarantee.
+
+This example uses the [Orders grant](/docs/grid/editing#enable-batch-editing)
+and keeps a private map of immutable orders. The row object itself is the
+version token. `publish` passes the updated rows to React.
+
+```ts
+const records = new Map(initial.map((row) => [row.id, row]));
+const history = createRowsHistory<Order, string>({
+  owner: batchEdit.owner,
+  policy: "allow-all", // Only for unrestricted orders
+  getRowId: (row) => row.id,
+  getRow: (id) => records.get(id),
+  compareAndSwap({ rows }) {
+    if (
+      rows.some(({ rowId, previousRow }) => records.get(rowId) !== previousRow)
+    )
+      return false;
+    for (const { rowId, row } of rows) records.set(rowId, row);
+    return true;
+  },
+  compareAndSwapRange(batch) {
+    if (!batch.isCurrent()) return false;
+    for (const { rowId, version } of batch.targets) {
+      if (records.get(rowId) !== version) return false;
+    }
+    for (const { rowId, row } of batch.rows) records.set(rowId, row);
+    return true;
+  },
+  write(_proposal, confirm) {
+    if (confirm()) publish([...records.values()]);
+  },
+});
+```
+
+Call `batch.isCurrent()` exactly once as the final guard. If it fails,
+return `false` immediately. Then verify every target version **before**
+replacing any record. Perform these checks and the entire swap synchronously,
+without callbacks, notifications or waits. If any version is stale, return
+`false` and write nothing. If you supply `getVersion`, use a token that
+changes with every row update and compare the authoritative stored tokens
+instead of object identity.
+
+Call `confirm()` once inside the synchronous `write` callback. Only publish
+a new immutable array after success. The grid waits until the displayed
+rows agree with the authoritative store for every touched ID. A newer
+update can satisfy this check even if React skipped the first revision.
+
+Authorize every direction with the history policy, including hidden rows.
+One conflicting field or denied change blocks the entire replay. Sorting,
+filtering and grouping remain in effect. Use `history.barrier()` before ID
+reuse or removal in an application store. A barrier ends active batches.
+
 ## Keyboard and controls
 
 | While the grid has focus      | Action           |
@@ -96,8 +163,8 @@ labels and announcements with `messages.historyAction`,
   must reopen stale drill-through records.
 - The controller keeps up to 100 commands within 8 MiB across both stacks.
   A single request can use up to 1 MiB of preparation space and address
-  at most 10,000 cells. **Apply to selection** has a lower limit of 16 cells.
-  A request over either limit is refused before writing.
+  at most 10,000 cells. **Apply to selection** and **Batch edit** each have a
+  lower limit of 16 cells. A request over either limit is refused before writing.
 
 Use `history.barrier()` before removing or reusing IDs in an application
 store or replacing records whose changes you cannot identify. Model

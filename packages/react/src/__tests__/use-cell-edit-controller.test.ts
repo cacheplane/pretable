@@ -1,7 +1,13 @@
 import { enumChoice } from "../editors/enum-draft";
 import { describe, expect, it, vi } from "vitest";
 
-import type { PretableColumn } from "@pretable/core";
+import {
+  createColumnHelper as publicColumnHelper,
+  createLocalRowModel as publicRowModel,
+  createModelHistory,
+  type PretableColumn,
+} from "@pretable/core";
+import { createBatchSession } from "../batch-edit/session";
 
 import { createGridUiCore } from "@pretable-internal/grid-core";
 import {
@@ -741,4 +747,395 @@ it("rejects a canonical enum choice removed before commit", async () => {
   await controller.commit();
   expect(onCommit).not.toHaveBeenCalled();
   expect(grid.getSnapshot().editing?.error).toBe("Pick an option");
+});
+
+describe("batch cell edit controller", () => {
+  const addr = { rowId: "r1", columnId: "amount" };
+  function batchFixture(
+    fields: { amount?: number; note?: string | null } = { amount: 20 },
+  ) {
+    const row = { id: "r1", rush: true, name: "Ada", ...fields };
+    const helper = publicColumnHelper<typeof row>();
+    const schema = [
+      helper.accessor("amount", { type: "number", editable: true }),
+      helper.accessor("rush", { type: "boolean", editable: true }),
+      helper.accessor("name", { type: "text", editable: true }),
+      helper.accessor("note", { type: "text", editable: true }),
+    ] as const;
+    const model = publicRowModel({ rows: [row], columns: schema });
+    const history = createModelHistory(model, {
+      owner: "orders",
+      policy: { generation: () => 0, authorize: () => true },
+    });
+    const columns = schema.map((c) => ({ ...c })) as PretableColumn<
+      typeof row
+    >[];
+    const batch = createBatchSession({
+      grant: {
+        owner: "orders",
+        generation: 0,
+        coverage: "complete",
+        columnIds: ["amount", "rush", "note"],
+        rowLabel: () => "First order",
+      },
+      history,
+      model,
+      columns,
+      getView: () => ({
+        snapshot: model.getState().snapshot,
+        hidden: (_, column) => (column === "rush" ? "column" : undefined),
+      }),
+      isCurrent: () => true,
+    });
+    const { grid, onCommit } = setup();
+    const begin = vi.fn(history.begin);
+    const onBatchStaged = vi.fn();
+    const controller = createCellEditController({
+      grid,
+      getColumns: () => columns,
+      getRowById: () => row,
+      history: { ...history, begin, editError: () => "Single edit failed" },
+      getBatch: () => batch,
+      batchEditError: (reason) => "Batch " + reason,
+      onBatchStaged,
+      onCommit,
+    });
+    return {
+      grid,
+      controller,
+      batch,
+      columns,
+      begin,
+      history,
+      onCommit,
+      onBatchStaged,
+    };
+  }
+
+  it("stages parsed values once without a history lease or a single edit callback", async () => {
+    const { grid, controller, batch, columns, begin, onCommit, onBatchStaged } =
+      batchFixture();
+    const editable = vi.fn().mockResolvedValue(true);
+    const validate = vi.fn().mockReturnValue(true);
+    columns[0]!.editable = editable;
+    columns[0]!.validate = validate;
+    await controller.begin(addr, "55", { seededFromTyping: true });
+    await Promise.all([controller.commit("right"), controller.commit()]);
+    expect(begin).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(editable).toHaveBeenCalledOnce();
+    expect(validate).toHaveBeenCalledOnce();
+    expect(validate).toHaveBeenCalledWith(
+      55,
+      expect.objectContaining({
+        row: expect.objectContaining({ amount: 55 }),
+      }),
+    );
+    expect(batch.entries()).toMatchObject([{ original: 20, value: 55 }]);
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(grid.moveFocus).not.toHaveBeenCalled();
+    expect(onBatchStaged).toHaveBeenCalledExactlyOnceWith(addr, "right");
+  });
+
+  it("ignores premature commits until the ticket has granted admission", async () => {
+    const { controller, batch, onBatchStaged } = batchFixture();
+    const opening = controller.begin(addr, "55");
+    const early = controller.commit("left");
+    await opening;
+    await early;
+    expect(batch.entries()).toHaveLength(0);
+    await controller.commit("right");
+    expect(onBatchStaged).toHaveBeenCalledExactlyOnceWith(addr, "right");
+  });
+
+  it("never reads or edits ungranted columns", async () => {
+    const { grid, controller, columns, begin } = batchFixture();
+    const read = vi.fn();
+    columns[2]!.value = read;
+    expect(await controller.begin({ ...addr, columnId: "name" })).toBeNull();
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
+  });
+
+  it.each(["amount", "note"])(
+    "navigates past an untouched absent %s without staging a change",
+    async (columnId) => {
+      const { grid, controller, batch, onBatchStaged } = batchFixture({});
+      const cell = { ...addr, columnId };
+      await controller.begin(cell);
+      expect(grid.getSnapshot().editing?.draft).toBeUndefined();
+      await controller.commit("right");
+      expect(grid.getSnapshot().editing).toBeNull();
+      expect(batch.entries()).toHaveLength(0);
+      expect(onBatchStaged).toHaveBeenCalledExactlyOnceWith(cell, "right");
+    },
+  );
+
+  it("keeps null text distinct from an explicit empty string", async () => {
+    const { grid, controller, batch } = batchFixture({ note: null });
+    const note = { ...addr, columnId: "note" };
+    await controller.begin(note);
+    expect(grid.getSnapshot().editing?.draft).toBeNull();
+    await controller.commit("down");
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(batch.entries()).toHaveLength(0);
+    await controller.begin(note, "", { seededFromTyping: true });
+    await controller.commit();
+    expect(batch.entries()).toMatchObject([
+      { present: true, original: null, value: "" },
+    ]);
+  });
+
+  it("stages intentional clears of absent fields, preserving them when reopened", async () => {
+    const { controller, grid, batch } = batchFixture({});
+    const note = { ...addr, columnId: "note" };
+    await controller.begin(note, "", { seededFromTyping: true });
+    await controller.commit();
+    await controller.begin(addr);
+    grid.setEditDraft("45");
+    grid.setEditDraft("");
+    await controller.commit();
+    await controller.begin(note);
+    expect(grid.getSnapshot().editing?.draft).toBe("");
+    await controller.commit();
+    expect(batch.entries()).toMatchObject([
+      { columnId: "note", present: false, value: "" },
+      { columnId: "amount", present: false, value: null },
+    ]);
+  });
+
+  it("does not navigate from a stale ticket for an absent field", async () => {
+    const { controller, batch, onBatchStaged, grid } = batchFixture({});
+    await controller.begin({ ...addr, columnId: "note" });
+    batch.capture("r1", "rush");
+    await controller.commit("right");
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(onBatchStaged).not.toHaveBeenCalled();
+    expect(batch.entries()).toHaveLength(0);
+  });
+
+  it.each(["parse", "validate", "error"])(
+    "requires fresh hidden review after cancelling a %s failure",
+    async (kind) => {
+      const { controller, columns, batch, grid } = batchFixture();
+      await controller.begin({ ...addr, columnId: "rush" }, false);
+      await controller.commit();
+      columns[0]!.validate = () => {
+        if (kind === "error") throw new Error("private");
+        return "Invalid amount";
+      };
+      batch.review();
+      expect(batch.acknowledged).toBe(true);
+      await controller.begin(addr, kind === "parse" ? "bad" : "-1");
+      await controller.commit();
+      expect(grid.getSnapshot().editing?.error).toBeTruthy();
+      controller.cancel();
+      expect(await batch.save()).toEqual({ status: "review" });
+      expect(batch.entries()).toMatchObject([
+        { columnId: "rush", value: false },
+      ]);
+    },
+  );
+
+  it("keeps invalid input, permits correction, and reopens a blank proposal", async () => {
+    const { grid, controller, batch, columns, onBatchStaged } = batchFixture();
+    const validate = vi
+      .fn()
+      .mockReturnValueOnce("Positive only")
+      .mockReturnValue(true);
+    columns[0]!.validate = validate;
+    await controller.begin(addr, "bad");
+    await controller.commit("left");
+    expect(grid.getSnapshot().editing).toMatchObject({
+      draft: "bad",
+      status: "editing",
+      error: "Batch invalid",
+    });
+    expect(validate).not.toHaveBeenCalled();
+    grid.setEditDraft("-1");
+    await controller.commit("left");
+    expect(grid.getSnapshot().editing).toMatchObject({
+      draft: "-1",
+      error: "Positive only",
+    });
+    expect(onBatchStaged).not.toHaveBeenCalled();
+    grid.setEditDraft("");
+    await controller.commit("left");
+    expect(onBatchStaged).toHaveBeenCalledExactlyOnceWith(addr, "left");
+    await controller.begin(addr);
+    expect(grid.getSnapshot().editing?.draft).toBeNull();
+    controller.cancel();
+    expect(batch.entries()).toMatchObject([{ value: null }]);
+    await controller.begin(addr, "0", { seededFromTyping: true });
+    expect(grid.getSnapshot().editing?.draft).toBe("0");
+    await controller.commit("down");
+    expect(onBatchStaged).toHaveBeenLastCalledWith(addr, "down");
+    expect(batch.entries()).toMatchObject([{ value: 0 }]);
+  });
+
+  it("guards boolean activation with the exact authorization and reopens false", async () => {
+    const { grid, controller, batch } = batchFixture();
+    const toggle = { ...addr, columnId: "rush" };
+    const first = await controller.begin(toggle, false);
+    const second = await controller.begin(toggle, false);
+    expect(first && second).toBeTruthy();
+    await controller.commit(undefined, first!);
+    expect(batch.entries()).toHaveLength(0);
+    await controller.commit(undefined, second!);
+    expect(batch.entries()).toMatchObject([{ value: false }]);
+    await controller.begin(toggle);
+    expect(grid.getSnapshot().editing?.draft).toBe(false);
+  });
+
+  it("retires pending permission when the batch is discarded", async () => {
+    const { grid, controller, batch, columns } = batchFixture();
+    let allow!: (ok: boolean) => void;
+    columns[0]!.editable = () =>
+      new Promise<boolean>((resolve) => (allow = resolve));
+    const pending = controller.begin(addr);
+    expect(grid.getSnapshot().editing?.status).toBe("checking");
+    batch.discard();
+    expect(grid.getSnapshot().editing).toBeNull();
+    allow(true);
+    expect(await pending).toBeNull();
+  });
+
+  it("cancels a superseded validation on raw input and accepts a new attempt", async () => {
+    const { grid, controller, batch, columns, onBatchStaged } = batchFixture();
+    let finish!: (ok: true) => void;
+    const validate = vi
+      .fn()
+      .mockReturnValueOnce(new Promise<true>((resolve) => (finish = resolve)))
+      .mockReturnValue(true);
+    columns[0]!.validate = validate;
+    await controller.begin(addr, "45");
+    const pending = controller.commit("right");
+    await vi.waitFor(() => expect(validate).toHaveBeenCalledOnce());
+    expect(grid.getSnapshot().editing?.status).toBe("editing");
+    grid.setEditDraft("abc");
+    controller.reconcile();
+    await pending;
+    finish(true);
+    expect(grid.getSnapshot().editing?.draft).toBe("abc");
+    expect(batch.entries()).toHaveLength(0);
+    expect(onBatchStaged).not.toHaveBeenCalled();
+    grid.setEditDraft("50");
+    controller.reconcile();
+    await controller.commit();
+    expect(batch.entries()).toMatchObject([{ value: 50 }]);
+  });
+
+  it("retires an old ticket when the adapter replaces an editor at the same address", async () => {
+    const { grid, controller, batch, columns } = batchFixture();
+    const validate = vi.fn(() => {
+      grid.beginEdit(addr, { draft: "new" });
+      controller.reconcile();
+      return true as const;
+    });
+    columns[0]!.validate = validate;
+    await controller.begin(addr, "45");
+    await controller.commit();
+    expect(validate).toHaveBeenCalledWith(
+      45,
+      expect.objectContaining({
+        row: expect.objectContaining({ amount: 45 }),
+      }),
+    );
+    expect(batch.entries()).toHaveLength(0);
+    expect(grid.getSnapshot().editing?.draft).toBe("new");
+  });
+
+  it("refuses admission if the ticket is superseded after permission resolves", async () => {
+    const { controller, grid, batch } = batchFixture();
+    const opening = controller.begin(addr, "bad");
+    const replacement = batch.capture("r1", "rush")!;
+    expect(await opening).toBeNull();
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(await replacement.stage(false)).toBe(true);
+  });
+
+  it("drops a superseded invalid draft before parsing it", async () => {
+    const { controller, grid, batch, onBatchStaged } = batchFixture();
+    const invalid = vi.spyOn(grid, "markEditInvalid");
+    await controller.begin(addr, "bad");
+    const replacement = batch.capture("r1", "rush")!;
+    await controller.commit("right");
+    expect(invalid).not.toHaveBeenCalled();
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(onBatchStaged).not.toHaveBeenCalled();
+    expect(await replacement.stage(false)).toBe(true);
+  });
+
+  it("closes a stale editor during reconciliation after a lock change", async () => {
+    const { controller, grid, batch, columns } = batchFixture();
+    await controller.begin(addr, "bad");
+    columns[0]!.editable = false;
+    batch.refresh();
+    controller.reconcile();
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(batch.entries()).toHaveLength(0);
+  });
+
+  it("finishes staging once when a synchronous observer reconciles the released ticket", async () => {
+    const { controller, grid, batch, onBatchStaged } = batchFixture();
+    const cancelled = vi.spyOn(grid, "cancelEdit");
+    const finished = vi.spyOn(grid, "commitEditSucceeded");
+    batch.subscribe(controller.reconcile);
+    await controller.begin(addr, "45");
+    await controller.commit("right");
+    expect(cancelled).not.toHaveBeenCalled();
+    expect(finished).toHaveBeenCalledOnce();
+    expect(onBatchStaged).toHaveBeenCalledExactlyOnceWith(addr, "right");
+    expect(batch.entries()).toMatchObject([{ value: 45 }]);
+  });
+
+  it("cancels an editor that lost its captured version before commit", async () => {
+    const { grid, controller, batch, onBatchStaged, onCommit } = batchFixture();
+    await controller.begin(addr, "45");
+    batch.capture("r1", "rush");
+    await controller.commit("down");
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(batch.entries()).toHaveLength(0);
+    expect(onBatchStaged).not.toHaveBeenCalled();
+  });
+
+  it("abandons validation immediately on a shared history barrier", async () => {
+    const { controller, grid, batch, history, columns, onBatchStaged } =
+      batchFixture();
+    const validate = vi.fn(() => new Promise<true>(() => {}));
+    columns[0]!.validate = validate;
+    await controller.begin(addr, "45");
+    const pending = controller.commit("right");
+    await vi.waitFor(() => expect(validate).toHaveBeenCalledOnce());
+    history.barrier();
+    await pending;
+    expect(grid.getSnapshot().editing).toBeNull();
+    expect(batch.entries()).toHaveLength(0);
+    expect(onBatchStaged).not.toHaveBeenCalled();
+  });
+
+  it("localizes service failures and never logs private batch data", async () => {
+    const { grid, controller, columns, batch } = batchFixture();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      columns[0]!.validate = () => {
+        throw new Error("private reason");
+      };
+      await controller.begin(addr, "45");
+      await controller.commit();
+      expect(grid.getSnapshot().editing).toMatchObject({
+        draft: "45",
+        error: "Batch error",
+      });
+      vi.spyOn(batch, "capture").mockImplementationOnce(() => {
+        throw new Error("private address");
+      });
+      expect(await controller.begin(addr)).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

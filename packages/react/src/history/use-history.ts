@@ -8,6 +8,7 @@ import {
 import type {
   PretableHistoryController,
   PretableHistorySnapshot,
+  PretableHistoryResult,
   PretableRowId,
 } from "@pretable/core";
 import type { PretableSurfaceMessages } from "../pretable-surface";
@@ -54,6 +55,10 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
   announce: (message: string) => void,
   cancelEdit: () => void,
   commandsAllowed: () => boolean,
+  publishReplay?: (
+    ids: readonly Id[],
+    message?: () => string,
+  ) => boolean | undefined,
 ) {
   const snapshot = useSyncExternalStore<PretableHistorySnapshot | undefined>(
     history?.subscribe ?? inert,
@@ -73,6 +78,7 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
     // Reuse the single localized refusal for the inline error. Never pass
     // a consumer exception or a private validation message to an editor.
     let editError = "";
+    let retiringBatch = false;
     const forgetRanges = () => {
       const owners = replayOwners.get(history);
       if (!owners) return;
@@ -132,6 +138,23 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
         void history[direction]();
         return true;
       },
+      retireBatchReplay() {
+        if (origins.get(history) !== owner) return;
+        const { pending, nextUndo, nextRedo } = history.getSnapshot();
+        if (
+          !(pending === "undo" && nextUndo?.batchCount) &&
+          !(pending === "redo" && nextRedo?.batchCount)
+        )
+          return;
+        // Only this grid's unconfirmed batch replay loses its grant.
+        // Do not expose the cancellation to the replacement surface.
+        retiringBatch = true;
+        try {
+          history.cancelPending();
+        } finally {
+          retiringBatch = false;
+        }
+      },
       takeResult(
         format: Required<PretableSurfaceMessages>["historyAnnouncement"],
       ) {
@@ -143,16 +166,35 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
           result?.status === "committed" && result.commandId !== undefined
             ? owners?.get(result.commandId)?.owner
             : undefined;
+        if (!result) return;
+        const bridge = history as typeof history & {
+          ɵbatchReplayRows?(
+            result: PretableHistoryResult,
+          ): readonly Id[] | undefined;
+        };
+        const ids =
+          result.batchCount &&
+          result.status === "committed" &&
+          (result.direction === "undo" || result.direction === "redo")
+            ? bridge.ɵbatchReplayRows?.(result)
+            : undefined;
         const origin = replay ?? origins.get(history);
         if (
-          !result ||
           announced.has(result) ||
           (origin !== undefined && origin !== owner)
-        )
+        ) {
+          // A sibling with an open draft must wait for its own rows, but
+          // only the action's owner gets an announcement.
+          if (ids) publishReplay?.(ids);
           return;
+        }
         announced.add(result);
         origins.delete(history);
+        if (retiringBatch) return;
+        // A batch owns its error, review and publication announcements.
+        if (result.batchCount && result.direction === "edit") return;
         if (rangeCompletion?.(result)) return;
+        if (ids && publishReplay?.(ids, () => format(result))) return;
         const message = format(result);
         if (result.direction === "edit" && result.status === "refused")
           editError = message;
@@ -171,9 +213,11 @@ export function useHistory<Row extends object, Id extends PretableRowId>(
         history.cancelPending();
         origins.delete(history);
       },
-      clear: history.clear,
+      clear: () => {
+        if (commandsAllowed()) history.clear();
+      },
     };
-  }, [history, commandsAllowed]);
+  }, [history, commandsAllowed, publishReplay]);
   useLayoutEffect(
     () =>
       history?.subscribe(() => {

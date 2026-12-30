@@ -136,6 +136,14 @@ export class Budget {
     this.charge(8 * total);
   }
 
+  candidates(row: object, patchSize: number) {
+    const keys = Reflect.ownKeys(row);
+    // Both candidate records and the final descriptor guard live alongside
+    // the draft. Include the largest possible set of newly added keys.
+    this.charge(192 + 32 * keys.length + 96 * (keys.length + patchSize));
+    this.keys(keys.length + patchSize);
+  }
+
   capture(id: PretableRowId) {
     // Version and source map slots, plus one eventual row draft entry.
     this.charge(48 + rowBytes(id));
