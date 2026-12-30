@@ -156,3 +156,39 @@ test("empty model ingestion and later growth use no age field on fresh slots", (
   for (const entry of sourceOrder.entries())
     expect(entry).not.toHaveProperty("joinedRevision");
 });
+
+test("saved leaves include filtered records and stay bound to their own report", () => {
+  const model = createLocalRowModel({ rows, columns, query });
+  const read = () => model.getState().snapshot.ɵgroupSelection!;
+  const before = read();
+  const hidden = before.slotOf("7")!;
+  const visible = before.slotOf(7)!;
+  expect(before.recordAt(hidden)).toMatchObject({ row: rows[1], rowId: "7" });
+  expect(before.recordAt(before.capacity)).toBeUndefined();
+  model.applyTransaction({
+    update: [{ id: "7", changes: { city: "Boston" } }],
+  });
+  const changed = read();
+  expect(changed.recordAt(visible)).toBe(before.recordAt(visible));
+  expect(changed.recordAt(hidden)?.row.city).toBe("Boston");
+  expect(before.recordAt(hidden)?.row.city).toBe("Seattle");
+  model.applyTransaction({ remove: ["7"] });
+  expect(read().recordAt(hidden)).toBeUndefined();
+  model.applyTransaction({ add: [rows[1]!] });
+  expect(read().recordAt(hidden)).not.toBe(before.recordAt(hidden));
+  expect(read().recordAt(hidden)?.rowId).toBe("7");
+});
+
+test("only saved record commits advance the continuity counter", async () => {
+  const model = createLocalRowModel({ rows, columns, query });
+  const saved = () => model.getState().snapshot.ɵgroupSelection!.savedRevision;
+  expect(saved()).toBe(0);
+  model.applyTransaction({ update: [{ id: 7, changes: { city: "Boston" } }] });
+  expect(saved()).toBe(1);
+  model.expandAll();
+  model.collapseAll();
+  await model.setQuery({ ...query, filters: [] }).finished;
+  expect(saved()).toBe(1);
+  model.setRows(rows);
+  expect(saved()).toBe(2);
+});

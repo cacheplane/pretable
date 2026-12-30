@@ -1,4 +1,4 @@
-import { slotVectorGet } from "./slot-vector";
+import { SLOT_VECTOR_CHUNK, slotVectorGet } from "./slot-vector";
 import type { PretableSummaryScope } from "./summary-types";
 import type { PretableRowId } from "./column-types";
 import {
@@ -174,6 +174,13 @@ function dataRef<TRowId extends PretableRowId>(
 
 // A gesture can outlive a disclosure change. Comparing these opaque tokens
 // does not retain either revision through the token.
+const selectionTokens = new WeakMap<object, object>();
+function selectionToken(key: object) {
+  let token = selectionTokens.get(key);
+  if (!token) selectionTokens.set(key, (token = Object.freeze({})));
+  return token;
+}
+
 const membershipIdentities = new WeakMap<object, WeakMap<object, object>>();
 
 function membershipIdentity(rows: object, plan: object) {
@@ -192,6 +199,7 @@ function selectionIndex<
 >(
   root: RevisionRoot<TRow, TRowId, TColumns>,
   model: object,
+  savedRevision: number,
 ): PretableRowModelSnapshot<TRow, TRowId, TColumns>["ɵgroupSelection"] {
   if (!hasLocalAuthority(root.queryPlan)) return undefined;
   const grouped = getGroupIndex(root.visible);
@@ -243,6 +251,7 @@ function selectionIndex<
   return Object.freeze({
     identity: membershipIdentity(root.rows, root.queryPlan),
     model,
+    savedRevision,
     revision: root.revision,
     joinedRevision: (id: TRowId) => root.sourceOrder.get(id)?.joinedRevision,
     capacity: root.slotCapacity,
@@ -253,6 +262,17 @@ function selectionIndex<
     visibleGroups: () => headings(grouped?.roots.entries() ?? []),
     slotOf: (id: TRowId) => root.rows.get(id)?.slot,
     idAt,
+    recordAt: (slot: number) =>
+      slotVectorGet(root.recordsBySlot, slot)?.publicRow,
+    get queryIdentity() {
+      return selectionToken(root.queryPlan);
+    },
+    chunkSize: SLOT_VECTOR_CHUNK,
+    chunkIdentity(slot: number) {
+      const chunk =
+        root.recordsBySlot.chunks[Math.floor(slot / SLOT_VECTOR_CHUNK)];
+      return chunk && selectionToken(chunk);
+    },
     matches,
     ancestors,
     expanded,
@@ -287,13 +307,14 @@ export function createFlatSnapshot<
 >(
   root: RevisionRoot<TRow, TRowId, TColumns>,
   model: object = Object.freeze({}),
+  savedRevision = 0,
 ): PretableRowModelSnapshot<TRow, TRowId, TColumns> {
   // Identity only, including filtered and collapsed rows. A range acknowledgement
   // must never need to enumerate the input or expose hidden row content.
   const ɵmatchesSourceRow = (id: TRowId, expected: TRow) =>
     root.rows.get(id)?.row === expected;
   const grouped = getGroupIndex(root.visible);
-  const ɵgroupSelection = selectionIndex(root, model);
+  const ɵgroupSelection = selectionIndex(root, model, savedRevision);
   if (grouped !== undefined) {
     const policy = root.expansion.default;
     const resolveCurrentRecord = (record: RowRecord<TRow, TRowId, TColumns>) =>

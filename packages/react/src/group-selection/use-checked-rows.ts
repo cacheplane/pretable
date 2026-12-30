@@ -10,6 +10,8 @@ import type {
   PretableRowSelectionState,
   PretableIndexedRowSelection,
 } from "@pretable/core";
+import { EligibilityError, type EligibilityRule } from "./eligibility";
+import type { eligibilityLabels } from "../messages";
 import type { PretableSurfaceMessages } from "../pretable-surface";
 import {
   createCheckedRows,
@@ -46,9 +48,12 @@ export interface PretableCheckedRows<Id extends PretableRowId> {
   readonly collapsed: number;
   /** All records in the current result before expansion. */
   readonly total: number;
+  /** Matching records that can be checked, including closed descendants. */
+  readonly eligible: number;
   readonly busy: boolean;
   group(groupId: PretableGroupId): {
     readonly checked: number;
+    readonly eligible: number;
     readonly total: number;
   };
 }
@@ -88,11 +93,16 @@ type Input<Id extends PretableRowId> = {
   value: PretableCheckedRowsValue | undefined | null;
   change: ((proposal: PretableCheckedRowsChange<Id>) => void) | undefined;
   label: CheckLabel;
+  eligibility?: EligibilityRule<Id>;
+  availability?: ReturnType<typeof eligibilityLabels>;
+  unsettled?: boolean;
 };
 type Display<Id extends PretableRowId> = {
-  identity: object;
+  report: Report<Id>;
   authority: object | undefined;
-  snapshot: PretableCheckedRows<Id>;
+  snapshot?: PretableCheckedRows<Id>;
+  decisions?: CheckedRows<Id>;
+  failed: boolean;
   progress?: string;
   message?: string;
   speech?: string;
@@ -101,7 +111,14 @@ type Gesture<Id extends PretableRowId> = Exclude<
   CheckAction<Id>,
   { kind: "report" }
 >;
-type Feedback = { name?: string; action?: "add" | "replace"; remove?: boolean };
+type Feedback = {
+  groupId?: PretableGroupId;
+  total?: number;
+  eligible?: number;
+  name?: string;
+  action?: "add" | "replace";
+  remove?: boolean;
+};
 type Proposal<Id extends PretableRowId> = {
   next: CheckedRows<Id>;
   change: PretableCheckedRowsChange<Id>;
@@ -152,12 +169,19 @@ function span<Id extends PretableRowId>(report: Report<Id>, a: Id, b: Id) {
 
 type Request<Id extends PretableRowId> =
   PretableRowSelectionState<Id> | PretableIndexedRowSelection<Id>;
-function* excluded<Id extends PretableRowId>(rows: Request<Id>) {
+function* excluded<Id extends PretableRowId>(
+  report: Report<Id>,
+  rows: Request<Id>,
+) {
   if ("excludedRowIds" in rows) yield* rows.excludedRowIds ?? [];
   if ("excludedRanges" in rows)
     for (const range of rows.excludedRanges ?? []) {
-      yield range.startRowId;
-      yield range.endRowId;
+      const displayed = span(report, range.startRowId, range.endRowId);
+      if (displayed) yield* displayed;
+      else {
+        yield range.startRowId;
+        yield range.endRowId;
+      }
     }
 }
 function* requested<Id extends PretableRowId>(
@@ -194,56 +218,118 @@ export function createCheckStore<Id extends PretableRowId>(
   let progress: string | undefined;
   let immediate: PretableCheckedRowsValue | undefined;
   let settled: Feedback | undefined;
-  let failedReport: Report<Id> | undefined;
+  let failure: "rule" | "limit" | undefined;
+  // React may coalesce model publications (for example Save then Undo).
+  // Retain only distinct intervening saves until a new result is accepted.
+  const saves: Report<Id>[] = [];
+  let continuityLost = false;
+  function observe(report: Report<Id>) {
+    if (!input?.eligibility || continuityLost) return;
+    if (
+      anchor !== undefined &&
+      report.dataIndexOf({ kind: "data", rowId: anchor }) < 0
+    )
+      anchor = undefined;
+    const source = report.ɵgroupSelection;
+    const last = (saves.at(-1) ?? bound)?.ɵgroupSelection;
+    if (
+      !source ||
+      (source.model === last?.model &&
+        source.savedRevision === last.savedRevision)
+    )
+      return;
+    if (!accepted?.ids.size && anchor === undefined) return;
+    if (saves.length === 16) {
+      const previous = bound?.ɵgroupSelection;
+      // Keep the last observed save as a checkpoint. On one model the
+      // revision gap lets the engine prove continuity for unchanged records.
+      // Revisions on different models cannot establish that proof.
+      if (
+        previous &&
+        last &&
+        last.savedRevision > previous.savedRevision + 1 &&
+        source.model === previous.model &&
+        saves.every((saved) => saved.ɵgroupSelection?.model === previous.model)
+      ) {
+        saves.splice(0, saves.length - 1);
+      } else {
+        saves.length = 0;
+        anchor = undefined;
+        continuityLost = true;
+        return;
+      }
+    }
+    saves.push(report);
+  }
+  function forgetSaves() {
+    saves.length = 0;
+    continuityLost = false;
+  }
   let message: string | undefined;
   let speech: string | undefined;
 
   function publish() {
-    const current = accepted;
+    const current =
+      bound === input?.report && !input?.unsettled ? accepted : undefined;
     const busy = !!job || !!input?.busy;
     const previous = display?.snapshot;
     if (input && current && settled && !busy && bound === input.report) {
+      const { groupId, ...feedback } = settled;
+      const branch =
+        input.eligibility && groupId !== undefined
+          ? current.group(groupId)
+          : undefined;
       speech = input.label({
         part: "settled",
-        ...settled,
-        checked: current.ids.size,
-        matching: current.matching,
-        collapsed: current.collapsed,
+        ...feedback,
+        checked: branch?.checked ?? current.ids.size,
+        matching: branch?.checked ?? current.matching,
+        // A branch has no independent collapsed count. The global figure
+        // remains available in the status strip.
+        collapsed: branch ? undefined : current.collapsed,
       });
       settled = undefined;
     }
-    if (!input || !current || !bound) {
+    if (!input?.allowed || input.suspended || !input.report.ɵgroupSelection) {
       if (!display) return;
       display = undefined;
     } else {
       const snapshot =
-        previous &&
-        previous.ids === current.ids &&
-        previous.value === value &&
-        previous.busy === busy
-          ? previous
-          : Object.freeze({
-              scope,
-              revision,
-              value,
-              busy,
-              reportRevision: bound.revision,
-              ids: current.ids,
-              checked: current.ids.size,
-              matching: current.matching,
-              collapsed: current.collapsed,
-              total: current.total,
-              group: (id: PretableGroupId) => current.group(id),
-            });
+        !current || !bound
+          ? undefined
+          : previous &&
+              previous.ids === current.ids &&
+              previous.value === value &&
+              previous.busy === busy
+            ? previous
+            : Object.freeze({
+                scope,
+                revision,
+                value,
+                busy,
+                reportRevision: bound.revision,
+                ids: current.ids,
+                checked: current.ids.size,
+                matching: current.matching,
+                collapsed: current.collapsed,
+                total: current.total,
+                eligible: current.eligible,
+                group: (id: PretableGroupId) => current.group(id),
+              });
       if (
+        display?.report === input.report &&
+        display.authority === input.authority &&
+        display.failed === !!failure &&
         snapshot === previous &&
-        display?.progress === progress &&
+        display.progress === progress &&
         display?.message === message &&
         display?.speech === speech
       )
         return;
       display = {
-        identity: bound.ɵgroupSelection!.identity,
+        report: input.report,
+        decisions: current,
+        failed: !!failure,
         authority: input.authority,
         snapshot,
         progress,
@@ -265,7 +351,6 @@ export function createCheckStore<Id extends PretableRowId>(
     proposal = undefined;
     anchor = undefined;
     bound = undefined;
-    failedReport = undefined;
     immediate = undefined;
     settled = undefined;
     message = speech = undefined;
@@ -273,8 +358,47 @@ export function createCheckStore<Id extends PretableRowId>(
   function reset() {
     suspend();
     accepted = undefined;
+    failure = undefined;
+    forgetSaves();
     revision = 0;
     value = token();
+  }
+  function fail(error: unknown) {
+    if (!input || !input.current()) return;
+    if (!input.eligibility) {
+      // An unrestricted recount can be retried against a narrower report.
+      // Its accepted membership stays private until that succeeds.
+      failure = "limit";
+      message = speech = input.label({ part: "limit" });
+      publish();
+      return;
+    }
+    suspend();
+    forgetSaves();
+    if (accepted?.ids.size) revision++;
+    accepted = undefined;
+    value = token();
+    failure = error instanceof EligibilityError ? "rule" : "limit";
+    message = speech =
+      failure === "rule" && input.availability
+        ? input.availability.error()
+        : input.label({ part: "limit" });
+    publish();
+  }
+  function retry() {
+    if (
+      !failure ||
+      !input?.allowed ||
+      input.busy ||
+      input.suspended ||
+      !input.current() ||
+      !input.ready()
+    )
+      return;
+    failure = undefined;
+    message = speech = undefined;
+    reconcile();
+    publish();
   }
   function cancel() {
     if (!progress || !input) return false;
@@ -301,9 +425,11 @@ export function createCheckStore<Id extends PretableRowId>(
       let next;
       try {
         next = work.step();
-      } catch {
+      } catch (error) {
+        if (job !== work) return;
         stop();
-        if (action.kind === "report") failedReport = input.report;
+        if (action.kind === "report" || error instanceof EligibilityError)
+          return fail(error);
         message = speech = input.label({ part: "limit" });
         publish();
         return;
@@ -321,18 +447,67 @@ export function createCheckStore<Id extends PretableRowId>(
     step();
   }
   function reconcile() {
-    const report = input!.report;
-    if (!accepted || !accepted.ids.size) {
+    const { report, eligibility } = input!;
+    if (!eligibility && !accepted?.ids.size) {
       accepted = createCheckedRows(report);
       bound = report;
-    } else if (bound !== report) {
-      run(accepted, { kind: "report", snapshot: report }, (next) => {
-        if (next.ids.size !== accepted!.ids.size) revision++;
+      return;
+    }
+    const prior = continuityLost ? undefined : accepted;
+    const count = accepted?.ids.size ?? 0;
+    const through = saves.filter(
+      (saved) => saved.ɵgroupSelection !== report.ɵgroupSelection,
+    );
+    // The engine checks lifetime continuity for selected IDs. An unchecked
+    // anchor needs its own proof when intermediate saves were superseded.
+    if (
+      eligibility &&
+      anchor !== undefined &&
+      !accepted?.ids.has(anchor) &&
+      bound
+    ) {
+      const id = anchor;
+      const previous = bound.ɵgroupSelection!;
+      const source = report.ɵgroupSelection!;
+      const original = previous.recordAt(previous.slotOf(id)!)!;
+      if (
+        (source.model === previous.model &&
+          (source.joinedRevision(id) ?? 0) > previous.revision) ||
+        through.some((saved) => {
+          const intermediate = saved.ɵgroupSelection!;
+          const slot = intermediate.slotOf(id);
+          return slot === undefined || intermediate.recordAt(slot) !== original;
+        })
+      )
+        anchor = undefined;
+    }
+    run(
+      prior ?? createCheckedRows(report),
+      {
+        kind: "report",
+        snapshot: report,
+        eligibility: prior ? undefined : eligibility,
+        through,
+      },
+      (next) => {
+        const removed = count - next.ids.size;
+        if (removed) {
+          revision++;
+          value = token();
+          speech = input?.availability?.removed(removed);
+        }
+        if (
+          anchor !== undefined &&
+          (!next.isEligible(anchor) ||
+            (accepted?.ids.has(anchor) && !next.ids.has(anchor)))
+        )
+          anchor = undefined;
+        forgetSaves();
         accepted = next;
         bound = report;
         publish();
-      });
-    }
+      },
+    );
   }
   function accept(p: Proposal<Id>, announce: boolean) {
     proposal = undefined;
@@ -350,8 +525,12 @@ export function createCheckStore<Id extends PretableRowId>(
     input = next;
     if (previous && previous.authority !== next.authority) reset();
     const cleared = next.value === null && previous?.value !== null;
-    if (cleared && accepted?.ids.size) {
+    const changed = previous?.report !== next.report;
+    if (!next.eligibility && (changed || cleared || next.suspended))
+      failure = undefined;
+    if (cleared && !failure && (accepted?.ids.size || anchor !== undefined)) {
       suspend();
+      forgetSaves();
       accepted = undefined;
       revision++;
       value = token();
@@ -369,16 +548,24 @@ export function createCheckStore<Id extends PretableRowId>(
       publish();
       return;
     }
-    const changed = previous?.report !== next.report;
     const disclosure =
       changed &&
       previous?.report.ɵgroupSelection?.identity ===
         next.report.ɵgroupSelection.identity;
+    if (failure) {
+      message =
+        failure === "rule" && next.availability
+          ? next.availability.error()
+          : next.label({ part: "limit" });
+      if (changed) speech = undefined;
+      publish();
+      return;
+    }
     if (changed) {
-      failedReport = undefined;
+      observe(next.report);
       settled = undefined;
       message = speech = undefined;
-      if (!disclosure) anchor = undefined;
+      if (!disclosure && !next.eligibility) anchor = undefined;
     }
     if ((changed && !disclosure) || next.busy || cleared) {
       proposal = undefined;
@@ -396,12 +583,7 @@ export function createCheckStore<Id extends PretableRowId>(
       return;
     }
     if (changed && !progress) stop();
-    if (
-      !job &&
-      failedReport !== next.report &&
-      bound !== next.report &&
-      next.current()
-    )
+    if (!job && !next.unsettled && bound !== next.report && next.current())
       reconcile();
     publish();
   }
@@ -423,16 +605,32 @@ export function createCheckStore<Id extends PretableRowId>(
     const groupId = action.kind === "matching" ? action.groupId : undefined;
     const branch = groupId !== undefined ? current.group(groupId) : undefined;
     const remove = branch
-      ? branch.checked === branch.total
+      ? branch.checked === branch.eligible
       : action.kind === "leaf"
         ? current.ids.has(action.rowId)
-        : current.total === current.matching;
+        : current.eligible === current.matching;
+    if (action.kind === "matching" && !(branch ?? current).eligible) {
+      if (input.availability) {
+        speech = (branch ?? current).total
+          ? input.availability.none()
+          : input.label({ part: "none" });
+        publish();
+      }
+      return;
+    }
     const branchName =
       name ?? (groupId !== undefined ? input.groupName(groupId) : undefined);
     const feedback: Feedback =
       action.kind === "add" || action.kind === "replace"
         ? { action: action.kind }
         : {
+            ...(action.kind === "matching"
+              ? {
+                  groupId,
+                  total: (branch ?? current).total,
+                  eligible: (branch ?? current).eligible,
+                }
+              : {}),
             name:
               branchName ??
               input.label({
@@ -447,7 +645,6 @@ export function createCheckStore<Id extends PretableRowId>(
               }),
           };
     proposal = undefined;
-    anchor = leafAnchor;
     message = speech = undefined;
     run(
       current,
@@ -458,6 +655,10 @@ export function createCheckStore<Id extends PretableRowId>(
           publish();
           return;
         }
+        anchor =
+          leafAnchor !== undefined && next.isEligible(leafAnchor)
+            ? leafAnchor
+            : undefined;
         const change: PretableCheckedRowsChange<Id> = Object.freeze({
           scope,
           previousRevision: revision,
@@ -528,6 +729,9 @@ export function createCheckStore<Id extends PretableRowId>(
   }
   return {
     update,
+    observe,
+    fail,
+    retry,
     read,
     output,
     cancel,
@@ -549,7 +753,23 @@ export function createCheckStore<Id extends PretableRowId>(
     clear() {
       act({ kind: "clear" });
     },
-    leaf(rowId: Id, shift = false) {
+    leaf(rowId: Id, shift = false, explain = false) {
+      if (!accepted?.isEligible(rowId)) {
+        if (
+          explain &&
+          input?.availability &&
+          read()?.busy === false &&
+          input.ready()
+        ) {
+          try {
+            speech = accepted?.reason(rowId) ?? input.availability.reason();
+            publish();
+          } catch (error) {
+            fail(error);
+          }
+        }
+        return;
+      }
       const ids =
         shift && anchor !== undefined && input
           ? span(input.report, anchor, rowId)
@@ -572,7 +792,7 @@ export function createCheckStore<Id extends PretableRowId>(
         act({
           kind: "replace",
           ids: requested(input.report, rows),
-          excludedIds: excluded(rows),
+          excludedIds: excluded(input.report, rows),
         });
     },
   };
@@ -586,31 +806,55 @@ const emptySnapshot = () => undefined;
 export function useCheckedRows<Id extends PretableRowId>(
   store: CheckStore<Id> | undefined,
   input: Input<Id>,
+  drawn: readonly { ref: { kind: string; rowId?: PretableRowId } }[],
 ) {
   const display = useSyncExternalStore(
     store?.subscribe ?? emptySubscribe,
     store?.snapshot ?? emptySnapshot,
     emptySnapshot,
   );
+  const compatible =
+    input.allowed &&
+    !input.suspended &&
+    display &&
+    display.authority === input.authority;
+  const active =
+    compatible &&
+    display.report === input.report &&
+    !input.unsettled &&
+    input.current();
+  let reasons: Map<Id, string> | undefined;
+  let error: unknown;
+  if (active && display.decisions && input.availability) {
+    // Presence marks a denied leaf independently of the translated text.
+    reasons = new Map();
+    try {
+      for (const { ref } of drawn) {
+        const id = ref.rowId as Id;
+        if (ref.kind === "data" && !display.decisions.isEligible(id))
+          reasons.set(
+            id,
+            display.decisions.reason(id) ?? input.availability.reason(),
+          );
+      }
+    } catch (cause) {
+      error = cause;
+    }
+  }
   useInsertionEffect(() => () => store?.dispose(), [store]);
   useLayoutEffect(() => {
-    store?.update(input);
+    if (error) store?.fail(error);
+    else store?.update(input);
   });
-  if (
-    !input.allowed ||
-    input.suspended ||
-    !display ||
-    display.authority !== input.authority
-  )
-    return;
-  // A new report can take several turns to intersect. The old counts and
-  // checked paint must never be paired with a replacement population.
-  if (display.identity !== input.report.ɵgroupSelection?.identity)
+  if (!compatible) return;
+  if (!active || error)
     return {
-      ...display,
       snapshot: undefined,
-      speech: undefined,
+      failed: false,
+      reasons: undefined,
       progress: undefined,
+      message: undefined,
+      speech: undefined,
     };
-  return display;
+  return { ...display, reasons };
 }

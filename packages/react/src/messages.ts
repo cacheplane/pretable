@@ -22,6 +22,7 @@
 import type { PretableSurfaceMessages } from "./pretable-surface";
 
 export const defaultMessages: Required<PretableSurfaceMessages> = {
+  eligibilityLabel: ({ defaultLabel }) => defaultLabel,
   groupSelectionLabel: ({
     part,
     name,
@@ -484,3 +485,104 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
   toolPanelAggregateCountLabel: () => "Count",
   toolPanelAggregateCustomLabel: () => "Custom",
 };
+
+type AvailabilityFormat = NonNullable<
+  PretableSurfaceMessages["eligibilityLabel"]
+>;
+type CheckFormat = NonNullable<PretableSurfaceMessages["groupSelectionLabel"]>;
+
+/** Keep the legacy label vocabulary intact. Hosts can override just the
+ * unavailable count and have that wording follow the count into speech. */
+export function eligibilityLabels(
+  format: AvailabilityFormat,
+  legacy: CheckFormat,
+) {
+  function label(
+    part: Parameters<AvailabilityFormat>[0]["part"],
+    defaultLabel: string,
+    args: Omit<Parameters<AvailabilityFormat>[0], "part" | "defaultLabel"> = {},
+  ) {
+    return format({ ...args, part, defaultLabel });
+  }
+  const checks: CheckFormat = (input) => {
+    const { part, ...args } = input;
+    const {
+      checked = 0,
+      matching = 0,
+      collapsed = 0,
+      total = 0,
+      eligible = 0,
+      name,
+      remove,
+    } = args;
+    const verb = remove ? "Uncheck" : "Check";
+    if (part === "all") return label(part, verb + " all eligible", args);
+    if (part === "group")
+      return label(part, verb + " eligible rows in " + name, args);
+    if (
+      args.eligible === undefined ||
+      !["count", "description", "settled", "status"].includes(part)
+    )
+      return legacy(input);
+    const unavailable = total - eligible;
+    const counts = { ...args, unavailable };
+    const detail = unavailable
+      ? label("unavailable", unavailable + " unavailable", counts)
+      : "";
+    const numerator = part === "status" ? matching : checked;
+    const count = label("count", numerator + " of " + eligible + " eligible", {
+      ...counts,
+      checked: numerator,
+    });
+    const summary = detail ? count + " · " + detail : count;
+    switch (part) {
+      case "count":
+        return summary;
+      case "description":
+        return label(
+          part,
+          summary +
+            (eligible ? ". Shift+Space to " + verb.toLowerCase() + "." : ""),
+          counts,
+        );
+      case "status":
+        return label(
+          part,
+          checked +
+            " checked · " +
+            summary +
+            (checked > matching
+              ? " · " + (checked - matching) + " filtered out"
+              : "") +
+            (collapsed ? " · " + collapsed + " in closed groups" : ""),
+          counts,
+        );
+      case "settled":
+        return label(
+          part,
+          (input.collapsed === undefined &&
+          legacy === defaultMessages.groupSelectionLabel
+            ? name + ". " + checked + " checked."
+            : legacy(input)) + (detail ? " " + detail + "." : ""),
+          counts,
+        );
+      default:
+        return legacy(input);
+    }
+  };
+  return {
+    checks,
+    reason: () => label("reason", "Unavailable").trim() || "Unavailable",
+    none: () => label("none", "No eligible rows."),
+    error: () => label("error", "Couldn’t check availability"),
+    retry: () => label("retry", "Retry"),
+    removed: (removed: number) =>
+      label(
+        "removed",
+        removed +
+          (removed === 1 ? " check removed." : " checks removed.") +
+          " No longer available.",
+        { removed },
+      ),
+  };
+}

@@ -69,6 +69,7 @@ import rangeEditing from "../../../content/examples/range-editing/example";
 import rangeSelection from "../../../content/examples/range-selection/example";
 import remoteGrouped from "../../../content/examples/remote-grouped/example";
 import remoteLive from "../../../content/examples/remote-live/example";
+import rowEligibility from "../../../content/examples/row-eligibility/example";
 import selectionStatistics from "../../../content/examples/selection-statistics/example";
 import serverDataOverview from "../../../content/examples/server-data-overview/example";
 import serverQueryOwnership from "../../../content/examples/server-query-ownership/example";
@@ -348,6 +349,10 @@ export const exampleRegistry = {
   },
   "remote-live": {
     meta: remoteLive,
+    hasDemo: true,
+  },
+  "row-eligibility": {
+    meta: rowEligibility,
     hasDemo: true,
   },
   "selection-statistics": {

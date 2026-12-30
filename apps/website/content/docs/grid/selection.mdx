@@ -148,15 +148,16 @@ The first grid on this page already has one. Set `rowSelectionColumn={{ enabled:
 />
 ```
 
-| Config option    | Default | Effect                                                                 |
-| ---------------- | ------- | ---------------------------------------------------------------------- |
-| `enabled`        | —       | Required. Pass `true` to inject the column.                            |
-| `headerCheckbox` | `true`  | Show the select-all-visible header checkbox.                           |
-| `pinned`         | `true`  | Pin the column to the left.                                            |
-| `width`          | `36`    | Column width in pixels. Matching checks default to `48`.               |
-| `groupSelection` | Off     | [Check matching records](#group-selection), even inside closed groups. |
+| Config option    | Default | Effect                                                                  |
+| ---------------- | ------- | ----------------------------------------------------------------------- |
+| `enabled`        | —       | Required. Pass `true` to inject the column.                             |
+| `headerCheckbox` | `true`  | Show the select-all-visible header checkbox.                            |
+| `pinned`         | `true`  | Pin the column to the left.                                             |
+| `width`          | `36`    | Column width in pixels. Matching checks default to `48`.                |
+| `groupSelection` | Off     | [Check matching records](#group-selection), even inside closed groups.  |
+| `eligibility`    | Off     | [Limit which matching rows can be checked](#row-selection-eligibility). |
 
-The checkbox column is independent from cell-range gestures: clicking a checkbox ticks the row in the row-selection slice, without moving focus, without creating a cell range, and without collapsing any selection you already had. Shift+click on a body checkbox ticks every row from the last-checked one to the clicked one.
+The checkbox column is independent from cell-range gestures: clicking a checkbox ticks the row in the row-selection slice, without moving focus, without creating a cell range, and without collapsing any selection you already had. In the default mode, Shift+click on a body checkbox ticks every row from the last-checked one to the clicked one.
 
 ### Reading the checked set
 
@@ -227,7 +228,7 @@ Use `rowSelectionColumn.groupSelection` on a complete local table. Both `rows` a
 />
 ```
 
-Supply only records the user may check, with stable, unique IDs. Numeric `7` and string `"7"` are distinct. Reauthorize the IDs before acting on them.
+Supply only records the user may read. Give each record a stable, unique ID. Numeric `7` and string `"7"` are distinct. By default the user can check every record. Add [an eligibility rule](#row-selection-eligibility) to keep a record in the report while disabling its checkbox. Reauthorize the IDs before acting on them.
 
 - **Owner** is a stable, nonempty opaque key for one dataset in one account. Change it before switching accounts or datasets.
 - **Generation** is a nonnegative safe integer. Increase it before permissions, eligibility rules or ID meanings change, even if the new rows have identical IDs.
@@ -235,7 +236,7 @@ Supply only records the user may check, with stable, unique IDs. Numeric `7` and
 
 ### Which orders count
 
-Each group shows **checked of matching** records. A separate child count can count subgroups. The header covers the whole result after committed column filters and [quick filter](/docs/grid/quick-filter), including closed branches. With grouping removed, the header still covers all matches.
+By default each group shows **checked of matching** records. With an [eligibility rule](#row-selection-eligibility), it shows **checked of eligible** records. A separate child count can count subgroups. The header covers the whole result after committed column filters and [quick filter](/docs/grid/quick-filter), including closed branches. With grouping removed, the header still covers all matches.
 
 | Action                                          | Result                                                                                                                                                 |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -253,12 +254,53 @@ Membership is captured when you act. Sorting, filtering, changing columns, regro
 
 **Cmd/Ctrl+A** selects cells only. Even a whole row of selected cells leaves its checkbox unchanged. Cell ranges still take precedence for Copy. With no range, reveal every checked order before copying or requesting [Selected CSV](/docs/grid/export#selected-csv-with-group-selection). **Escape** outside another command clears both slices.
 
+### Row selection eligibility
+
+West has **12 pending orders** worth **$7,330**. Cascade and Reed are on hold. Their amounts still count toward the total. The other ten orders start checked. West shows **10 of 10 eligible** and **2 on hold**.
+
+<Example id="row-eligibility" />
+
+- Choose **Clear checks**, close West and check the region. The grid checks all ten eligible orders and keeps West closed. Open West and uncheck **0003 Meridian**. Seattle shows **2 of 3 eligible** and West shows **9 of 10 eligible**. Check Meridian again.
+- Choose **On hold**. Both matching orders are unavailable. The grid disables the header checkbox. **Clear checks** can still remove the ten checks outside the filter.
+- Return to **All pending** without clearing. Choose **Put on hold** for Meridian. West now has **9 of 9 eligible**. Choose **Release hold**. West shows **9 of 10 eligible** until you check Meridian again.
+
+Add `eligibility` alongside `groupSelection` on `<Pretable>` or `<PretableSurface>`. Matching checks require complete local data, including on a flat table.
+
+```tsx
+rowSelectionColumn={{
+  enabled: true,
+  groupSelection: {
+    scope: "matching",
+    coverage: "complete",
+    owner: "orders",
+    generation: 0,
+  },
+  eligibility: ({ row }) =>
+    row.onHold ? { eligible: false, reason: "On hold" } : true,
+}}
+```
+
+The rule receives the saved, read-only `row` and stable `rowId`. Keep it pure, synchronous and fast. Return `true` to allow a check or `false` to disable it.
+
+To explain why a checkbox is disabled, return `{ eligible: false, reason: "On hold" }` with short, safe, localized text. A missing or blank reason displays **Unavailable**. The default count reads **2 unavailable**. This example uses `messages.eligibilityLabel` to say **2 on hold** because every unavailable order has the same reason.
+
+The rule applies to checkboxes, keyboard gestures and grid commands. **Check all eligible** and **Uncheck all eligible** act on the current result and preserve checks outside the filter. Group and header checks include only eligible matches. Shift-click skips orders on hold between two eligible orders. Shift-clicking an order on hold leaves the checks and anchor unchanged. When no matches are eligible, the group and header checkboxes are empty and disabled.
+
+[Batch drafts](/docs/grid/editing#batch-editing) leave checks unchanged. Saving a hold removes the check even if a filter hides the order. Releasing the hold or undoing the change leaves the order unchecked. Controlled grids also remove invalid checks without calling `onCheckedRowsChange`. Subscribe with `grid.subscribe` and read the latest settled `grid.checkedRows` before acting.
+
+Pin the group column with `groupColumn={{ pinned: "left" }}` to keep the reason alongside the order. Otherwise the grid reserves at least 96 pixels for the checkbox column with groups or 136 pixels on a flat table.
+
+Increase `generation` before changing the rule’s meaning, including values it reads from a closure. Adding or removing the rule clears all checks. If the rule throws or returns a promise or an invalid value, the grid stops checking. **Retry** starts with no checks.
+
+The rule controls only which rows the user can check. Reading, editing, cell selection and report totals have their own scope. Authorize each action independently.
+
 ### Read and control matching checks
 
 Read `grid.checkedRows` from the handle passed to `onGridReady`. It can be `undefined` when matching checks are unavailable. Subscribe with `grid.subscribe` for changes to the counts as the view changes.
 
 - `checked` counts all checks. `matching` counts checked records matching the current filters and includes `collapsed`, the matching checks inside closed groups. Subtract `matching` from `checked` for the filtered-out count. `total` counts all matching records, checked or unchecked.
-- Use `ids.has(orderId)` for membership. Iterate `ids` only when you need the full set. `group(groupId)` returns that branch’s checked and matching totals.
+- `eligible` counts matching records that can be checked. Without a rule it equals `total`. Subtract `eligible` from `total` for the unavailable count.
+- Use `ids.has(orderId)` for membership. Iterate `ids` only when you need the full set. `group(groupId)` returns that branch’s `checked`, `eligible` and `total` counts.
 - Use `grid.toggleMatchingGroup(groupId)`, `grid.toggleAllMatching()`, `grid.toggleRowSelection(orderId)` and `grid.clearChecks()` for commands. Get the current group ID from the [group row](/docs/grid/grouping#indexed-group-rows). A display label can occur in multiple paths.
 
 To control checks, start with `null` and echo the proposed opaque value to accept a gesture.

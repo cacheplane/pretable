@@ -2352,6 +2352,7 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
         readonly identity: object;
         readonly model: object;
         readonly revision: number;
+        readonly savedRevision: number;
         joinedRevision(id: TRowId): number | undefined;
         readonly capacity: number;
         readonly depth: number;
@@ -2359,6 +2360,10 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
         visibleGroups(): Iterable<PretableGroupId>;
         slotOf(rowId: TRowId): number | undefined;
         idAt(slot: number): TRowId | undefined;
+        recordAt(slot: number): PretableDataRow<TRow, TRowId> | undefined;
+        readonly queryIdentity: object;
+        readonly chunkSize: number;
+        chunkIdentity(slot: number): object | undefined;
         matches(slot: number): boolean;
         ancestors(slot: number): readonly PretableGroupId[];
         visible(slot: number): boolean;
