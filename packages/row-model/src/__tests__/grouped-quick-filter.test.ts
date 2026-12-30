@@ -231,7 +231,7 @@ test.each([false, true])(
   },
 );
 
-test("only opted-in built-in groups use a single draft at ingest", () => {
+test("grouped ingest uses a single draft without custom aggregates, with or without Quick Filter", () => {
   const draft = vi.spyOn(groups, "createGroupIndexBuildDraft");
   try {
     const rows = [
@@ -239,14 +239,21 @@ test("only opted-in built-in groups use a single draft at ingest", () => {
       { id: 2, team: "A", rank: 2, label: "yes" },
       { id: 3, team: "A", rank: 3, label: "yes" },
     ];
-    const { model: disabled } = createInstrumentedLocalRowModel({
-      rows,
-      columns,
-      query,
-    });
-    disabled.dispose();
     fixture(false).model.dispose();
     expect(draft).not.toHaveBeenCalled();
+    for (const rank of [
+      helper.accessor("rank", { type: "number" }),
+      columns[1],
+    ]) {
+      const { model } = createInstrumentedLocalRowModel({
+        rows,
+        columns: [columns[0], rank],
+        query,
+      });
+      expect(draft).toHaveBeenCalledTimes(1);
+      draft.mockClear();
+      model.dispose();
+    }
     for (const aggregateFilteredRows of [true, false]) {
       const { model } = createInstrumentedLocalRowModel({
         rows,
@@ -263,6 +270,7 @@ test("only opted-in built-in groups use a single draft at ingest", () => {
           columns: [{ id: "label", source: "display" }],
         },
       });
+      expect(draft).toHaveBeenCalledTimes(1);
       const held = model.getState().snapshot;
       expect(held.matchingRowCount).toBe(2);
       expect(held.firstDataRow()?.rowId).toBe(3);
@@ -272,10 +280,44 @@ test("only opted-in built-in groups use a single draft at ingest", () => {
         childCount: 2,
         aggregates: { rank: aggregateFilteredRows ? 6 : 5 },
       });
+      expect(draft).toHaveBeenCalledTimes(1);
+      draft.mockClear();
       model.dispose();
     }
-    expect(draft).toHaveBeenCalledTimes(2);
   } finally {
+    draft.mockRestore();
+  }
+});
+
+test("setRows rebuilds groups persistently after a same-reference rank change", () => {
+  const draft = vi.spyOn(groups, "createGroupIndexBuildDraft");
+  const persistent = vi.spyOn(groups, "createGroupIndex");
+  try {
+    const mutable = Object.preventExtensions({
+      id: 1,
+      team: "A",
+      rank: 1,
+      label: "yes",
+    });
+    const other = { id: 2, team: "A", rank: 2, label: "no" };
+    const { model } = createInstrumentedLocalRowModel({
+      rows: [mutable, other],
+      columns,
+      query,
+      initialExpansion: { kind: "expanded" },
+    });
+    expect(model.getState().snapshot.firstDataRow()?.rowId).toBe(2);
+    expect(draft).toHaveBeenCalledTimes(1);
+    mutable.rank = 3;
+    model.setRows([mutable, other]);
+    const snapshot = model.getState().snapshot;
+    expect(snapshot.firstDataRow()?.rowId).toBe(1);
+    expect(snapshot.rowAt(0)).toMatchObject({ aggregates: { rank: 5 } });
+    expect(persistent).toHaveBeenCalledTimes(1);
+    expect(draft).toHaveBeenCalledTimes(1);
+    model.dispose();
+  } finally {
+    persistent.mockRestore();
     draft.mockRestore();
   }
 });

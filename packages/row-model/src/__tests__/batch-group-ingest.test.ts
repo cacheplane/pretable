@@ -14,9 +14,14 @@ const query = {
   filters: [{ columnId: "amount", operator: "gte", value: 4 }],
 } as const;
 
-test.each([false, true])(
-  "immutable batch rows order built-in groups once at ingest and preserve membership (all=%s)",
-  (aggregateFilteredRows) => {
+test.each([
+  { batch: false, aggregateFilteredRows: false },
+  { batch: false, aggregateFilteredRows: true },
+  { batch: true, aggregateFilteredRows: false },
+  { batch: true, aggregateFilteredRows: true },
+])(
+  "built-in groups are ordered once and match incremental inserts (batch=$batch, all=$aggregateFilteredRows)",
+  ({ batch, aggregateFilteredRows }) => {
     const compare = vi.fn((a: number, b: number) => a - b);
     const options = {
       rows,
@@ -33,10 +38,15 @@ test.each([false, true])(
       aggregateFilteredRows,
       initialExpansion: { kind: "collapsed" },
     } as const;
-    const expected = createLocalRowModel(options);
-    const batch = { ...options, ɵimmutableBatchRows: true };
+    // Transaction inserts build the reference through the persistent updater,
+    // independently of the builder used at startup.
+    const expected = createLocalRowModel({ ...options, rows: [] });
+    expected.applyTransaction({ add: rows });
     compare.mockClear();
-    const actual = createLocalRowModel(batch);
+    const actual = createLocalRowModel({
+      ...options,
+      ɵimmutableBatchRows: batch,
+    });
     // Four markets with two teams each. Only the twelve finished group
     // nodes need ordering, regardless of how many rows belong to each.
     expect(compare.mock.calls.length).toBeLessThan(12 * 4);
@@ -61,32 +71,36 @@ test.each([false, true])(
   },
 );
 
-test("immutable batch rows preserve custom aggregate callback order at construction", () => {
-  const values: number[] = [];
-  const options = {
-    rows: rows.slice(0, 24),
-    columns: [
-      column.accessor("market", { type: "number" }),
-      column.accessor("team", { type: "number" }),
-      column.accessor("amount", {
-        type: "number",
-        aggregate: {
-          init: () => 0,
-          accumulate: (a: number, value: number) => a + value,
-          merge: (a: number, b: number) => a + b,
-          finalize: (value: number) => {
-            values.push(value);
-            return value;
+test.each([false, true])(
+  "custom aggregates finalize each team then its market at construction (batch=%s)",
+  (batch) => {
+    const values: number[] = [];
+    const options = {
+      rows: [
+        { id: 1, market: 0, team: 1, amount: 4 },
+        { id: 2, market: 0, team: 0, amount: 8 },
+        { id: 3, market: 0, team: 0, amount: 5 },
+      ],
+      ɵimmutableBatchRows: batch,
+      columns: [
+        column.accessor("market", { type: "number" }),
+        column.accessor("team", { type: "number" }),
+        column.accessor("amount", {
+          type: "number",
+          aggregate: {
+            init: () => 0,
+            accumulate: (a: number, value: number) => a + value,
+            merge: (a: number, b: number) => a + b,
+            finalize: (value: number) => {
+              values.push(value);
+              return value;
+            },
           },
-        },
-      }),
-    ],
-    query,
-  } as const;
-  createLocalRowModel(options);
-  const expected = values.splice(0);
-  expect(expected.length).toBeGreaterThan(0);
-  const batch = { ...options, ɵimmutableBatchRows: true };
-  createLocalRowModel(batch);
-  expect(values).toEqual(expected);
-});
+        }),
+      ],
+      query,
+    } as const;
+    createLocalRowModel(options);
+    expect(values).toEqual([4, 4, 8, 12, 13, 17]);
+  },
+);

@@ -858,7 +858,7 @@ export function createLocalRowModel<
     queryPlan,
     aggregateFilteredRows,
     initialExpansion.overrides,
-    { quickFilterEnabled: grant !== undefined, immutableBatchRows },
+    { initialBuild: true },
   );
   let root: RevisionRoot<TRow, TRowId, TColumns> = Object.freeze({
     revision: 0,
