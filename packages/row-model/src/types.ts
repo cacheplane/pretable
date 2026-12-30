@@ -118,6 +118,8 @@ export interface PretableRowModelSnapshot<
     readonly identity: object;
     readonly model: object;
     readonly revision: number;
+    /** Count saved data commits separately from query and expansion revisions. */
+    readonly savedRevision: number;
     /** Detect removal and reinsertion even across skipped snapshots. */
     joinedRevision(id: TRowId): number | undefined;
     readonly capacity: number;
@@ -126,6 +128,12 @@ export interface PretableRowModelSnapshot<
     visibleGroups(): Iterable<PretableGroupId>;
     slotOf(rowId: TRowId): number | undefined;
     idAt(slot: number): TRowId | undefined;
+    /** Saved leaf, including records outside the committed filter. */
+    recordAt(slot: number): PretableDataRow<TRow, TRowId> | undefined;
+    /** Opaque tokens for comparing two immutable reports without scanning shared chunks. */
+    readonly queryIdentity: object;
+    readonly chunkSize: number;
+    chunkIdentity(slot: number): object | undefined;
     matches(slot: number): boolean;
     /** Innermost first, also for filtered records. */
     ancestors(slot: number): readonly PretableGroupId[];

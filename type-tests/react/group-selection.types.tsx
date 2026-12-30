@@ -2,11 +2,13 @@ import {
   createColumnHelper,
   createLocalRowModel,
   type PretableRemoteModel,
+  type PretableGroupId,
 } from "@pretable/core";
 import {
   Pretable,
   PretableSurface,
   type RowSelectionColumnConfig,
+  type PretableSurfaceSharedProps,
   type PretableCheckedRowsValue,
   type PretableCheckedRowsChange,
   type PretableGroupSelection,
@@ -108,3 +110,94 @@ declare const remoteModel: PretableRemoteModel<Order, typeof columns>;
 <Pretable {...common} remoteModel={remoteModel} columns={columns} />;
 // @ts-expect-error Managed remote surfaces cannot enable matching local data.
 <PretableSurface {...common} remoteModel={remoteModel} columns={columns} />;
+
+declare const branchId: PretableGroupId;
+<Pretable
+  {...common}
+  rows={rows}
+  columns={columns}
+  rowSelectionColumn={{
+    ...rowSelectionColumn,
+    eligibility: ({ row, rowId }) => {
+      const typed: number = rowId;
+      // @ts-expect-error The rule sees a read-only saved record.
+      row.region = "East";
+      return row.id === typed ? true : { eligible: false, reason: "On hold" };
+    },
+  }}
+  onGridReady={(grid) => {
+    const count: number | undefined = grid.checkedRows?.eligible;
+    const branch: number | undefined =
+      grid.checkedRows?.group(branchId).eligible;
+    void [count, branch];
+  }}
+/>;
+<PretableSurface
+  {...common}
+  model={model}
+  rowSelectionColumn={{
+    ...rowSelectionColumn,
+    eligibility: ({ row, rowId }) => row.id === rowId && row.region === "West",
+  }}
+/>;
+interface ExtendedSelectionColumn extends RowSelectionColumnConfig {
+  label: string;
+}
+const extended: ExtendedSelectionColumn = {
+  ...rowSelectionColumn,
+  label: "Orders",
+};
+<PretableSurface
+  {...common}
+  rows={rows}
+  columns={columns}
+  rowSelectionColumn={extended}
+/>;
+type SelectionColumn = NonNullable<
+  PretableSurfaceSharedProps<Order>["rowSelectionColumn"]
+>;
+// @ts-expect-error Eligibility requires matching checks.
+const missingGrant: SelectionColumn = {
+  enabled: true,
+  eligibility: () => true,
+};
+const asyncRule: SelectionColumn = {
+  ...rowSelectionColumn,
+  // @ts-expect-error An eligibility decision must be synchronous.
+  eligibility: async () => true,
+};
+const invalidDecision: SelectionColumn = {
+  ...rowSelectionColumn,
+  // @ts-expect-error Only true can admit a record.
+  eligibility: () => ({ eligible: true }),
+};
+void [missingGrant, asyncRule, invalidDecision];
+
+const keyedRows = [{ key: "ORD", onHold: false }];
+<PretableSurface
+  ariaLabel="Orders"
+  viewportHeight={320}
+  rows={keyedRows}
+  columns={[{ id: "onHold", type: "boolean" }]}
+  getRowId={(row) => row.key}
+  rowSelectionColumn={{
+    ...rowSelectionColumn,
+    eligibility: ({ row, rowId }) => {
+      const key: string = rowId;
+      return row.onHold || key !== row.key
+        ? { eligible: false, reason: "On hold" }
+        : true;
+    },
+  }}
+/>;
+<Pretable
+  {...common}
+  model={model}
+  rowSelectionColumn={{
+    ...rowSelectionColumn,
+    eligibility: ({ row, rowId }) => {
+      const id: number = rowId;
+      return row.id === id;
+    },
+  }}
+/>;

@@ -11,6 +11,13 @@ import {
   prepareChecks,
 } from "../packages/react/src/group-selection/engine";
 
+import {
+  eligibilityFixture,
+  eligibilityRetention,
+  policies,
+  shapes,
+} from "./bench-group-selection-eligibility";
+
 type Order = { id: number; market: string; desk: number };
 const c = createColumnHelper<Order>();
 const columns = [
@@ -266,38 +273,54 @@ async function retention() {
   model.dispose();
 }
 
+const smoke = process.argv.includes("--smoke");
+const eligibilityOnly = process.argv.includes("--eligibility");
 const args = process.argv
   .slice(2)
-  .filter((arg) => arg !== "--correctness-only");
-if (args.length === 1 && args[0] === "--retention") await retention();
-else if (args.length) {
-  assert.equal(args.length, 2);
-  assert(sizes.includes(Number(args[0])) && modes.includes(args[1]!));
-  await fixture(Number(args[0]), args[1]!);
+  .filter(
+    (arg) => !["--correctness-only", "--smoke", "--eligibility"].includes(arg),
+  );
+if (args.length === 1 && args[0] === "--retention") {
+  if (eligibilityOnly) await eligibilityRetention();
+  else await retention();
+} else if (args.length) {
+  const [size, mode, policy] = args;
+  assert(sizes.includes(Number(size)));
+  if (eligibilityOnly) {
+    assert(
+      args.length === 3 && shapes.includes(mode!) && policies.includes(policy!),
+    );
+    await eligibilityFixture(Number(size), mode!, policy!, diagnostic);
+  } else {
+    assert(args.length === 2 && modes.includes(mode!));
+    await fixture(Number(size), mode!);
+  }
 } else {
   const failed: string[] = [];
-  const gcCase = spawnSync(
-    process.execPath,
-    ["--expose-gc", "--import", "tsx", process.argv[1]!, "--retention"],
-    { stdio: "inherit" },
-  );
-  if (gcCase.status !== 0) failed.push("retention");
-  for (const size of sizes)
-    for (const mode of modes) {
-      const child = spawnSync(
-        process.execPath,
-        [
-          "--max-old-space-size=8192",
-          "--import",
-          "tsx",
-          process.argv[1]!,
-          String(size),
-          mode,
-          ...(diagnostic ? ["--correctness-only"] : []),
-        ],
-        { stdio: "inherit" },
-      );
-      if (child.status !== 0) failed.push(`${size} ${mode}`);
-    }
+  function run(...params: string[]) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        params.includes("--retention")
+          ? "--expose-gc"
+          : "--max-old-space-size=8192",
+        "--import",
+        "tsx",
+        process.argv[1]!,
+        ...params,
+        ...(diagnostic ? ["--correctness-only"] : []),
+      ],
+      { stdio: "inherit" },
+    );
+    if (child.status !== 0) failed.push(params.join(" "));
+  }
+  if (!eligibilityOnly) run("--retention");
+  run("--eligibility", "--retention");
+  for (const size of smoke ? sizes.slice(0, 1) : sizes) {
+    if (!eligibilityOnly) for (const mode of modes) run(String(size), mode);
+    for (const shape of shapes)
+      for (const policy of policies)
+        run("--eligibility", String(size), shape, policy);
+  }
   assert.deepEqual(failed, []);
 }

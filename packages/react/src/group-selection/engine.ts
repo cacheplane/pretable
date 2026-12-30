@@ -6,12 +6,21 @@ import {
   type PretableRowModelSnapshot,
 } from "@pretable-internal/row-model";
 
+import {
+  allows,
+  COUNT_BYTES,
+  decide,
+  evaluate,
+  localChanges,
+  SMALL_BRANCH,
+  type Decisions,
+  type EligibilityRule,
+  type Source,
+} from "./eligibility";
+
 type Report<Id extends PretableRowId> = Pick<
   PretableRowModelSnapshot<object, Id, never>,
   "ɵgroupSelection"
->;
-type Source<Id extends PretableRowId> = NonNullable<
-  Report<Id>["ɵgroupSelection"]
 >;
 
 export type CheckAction<Id extends PretableRowId> =
@@ -24,7 +33,14 @@ export type CheckAction<Id extends PretableRowId> =
       readonly excludedIds?: Iterable<Id>;
     }
   | { readonly kind: "clear" }
-  | { readonly kind: "report"; readonly snapshot: Report<Id> };
+  | {
+      readonly kind: "report";
+      readonly snapshot: Report<Id>;
+      /** Supplied when initializing a new grant. */
+      readonly eligibility?: EligibilityRule<Id>;
+      /** Intervening saved reports superseded before reconciliation finished. */
+      readonly through?: readonly Report<Id>[];
+    };
 
 export interface CheckPreparation<Id extends PretableRowId> {
   /** One cooperative turn. Only a completed, immutable result is returned. */
@@ -46,9 +62,7 @@ const MIB = 1024 * 1024;
 // nodes, references and iterator stacks. Source indexes already belong to the
 // model. Charge shared pages and counts to both old and proposed values.
 const PAGE_BYTES = WORDS * 4 + 256;
-const COUNT_BYTES = 384;
 const VALUE_BYTES = 2048;
-const SMALL_BRANCH = 512;
 
 interface Page {
   readonly bits: Uint32Array;
@@ -57,6 +71,7 @@ interface Page {
 
 interface State<Id extends PretableRowId> {
   readonly source: Source<Id>;
+  readonly decisions?: Decisions<Id>;
   readonly pages: readonly (Page | undefined)[];
   readonly allocated: number;
   readonly counts: PersistentMap<PretableGroupId, number>;
@@ -71,9 +86,13 @@ function requireSource<Id extends PretableRowId>(report: Report<Id>) {
   return report.ɵgroupSelection;
 }
 
-function empty<Id extends PretableRowId>(source: Source<Id>): State<Id> {
+function empty<Id extends PretableRowId>(
+  source: Source<Id>,
+  decisions?: Decisions<Id>,
+): State<Id> {
   return {
     source,
+    decisions,
     pages: [],
     allocated: 0,
     counts: createPersistentMap<PretableGroupId, number>(),
@@ -155,11 +174,9 @@ export class CheckedRows<Id extends PretableRowId> {
   constructor(state: State<Id>) {
     this.#state = state;
     this.ids = new CheckedIds(state);
-    this.retainedBytes = bytes(
-      state.pages.length,
-      state.allocated,
-      state.counts.size,
-    );
+    this.retainedBytes =
+      bytes(state.pages.length, state.allocated, state.counts.size) +
+      (state.decisions?.bytes ?? 0);
     Object.freeze(this);
   }
 
@@ -173,18 +190,45 @@ export class CheckedRows<Id extends PretableRowId> {
     return this.#state.source.total();
   }
 
+  get eligible() {
+    return this.#state.decisions?.eligible ?? this.total;
+  }
+  isEligible(id: Id) {
+    const { source, decisions } = this.#state;
+    const slot = source.slotOf(id);
+    return slot !== undefined && (!decisions || allows(decisions.bits, slot));
+  }
+  reason(id: Id) {
+    const { source, decisions } = this.#state;
+    if (!decisions) return;
+    const slot = source.slotOf(id);
+    if (slot === undefined || allows(decisions.bits, slot)) return;
+    const reason = evaluate(decisions.rule, source.recordAt(slot)!);
+    return reason === true ? undefined : reason;
+  }
+
   group(groupId: PretableGroupId) {
-    const { source, counts, pages, matching } = this.#state;
+    const { source, counts, pages, matching, decisions } = this.#state;
     const total = source.total(groupId);
     // Tiny groups are bounded reads. A report with one heading per record
     // therefore does not need a million persistent counters.
     let checked = counts.get(groupId) ?? 0;
-    if (matching && total && total <= SMALL_BRANCH) {
+    let eligible = decisions?.counts.get(groupId) ?? 0;
+    if ((matching || decisions) && total && total <= SMALL_BRANCH) {
       for (const slot of source.matchingSlots(groupId)) {
         if (hasSlot(pages, slot)) checked++;
+        if (decisions && allows(decisions.bits, slot)) eligible++;
       }
     }
-    return { checked, total };
+    if (decisions) return { checked, total, eligible };
+    // Keep the exact enumerable shape for consumers of unrestricted checks.
+    return Object.defineProperty({ checked, total }, "eligible", {
+      value: total,
+    }) as {
+      checked: number;
+      total: number;
+      eligible: number;
+    };
   }
 
   static prepare<Id extends PretableRowId>(
@@ -199,7 +243,13 @@ export class CheckedRows<Id extends PretableRowId> {
         : previous.source;
     const budget = {
       peakBytes: current.retainedBytes,
-      transientBytes: 32768 + 4096 * source.depth,
+      // Include the bounded changed-slot list and intermediate report handles.
+      transientBytes:
+        32768 +
+        4096 * source.depth +
+        (action.kind === "report" && (action.eligibility || previous.decisions)
+          ? 4096 + 8 * (action.through?.length ?? 0)
+          : 0),
     };
     const storage = Math.min(
       limits?.storageBytes ?? Infinity,
@@ -232,15 +282,27 @@ export function createCheckedRows<Id extends PretableRowId>(
 }
 export const prepareChecks = CheckedRows.prepare;
 
+function skippedSave<Id extends PretableRowId>(
+  before: Source<Id>,
+  after: Source<Id>,
+) {
+  return (
+    before.model === after.model &&
+    after.savedRevision > before.savedRevision + 1
+  );
+}
+
 function* prepare<Id extends PretableRowId>(
   current: CheckedRows<Id>,
   previous: State<Id>,
   source: Source<Id>,
   action: CheckAction<Id>,
   reserve: (next: number) => void,
-): Generator<void, CheckedRows<Id>> {
+): Generator<void | "rule", CheckedRows<Id>> {
   if (
     action.kind === "report" &&
+    !action.through?.length &&
+    (!action.eligibility || previous.decisions) &&
     previous.source.identity === source.identity
   ) {
     // Disclosure leaves all bindings and matching counts unchanged. A closed
@@ -258,14 +320,35 @@ function* prepare<Id extends PretableRowId>(
     }
     return new CheckedRows({ ...previous, source, collapsed });
   }
+  let decisions = previous.decisions;
+  let changes: number[] | undefined;
+  const through = action.kind === "report" ? action.through : undefined;
+  const length = Math.ceil(source.capacity / PAGE_SLOTS);
+  if (action.kind === "report" && (decisions || action.eligibility)) {
+    reserve(current.retainedBytes);
+    if (decisions && !through?.length)
+      changes = yield* localChanges(previous.source, source);
+    const retained = changes
+      ? bytes(length, previous.allocated, previous.counts.size)
+      : bytes(length, 0, 0);
+    decisions = yield* decide(
+      decisions?.rule ?? action.eligibility!,
+      source,
+      previous.source,
+      decisions,
+      changes,
+      (next) => reserve(retained + next),
+    );
+  }
   const reset =
-    action.kind === "report" ||
+    (action.kind === "report" && !changes) ||
     action.kind === "replace" ||
     action.kind === "clear";
-  const base = reset ? empty(source) : previous;
+  const base = reset ? empty(source, decisions) : previous;
   let { size, matching, collapsed, allocated } = base;
-  const length = Math.ceil(source.capacity / PAGE_SLOTS);
-  reserve(bytes(length, allocated, base.counts.size));
+  const charge = (groups: number) =>
+    reserve(bytes(length, allocated, groups) + (decisions?.bytes ?? 0));
+  charge(base.counts.size);
   if (action.kind === "clear")
     return previous.size ? new CheckedRows(base) : current;
   const counts = base.counts.asTransient();
@@ -277,7 +360,8 @@ function* prepare<Id extends PretableRowId>(
     const index = Math.floor(slot / PAGE_SLOTS);
     let page = pages[index];
     if (!page) {
-      reserve(bytes(length, ++allocated, counts.size));
+      allocated++;
+      charge(counts.size);
       page = pages[index] = { bits: new Uint32Array(WORDS), size: 0 };
     } else if (page === base.pages[index]) {
       page = pages[index] = { bits: page.bits.slice(), size: page.size };
@@ -293,14 +377,18 @@ function* prepare<Id extends PretableRowId>(
     return delta;
   }
 
-  function adjust(path: readonly PretableGroupId[], delta: number) {
+  function adjust(
+    path: readonly PretableGroupId[],
+    delta: number,
+    report = source,
+  ) {
     if (!delta) return;
     matching += delta;
-    if (!path.every(source.expanded)) collapsed += delta;
+    if (!path.every(report.expanded)) collapsed += delta;
     for (const id of path) {
       if (source.total(id) <= SMALL_BRANCH) continue;
       const old = counts.get(id) ?? 0;
-      if (!old) reserve(bytes(length, allocated, counts.size + 1));
+      if (!old) charge(counts.size + 1);
       if (old + delta === 0) counts.delete(id);
       else counts.set(id, old + delta);
     }
@@ -318,23 +406,38 @@ function* prepare<Id extends PretableRowId>(
       delta = 0;
     };
     for (const slot of source.matchingSlots(groupId, enter)) {
-      delta +=
-        checked === undefined
-          ? Number(hasSlot(pages, slot))
-          : write(slot, checked);
+      if (checked === undefined) delta += Number(hasSlot(pages, slot));
+      else if (!decisions || allows(decisions.bits, slot))
+        delta += write(slot, checked);
       if (++units % 32 === 0) yield;
     }
     adjust(path, delta);
   }
 
-  if (action.kind === "matching") {
+  if (changes && decisions) {
+    const old = previous.source;
+    for (const slot of changes) {
+      if (hasSlot(pages, slot)) {
+        if (old.matches(slot)) adjust(old.ancestors(slot), -1, old);
+        const id = old.idAt(slot)!;
+        if (
+          !allows(decisions.bits, slot) ||
+          source.slotOf(id) !== slot ||
+          (source.joinedRevision(id) ?? 0) > old.revision
+        )
+          write(slot, false);
+        else if (source.matches(slot)) adjust(source.ancestors(slot), 1);
+      }
+      yield;
+    }
+  } else if (action.kind === "matching") {
     const { groupId } = action;
-    const { checked, total } =
+    const { checked, eligible } =
       groupId === undefined
-        ? { checked: matching, total: source.total() }
+        ? { checked: matching, eligible: current.eligible }
         : current.group(groupId);
-    if (!total) return current;
-    const remove = total > 0 && checked === total;
+    if (!eligible) return current;
+    const remove = eligible > 0 && checked === eligible;
     yield* visitMatches(groupId, !remove);
   } else {
     const ids =
@@ -355,7 +458,41 @@ function* prepare<Id extends PretableRowId>(
         slot !== undefined &&
         (slot >= previous.source.capacity ||
           (source.joinedRevision(id) ?? 0) > previous.source.revision);
-      if (slot !== undefined && !replaced) {
+      let admitted =
+        slot !== undefined &&
+        !replaced &&
+        (!decisions || allows(decisions.bits, slot));
+      if (
+        admitted &&
+        decisions &&
+        action.kind === "report" &&
+        (through?.length || skippedSave(previous.source, source))
+      ) {
+        // Cancellation may have interrupted a hold followed by Undo. Inspect
+        // observed intermediate states. Across missing saves, only unchanged
+        // records have proof of continuity.
+        let prior = previous.source;
+        let record = prior.recordAt(prior.slotOf(id)!)!;
+        const latest = source.recordAt(slot!)!;
+        for (const report of through ?? []) {
+          const interim = requireSource(report);
+          const at = interim.slotOf(id);
+          const next = at === undefined ? undefined : interim.recordAt(at);
+          if (!next || (record !== next && skippedSave(prior, interim))) {
+            admitted = false;
+            break;
+          }
+          if (record !== next && next !== latest) {
+            admitted = evaluate(decisions.rule, next) === true;
+            yield "rule";
+            if (!admitted) break;
+          } else if (++units % 16 === 0) yield;
+          record = next;
+          prior = interim;
+        }
+        if (record !== latest && skippedSave(prior, source)) admitted = false;
+      }
+      if (slot !== undefined && admitted) {
         const delta = write(
           slot,
           action.kind !== "leaf" || !hasSlot(pages, slot),
@@ -396,6 +533,7 @@ function* prepare<Id extends PretableRowId>(
   }
   return new CheckedRows({
     source,
+    decisions,
     pages,
     allocated,
     counts: counts.freeze(),
@@ -408,7 +546,7 @@ function* prepare<Id extends PretableRowId>(
 // Drop the generator (including its old report) on completion, error or
 // cancellation. The result captures only the new source and immutable pages.
 function schedule<Id extends PretableRowId>(
-  iterator: Generator<void, CheckedRows<Id>>,
+  iterator: Generator<void | "rule", CheckedRows<Id>>,
   accounting: { peakBytes: number; transientBytes: number },
 ): CheckPreparation<Id> {
   let work: typeof iterator | undefined = iterator;
@@ -426,13 +564,18 @@ function schedule<Id extends PretableRowId>(
       if (!work) throw new Error("Selection preparation is no longer active.");
       const deadline = performance.now() + 3;
       try {
-        for (let chunk = 0; chunk < 256; chunk++) {
+        // Keep the old 256-chunk ceiling for ordinary work. Rule calls
+        // check the deadline individually without forcing a timer every 256
+        // records. The work cap also bounds turns when the clock is frozen.
+        let remaining = 256 * 32;
+        while (remaining > 0) {
           const next = work.next();
           if (!work) throw new Error("Selection preparation cancelled.");
           if (next.done) {
             work = undefined;
             return next.value;
           }
+          remaining -= next.value === "rule" ? 1 : 32;
           if (performance.now() >= deadline) break;
         }
         return undefined;

@@ -1067,6 +1067,52 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
   }
+  /* Keep the axis of the pinned checks fixed. Reasons and longer counts
+     participate in the grid's intrinsic row-height measurement. */
+  :where([data-pretable-has-reason]) {
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+    gap: 3px;
+    white-space: normal;
+    line-height: 1.3;
+  }
+  :where([data-pretable-has-reason][data-pretable-row-select-cell]) {
+    align-items: center;
+    padding-block: 8px;
+    padding-inline: 6px;
+    gap: 8px;
+    text-align: center;
+  }
+  :where([data-pretable-check-reason]) {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    color: var(--pretable-text-cell);
+    font-size: 0.9em;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: default;
+  }
+  :where([data-pretable-check-reason] svg) {
+    align-self: center;
+    flex: none;
+  }
+  :where([data-pretable-eligibility] [data-pretable-checked-count]) {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 57%;
+    white-space: normal;
+    text-align: end;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    font-size: 0.9em;
+  }
+  :where([data-pretable-eligibility] [data-pretable-group-label]) {
+    flex-shrink: 0;
+    max-inline-size: 32%;
+  }
   :where([data-pretable-checked-row] [data-pretable-cell]) {
     background-image: linear-gradient(
       var(--pretable-selection-bg),
@@ -2764,6 +2810,16 @@
      against each other, and inside this block they are honoured rather than
      forced away. */
   @media (forced-colors: active) {
+    :where([data-pretable-check-reason]) {
+      color: CanvasText;
+    }
+    :where(
+      [data-pretable-eligibility] [data-pretable-matching-check]:disabled
+    ) {
+      color: GrayText;
+      border-color: GrayText;
+      opacity: 1;
+    }
     :where([data-pretable-checks-actions] button[aria-disabled="true"]) {
       color: GrayText;
     }

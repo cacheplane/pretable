@@ -1,7 +1,39 @@
 import { createElement, useLayoutEffect, useRef } from "react";
 import type { PretableRowId } from "@pretable/core";
 import { usePretableComponents } from "../components/context";
+import type { eligibilityLabels } from "../messages";
 import type { CheckLabel, PretableCheckedRows } from "./use-checked-rows";
+
+export function CheckReason({ id, reason }: { id: string; reason: string }) {
+  return (
+    <span
+      id={id}
+      data-pretable-check-reason=""
+      dir="auto"
+      aria-hidden="true"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
+        <rect x="3" y="7" width="10" height="7" rx="1.5" />
+        <path d="M5 7V5a3 3 0 0 1 6 0v2" />
+      </svg>
+      {reason}
+    </span>
+  );
+}
 
 export function MatchingCheckbox({
   kind,
@@ -26,7 +58,7 @@ export function MatchingCheckbox({
       site={kind === "all" ? "row-select-all" : "row-select"}
       aria-label={name}
       aria-description={description}
-      aria-keyshortcuts={kind === "all" ? undefined : "Shift+Space"}
+      aria-keyshortcuts={kind === "all" || !total ? undefined : "Shift+Space"}
       data-pretable-group-check={kind === "group" ? "" : undefined}
       data-pretable-matching-check=""
       data-pretable-row-select={kind === "leaf" ? "true" : undefined}
@@ -37,12 +69,15 @@ export function MatchingCheckbox({
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
         event.stopPropagation();
+        if (disabled || !total) return;
         if (event.shiftKey) {
           event.preventDefault();
           toggle(true);
         }
       }}
-      onCheckedChange={() => toggle(false)}
+      onCheckedChange={() => {
+        if (!disabled && total) toggle(false);
+      }}
     />
   );
 }
@@ -50,6 +85,9 @@ export function MatchingCheckbox({
 export function CheckControls<Id extends PretableRowId>({
   checks,
   header,
+  availability,
+  failed,
+  retry,
   label,
   clear,
   all,
@@ -61,6 +99,9 @@ export function CheckControls<Id extends PretableRowId>({
 }: {
   checks: PretableCheckedRows<Id> | undefined;
   header: boolean;
+  availability?: ReturnType<typeof eligibilityLabels>;
+  failed: boolean;
+  retry: () => void;
   label: CheckLabel;
   clear: () => void;
   all: () => void;
@@ -107,16 +148,30 @@ export function CheckControls<Id extends PretableRowId>({
       onHeightChange(0);
     };
   }, [onHeightChange]);
-  const { busy, checked, matching, collapsed, total } = checks ?? {
+  const { busy, checked, matching, collapsed, total, eligible } = checks ?? {
     busy: true,
     checked: 0,
     matching: 0,
     collapsed: 0,
     total: 0,
+    eligible: 0,
   };
-  const status = label({ part: "status", checked, matching, collapsed, total });
-  const detail =
-    message || (!busy && !total ? label({ part: "none" }) : undefined);
+  const status = label({
+    part: "status",
+    checked,
+    matching,
+    collapsed,
+    total,
+    eligible,
+  });
+  const detail = failed
+    ? undefined
+    : message ||
+      (!busy && !total
+        ? label({ part: "none" })
+        : !busy && !eligible
+          ? availability?.none()
+          : undefined);
   return (
     <div
       ref={ref}
@@ -128,20 +183,33 @@ export function CheckControls<Id extends PretableRowId>({
     >
       <span data-pretable-checks-status="">
         <span dir="auto">
-          {progress || (!checks || busy ? label({ part: "busy" }) : status)}
+          {failed
+            ? message
+            : progress || (!checks || busy ? label({ part: "busy" }) : status)}
         </span>
       </span>
       <div data-pretable-checks-actions="">
+        {failed && availability && (
+          <button dir="auto" type="button" onClick={retry}>
+            {availability.retry()}
+          </button>
+        )}
         {header && (
           <button
             dir="auto"
             type="button"
-            aria-disabled={busy || !total}
+            aria-disabled={busy || !eligible}
             onClick={() => {
-              if (!busy && total) all();
+              if (!busy && eligible) all();
             }}
           >
-            {label({ part: "all", remove: !!total && matching === total })}
+            {label({
+              part: "all",
+              remove: !!eligible && matching === eligible,
+              eligible,
+              total,
+              matching,
+            })}
           </button>
         )}
         <button

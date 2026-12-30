@@ -256,7 +256,7 @@ export interface LabeledGridSurfaceBaseProps<TRow extends PretableRow = Pretable
     // (undocumented)
     rows: TRow[];
     // (undocumented)
-    rowSelectionColumn?: PretableSurfaceProps<TRow>["rowSelectionColumn"];
+    rowSelectionColumn?: PretableSurfaceProps<TRow, TRowId>["rowSelectionColumn"];
     // (undocumented)
     selectFocusedRowOnArrowKey?: boolean;
     // (undocumented)
@@ -349,9 +349,9 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
 } & ({
     readonly quickFilter: true;
 } | {
-    readonly rowSelectionColumn: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["rowSelectionColumn"]> & {
-        readonly groupSelection: PretableGroupSelection;
-    };
+    readonly rowSelectionColumn: Extract<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["rowSelectionColumn"], {
+        readonly groupSelection: object;
+    }>;
 } | {
     readonly selectionStatistics: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"]>;
 } | {
@@ -700,9 +700,11 @@ export interface PretableCheckedRows<Id extends PretableRowId> {
     // (undocumented)
     readonly checked: number;
     readonly collapsed: number;
+    readonly eligible: number;
     // (undocumented)
     group(groupId: PretableGroupId): {
         readonly checked: number;
+        readonly eligible: number;
         readonly total: number;
     };
     // (undocumented)
@@ -3589,6 +3591,7 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
         readonly identity: object;
         readonly model: object;
         readonly revision: number;
+        readonly savedRevision: number;
         joinedRevision(id: TRowId): number | undefined;
         readonly capacity: number;
         readonly depth: number;
@@ -3596,6 +3599,10 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
         visibleGroups(): Iterable<PretableGroupId>;
         slotOf(rowId: TRowId): number | undefined;
         idAt(slot: number): TRowId | undefined;
+        recordAt(slot: number): PretableDataRow<TRow, TRowId> | undefined;
+        readonly queryIdentity: object;
+        readonly chunkSize: number;
+        chunkIdentity(slot: number): object | undefined;
         matches(slot: number): boolean;
         ancestors(slot: number): readonly PretableGroupId[];
         visible(slot: number): boolean;
@@ -3985,6 +3992,19 @@ export interface PretableSurfaceMessages {
     dataErrorAnnouncement?: (args: {
         message?: string;
     }) => string;
+    eligibilityLabel?: (args: {
+        part: "reason" | "unavailable" | "count" | "description" | "status" | "all" | "group" | "none" | "settled" | "removed" | "error" | "retry";
+        defaultLabel: string;
+        name?: string;
+        checked?: number;
+        matching?: number;
+        collapsed?: number;
+        eligible?: number;
+        total?: number;
+        unavailable?: number;
+        removed?: number;
+        remove?: boolean;
+    }) => string;
     // (undocumented)
     emptyStateMessage?: () => string;
     exportAnnouncement?: (args: {
@@ -4037,6 +4057,7 @@ export interface PretableSurfaceMessages {
         name?: string;
         action?: "add" | "replace";
         checked?: number;
+        eligible?: number;
         total?: number;
         matching?: number;
         collapsed?: number;
@@ -4412,7 +4433,18 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     renderHeaderCell?: (input: PretableSurfaceHeaderCellRenderInput<TRow, TColumns>) => ReactNode;
     resultMeta?: PretableResultMeta;
     // (undocumented)
-    rowSelectionColumn?: RowSelectionColumnConfig;
+    rowSelectionColumn?: RowSelectionColumnConfig & ({
+        eligibility?: never;
+    } | {
+        groupSelection: PretableGroupSelection;
+        eligibility?: (input: {
+            readonly row: Readonly<TRow>;
+            readonly rowId: TRowId;
+        }) => boolean | {
+            readonly eligible: false;
+            readonly reason?: string;
+        };
+    });
     saveFile?: (file: PretableCsvFile) => void | Promise<void>;
     // (undocumented)
     selectFocusedRowOnArrowKey?: boolean;

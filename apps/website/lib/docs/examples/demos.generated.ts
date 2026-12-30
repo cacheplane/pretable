@@ -72,6 +72,7 @@ import rangeEditingDemo from "../../../content/examples/range-editing/demo";
 import rangeSelectionDemo from "../../../content/examples/range-selection/demo";
 import remoteGroupedDemo from "../../../content/examples/remote-grouped/demo";
 import remoteLiveDemo from "../../../content/examples/remote-live/demo";
+import rowEligibilityDemo from "../../../content/examples/row-eligibility/demo";
 import selectionStatisticsDemo from "../../../content/examples/selection-statistics/demo";
 import serverDataOverviewDemo from "../../../content/examples/server-data-overview/demo";
 import serverQueryOwnershipDemo from "../../../content/examples/server-query-ownership/demo";
@@ -154,6 +155,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "range-selection": rangeSelectionDemo,
   "remote-grouped": remoteGroupedDemo,
   "remote-live": remoteLiveDemo,
+  "row-eligibility": rowEligibilityDemo,
   "selection-statistics": selectionStatisticsDemo,
   "server-data-overview": serverDataOverviewDemo,
   "server-query-ownership": serverQueryOwnershipDemo,

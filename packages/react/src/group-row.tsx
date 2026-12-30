@@ -33,7 +33,13 @@ export interface GroupRowProps<TRow extends PretableRow> {
   columnsById: ReadonlyMap<string, PretableColumn<TRow>>;
   logical?: boolean;
   entryColumn?: string;
-  check?: { control: ReactNode; count: string; description: string };
+  measureRef?: (node: HTMLDivElement | null) => void;
+  check?: {
+    control: ReactNode;
+    count: string;
+    description: string;
+    available: boolean;
+  };
   expanded: boolean;
   focusedColumnId: string | null;
   group: {
@@ -82,6 +88,7 @@ export function GroupRow<TRow extends PretableRow>({
   columnsById,
   check,
   entryColumn,
+  measureRef,
   logical = false,
   expanded,
   focusedColumnId,
@@ -121,6 +128,7 @@ export function GroupRow<TRow extends PretableRow>({
       aria-rowindex={rowIndex + 2 + columnGroupDepth}
       data-pretable-focused={isFocused ? "true" : "false"}
       data-pretable-group-row=""
+      ref={measureRef}
       data-pretable-row-height={height}
       data-pretable-row-id={group.groupId}
       data-pretable-row-index={rowIndex}
@@ -165,7 +173,7 @@ export function GroupRow<TRow extends PretableRow>({
           <div
             aria-description={cellIsFocused ? check?.description : undefined}
             aria-keyshortcuts={
-              cellIsFocused && check ? "Shift+Space" : undefined
+              cellIsFocused && check?.available ? "Shift+Space" : undefined
             }
             data-pretable-row-select-cell={isCheck ? "true" : undefined}
             aria-colindex={plannedCol.index + 1}

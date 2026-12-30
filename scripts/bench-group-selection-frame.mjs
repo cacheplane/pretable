@@ -21,18 +21,25 @@ async function until(predicate, stage) {
   throw Error("Missing " + stage);
 }
 
-globalThis.groupFrame = async function (count, ownership) {
+globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
+  const legacy = policy === "legacy";
+  const flat = policy === "allowed";
+  const sparse = policy === "denied";
+  let matching = sparse ? Math.floor(count / 100) : count;
   const rows = Array.from({ length: count }, (_, id) => ({
     id,
     region: "West",
-    desk: id % 16,
+    desk: policy === "scattered" ? Math.floor(id / 16) : id % 16,
+    ...(!legacy && { held: sparse || (!flat && id % 7 === 1) }),
   }));
   const query = {
-    filters: [],
+    filters: sparse
+      ? [{ columnId: "id", operator: "lt", value: matching }]
+      : [],
     sort: [],
-    rowGroups: [{ columnId: "region" }, { columnId: "desk" }],
+    rowGroups: flat ? [] : [{ columnId: "region" }, { columnId: "desk" }],
   };
-  const initialExpansion = { kind: "collapsed" };
+  const initialExpansion = { kind: sparse ? "expanded" : "collapsed" };
   const c = createColumnHelper();
   const schema = [
     c.accessor("region", { type: "text" }),
@@ -72,7 +79,10 @@ globalThis.groupFrame = async function (count, ownership) {
   let hostWait = 0;
   let proposals = 0;
   const controlled = ownership === "rows";
+  let publish;
   function Orders() {
+    const [data, setData] = useState(source);
+    publish = setData;
     const [checkedRows, accept] = useState(null);
     return createElement(PretableSurface, {
       ...(controlled
@@ -91,7 +101,7 @@ globalThis.groupFrame = async function (count, ownership) {
             },
           }
         : {}),
-      ...source,
+      ...data,
       ariaLabel: "Orders",
       toolPanel: false,
       viewportHeight: 360,
@@ -100,6 +110,10 @@ globalThis.groupFrame = async function (count, ownership) {
       },
       rowSelectionColumn: {
         enabled: true,
+        ...(!legacy && {
+          eligibility: ({ row }) =>
+            row.held ? { eligible: false, reason: "On hold" } : true,
+        }),
         groupSelection: {
           scope: "matching",
           owner: "orders",
@@ -109,38 +123,162 @@ globalThis.groupFrame = async function (count, ownership) {
       },
     });
   }
+  async function cancelGroup() {
+    // Cancel from the rendered control while the first large job is live.
+    group().click();
+    await Promise.resolve();
+    const cancel = Array.from(
+      container.querySelectorAll("[data-pretable-checks-actions] button"),
+    ).find((button) => button.textContent === "Cancel");
+    if (
+      !cancel ||
+      !grid.checkedRows.busy ||
+      !container
+        .querySelector("[data-pretable-checks-status]")
+        ?.textContent.includes("West")
+    )
+      throw Error("No cancellable group progress");
+    cancel.click();
+    if (!legacy) return;
+    await until(() => !grid.checkedRows.busy, "cancelled group");
+    await frame();
+    if (
+      proposals ||
+      grid.checkedRows.checked ||
+      group().getAttribute("aria-checked") !== "false"
+    )
+      throw Error("Cancelled group changed checks");
+  }
+
+  async function measureEligibility() {
+    const header = () =>
+      container.querySelector("[data-pretable-row-select-all]");
+    const allowed = new Set(
+      rows.filter((row) => row.id < matching && !row.held).map((row) => row.id),
+    );
+    const expected = new Set();
+    async function measure(action, invoke) {
+      const checked = expected.size;
+      let visibleMatches = 0;
+      for (const id of expected) if (id < matching) visibleMatches++;
+
+      const state = !visibleMatches
+        ? "false"
+        : visibleMatches === allowed.size
+          ? "true"
+          : "mixed";
+      const correct = (box) =>
+        box?.getAttribute("aria-checked") === state &&
+        box.disabled === !allowed.size;
+      hostWait = 0;
+      const start = performance.now();
+      await invoke();
+      const end = await until(
+        () => {
+          const checks = grid?.checkedRows;
+          return (
+            checks &&
+            !checks.busy &&
+            checks.total === matching &&
+            checks.eligible === allowed.size &&
+            checks.checked === checked &&
+            checks.matching === visibleMatches &&
+            checks.collapsed === (flat || sparse ? 0 : visibleMatches) &&
+            correct(header()) &&
+            (flat || correct(group()))
+          );
+        },
+        policy + " " + action,
+      );
+      const ms = end - start;
+      samples.push({
+        action,
+        ms,
+        hostWait,
+        frameExcludingHostMs: ms - hostWait,
+      });
+      // The full membership check is intentionally outside the frame timer.
+      const { ids } = grid.checkedRows;
+      if (ids.size !== expected.size) throw Error("Incorrect membership size");
+      for (const id of ids)
+        if (!expected.has(id)) throw Error("Unexpected checked order " + id);
+      if (
+        !flat &&
+        !sparse &&
+        container.querySelectorAll("[data-pretable-group-row]").length !== 1
+      )
+        throw Error("Selection expanded a closed group");
+    }
+    await measure("initial", () => root.render(createElement(Orders)));
+    if (sparse) {
+      await measure("blocked", () => {
+        group().click();
+        header().click();
+        grid.toggleRowSelection(0);
+      });
+      if (proposals) throw Error("Proposed an unavailable check");
+      return;
+    }
+    if (!flat) await measure("cancel", cancelGroup);
+    for (const id of allowed) expected.add(id);
+    if (flat) await measure("header", () => header().click());
+    else await measure("group", () => group().click());
+    expected.delete(0);
+    await measure("leaf", () => grid.toggleRowSelection(0));
+    expected.add(0);
+    await measure("complete", () => header().click());
+    expected.delete(0);
+    await measure("replace", () =>
+      grid.setRowSelection({ kind: "all", excludedRowIds: [0] }),
+    );
+    if (!flat) {
+      // ID 2 was accepted before the hold. A release must leave it unchecked.
+      async function save(held) {
+        if (held) {
+          expected.delete(2);
+          allowed.delete(2);
+        } else allowed.add(2);
+        const replacement = controlled
+          ? rows.with(2, { ...rows[2], held })
+          : undefined;
+        await measure(held ? "hold" : "release", () => {
+          if (controlled) publish({ ...source, rows: replacement });
+          else
+            source.model.applyTransaction({
+              update: [{ id: 2, changes: { held } }],
+            });
+        });
+      }
+      await save(true);
+      await save(false);
+      matching = Math.floor(count / 100);
+      for (const id of allowed) if (id >= matching) allowed.delete(id);
+      const filtered = {
+        ...query,
+        filters: [{ columnId: "id", operator: "lt", value: matching }],
+      };
+      await measure("filter", () => {
+        if (controlled) publish((data) => ({ ...data, query: filtered }));
+        else source.model.setQuery(filtered);
+      });
+    }
+    expected.clear();
+    await measure("clear", () => grid.clearChecks());
+    if (controlled && proposals !== 5)
+      throw Error("Unexpected number of proposals");
+  }
   try {
+    if (!legacy) {
+      await measureEligibility();
+      return samples;
+    }
     root.render(createElement(Orders));
     await until(
       () => grid && container.querySelector("[data-pretable-group-row]"),
       "collapsed West",
     );
     if (!group()) throw Error("No group checkbox");
-    {
-      // Cancel from the rendered control while the first large job is live.
-      group().click();
-      await Promise.resolve();
-      const cancel = Array.from(
-        container.querySelectorAll("[data-pretable-checks-actions] button"),
-      ).find((button) => button.textContent === "Cancel");
-      if (
-        !cancel ||
-        !grid.checkedRows.busy ||
-        !container
-          .querySelector("[data-pretable-checks-status]")
-          ?.textContent.includes("West")
-      )
-        throw Error("No cancellable group progress");
-      cancel.click();
-      await until(() => !grid.checkedRows.busy, "cancelled group");
-      await frame();
-      if (
-        proposals ||
-        grid.checkedRows.checked ||
-        group().getAttribute("aria-checked") !== "false"
-      )
-        throw Error("Cancelled group changed checks");
-    }
+    await cancelGroup();
     for (const checked of [true, false, true, false]) {
       const start = performance.now();
       group().click();
