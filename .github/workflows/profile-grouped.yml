@@ -1,0 +1,74 @@
+name: Profile grouped startup
+on:
+  push:
+    branches: [blove/profile-grouped-037]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/profile-grouped.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: [node, rows, model]
+        shape: [flat, few, many]
+        include:
+          - owner: node
+            shape: expanded
+    env:
+      SHAPE: ${{ matrix.shape }}
+      OWNER: ${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git rev-parse HEAD^)" = e2c93c2857ab7c6f8ccb290e2417e17bb002b8cf
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: node scripts/profile-grouped/probe.mjs
+      - if: matrix.owner != 'node'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.owner != 'node'
+        run: node scripts/profile-grouped/browser.mjs "$SHAPE" "$OWNER" 1000000
+      - if: matrix.owner == 'node'
+        run: |
+          for pass in 1 2; do
+            mkdir -p profiles
+            measures=none
+            builders=baseline
+            if [ "$SHAPE" != flat ]; then
+              measures="none sum"
+              builders="baseline draft"
+              if [ "$pass" = 2 ]; then
+                measures="sum none"
+                builders="draft baseline"
+              fi
+            fi
+            for measure in $measures; do
+              for builder in $builders; do
+                node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$builder" "$measure" 1000000
+              done
+              if [ "$SHAPE" != flat ]; then
+                cmp profiles/"$SHAPE"-{baseline,draft}-"$measure"-1000000.txt
+              fi
+            done
+            mv profiles "profiles-$pass"
+          done
+      - if: always() && matrix.owner == 'node'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cpu-${{ matrix.shape }}
+          path: profiles*/
+          retention-days: 14
