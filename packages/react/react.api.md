@@ -3480,7 +3480,7 @@ export interface PretableRowModel<TRow extends object, TRowId extends PretableRo
     // (undocumented)
     expandAll(): PretableMutationResult<TRowId>;
     getColumns(): TColumns;
-    readonly getRowId?: (row: TRow) => TRowId;
+    getRowId?(row: TRow): TRowId;
     // (undocumented)
     getState(): PretableRowModelState<TRow, TRowId, TColumns>;
     // (undocumented)
