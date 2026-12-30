@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.36.0
+
+### Minor Changes
+
+- Add opt-in local batch editing to Pretable and PretableSurface. Review up to 16 cell changes together, resolve conflicts and confirm hidden edits before saving. One Undo or Redo replays the whole batch. Reports, copy and exports use saved values throughout the session. ([#707](https://github.com/cacheplane/pretable/pull/707))
+
+### Patch Changes
+
+- Updated dependencies [[`0c98f04`](https://github.com/cacheplane/pretable/commit/0c98f04f475075b7b43f7a413e9beb8d0d131dd7)]:
+  - @pretable/core@0.36.0
+  - @pretable/ui@0.36.0
+
 ## 0.35.0
 
 ### Minor Changes
