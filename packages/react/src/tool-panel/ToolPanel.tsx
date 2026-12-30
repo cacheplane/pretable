@@ -354,7 +354,7 @@ export function ToolPanel({
         label={railLabel}
         sections={sections}
         activeSection={activeSection}
-        paneId={paneId}
+        paneId={active === undefined ? undefined : paneId}
         tabId={tabId}
         onActiveSectionChange={onActiveSectionChange}
         railRef={railRef}
