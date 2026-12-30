@@ -77,13 +77,19 @@ export function createVisibleIndex<
   queryPlan: CompiledQuery<TColumns>,
   aggregateFilteredRows: boolean,
   overrides: PersistentMap<PretableGroupId, boolean>,
-  options?: { readonly quickFilterEnabled: boolean },
+  options?: {
+    readonly quickFilterEnabled: boolean;
+    readonly immutableBatchRows?: boolean;
+  },
 ): VisibleIndexRoot<TRow, TRowId, TColumns> {
   if (queryPlan.query.rowGroups.length === 0) {
     return createFlatVisibleIndex(records, queryPlan);
   }
   const rows = createFlatVisibleTree<TRow, TRowId, TColumns>(queryPlan);
-  if (options?.quickFilterEnabled && hasOnlyBuiltinAggregates(queryPlan)) {
+  if (
+    (options?.quickFilterEnabled || options?.immutableBatchRows) &&
+    hasOnlyBuiltinAggregates(queryPlan)
+  ) {
     // Ingest has no intermediate readers. Seal once instead of allocating
     // persistent trees and aggregate cells for every intermediate revision.
     const draft = createGroupIndexBuildDraft<TRow, TRowId, TColumns>({

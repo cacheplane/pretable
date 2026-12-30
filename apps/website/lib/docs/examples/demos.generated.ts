@@ -8,6 +8,7 @@ import type { ComponentType } from "react";
 import type { ExampleId } from "./registry.generated";
 
 import asyncCellEditingDemo from "../../../content/examples/async-cell-editing/demo";
+import batchEditingDemo from "../../../content/examples/batch-editing/demo";
 import cellPresentationsDemo from "../../../content/examples/cell-presentations/demo";
 import columnFiltersDemo from "../../../content/examples/column-filters/demo";
 import columnFlexDemo from "../../../content/examples/column-flex/demo";
@@ -89,6 +90,7 @@ import weightedAverageAggregatorDemo from "../../../content/examples/weighted-av
 
 export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "async-cell-editing": asyncCellEditingDemo,
+  "batch-editing": batchEditingDemo,
   "cell-presentations": cellPresentationsDemo,
   "column-filters": columnFiltersDemo,
   "column-flex": columnFlexDemo,

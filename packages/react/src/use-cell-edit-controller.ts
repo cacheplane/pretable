@@ -8,6 +8,7 @@ import type {
   PretableRowId,
 } from "@pretable/core";
 
+import type { BatchEditor, BatchSession } from "./batch-edit/session";
 import type { PretableColumn, PretableEditInput } from "./types";
 
 import { waitForLease } from "./history/wait";
@@ -41,6 +42,13 @@ export interface CellEditControllerOptions<
   TRow extends PretableRow,
   TRowId extends PretableRowId = string,
 > {
+  /** Read the active session, including its checking and publishing phases. */
+  getBatch?: () => BatchSession<TRowId> | undefined;
+  batchEditError?: (reason: "invalid" | "limit" | "error") => string;
+  onBatchStaged?: (
+    addr: { readonly rowId: TRowId; readonly columnId: string },
+    moveDirection?: PretableFocusDirection,
+  ) => void;
   history?: Pick<
     PretableHistoryController<TRow, TRowId>,
     "begin" | "subscribe" | "getSnapshot"
@@ -104,6 +112,12 @@ export function createCellEditController<
     phase: "checking" | "editing" | "validating" | "saving" | "error";
     permitted: boolean;
     captured?: PretableEditInput<TRow>;
+    batch?: {
+      owner: BatchSession<TRowId>;
+      ticket: BatchEditor;
+      column: PretableColumn<TRow>;
+      attempt?: { draft: unknown };
+    };
     editGuard?: object;
     lease?: PretableHistoryLease<TRow, TRowId> & {
       ɵcaptureEdit?(id: TRowId, row: TRow, guard?: object): object | undefined;
@@ -116,6 +130,7 @@ export function createCellEditController<
     const prior = session;
     session = null;
     prior?.unsubscribe?.();
+    prior?.batch?.ticket.cancel();
     prior?.lease?.cancel();
   };
   const current = (s: Session) => {
@@ -133,6 +148,7 @@ export function createCellEditController<
   const inputFor = (
     addr: Session["addr"],
     alive: () => boolean,
+    batch?: BatchSession<TRowId>,
   ): PretableEditInput<TRow> | null => {
     if (!alive()) return null;
     const columns = getColumns();
@@ -140,9 +156,12 @@ export function createCellEditController<
     const column = columns.find((c) => c.id === addr.columnId);
     const row = getRowById(addr.rowId);
     if (!alive() || !column || !row) return null;
-    const value = column.value
-      ? column.value(row)
-      : Reflect.get(row, addr.columnId);
+    // Only a granted ticket can supply the displayed value in a batch.
+    const value = batch
+      ? undefined
+      : column.value
+        ? column.value(row)
+        : Reflect.get(row, addr.columnId);
     if (!alive()) return null;
     return {
       rowId: addr.rowId as unknown as string,
@@ -151,6 +170,65 @@ export function createCellEditController<
       column,
       value,
     };
+  };
+  const close = (s: Session) => {
+    if (session !== s) return;
+    const ownsEditor = current(s);
+    invalidate();
+    if (ownsEditor) grid.cancelEdit();
+  };
+  const batchCurrent = (s: Session) => {
+    const batch = s.batch!;
+    const state = batch.ticket.state;
+    const phase = batch.owner.getSnapshot().phase;
+    if (
+      (state === "current" || (state === "accepted" && batch.attempt)) &&
+      current(s) &&
+      opts.getBatch?.() === batch.owner &&
+      (phase === "editing" || phase === "review")
+    )
+      return true;
+    close(s);
+    return false;
+  };
+  const batchMessage = (reason: "invalid" | "limit" | "error") =>
+    opts.batchEditError?.(reason) ?? "Unable to stage this change";
+  const stage = async (s: Session, moveDirection?: PretableFocusDirection) => {
+    if (!batchCurrent(s)) return;
+    const batch = s.batch!;
+    const { ticket, column } = batch;
+    // Keep the field writable. Reconciliation aborts this attempt if raw
+    // input changes, even when the new draft would parse to the same value.
+    const attempt = { draft: grid.getSnapshot().editing!.draft };
+    batch.attempt = attempt;
+    // Built-in editors supply "" for a deliberate clear. Keep an absent
+    // seed distinct and let the ticket check ownership before navigating.
+    const parsed =
+      attempt.draft === undefined ||
+      (column.type === "date" &&
+        attempt.draft === null &&
+        ticket.value === null)
+        ? { ok: true as const, value: attempt.draft }
+        : parseDraftForType(column, attempt.draft);
+    if (!parsed.ok) ticket.invalidateReview();
+    const result = parsed.ok ? await ticket.stage(parsed.value) : "invalid";
+    if (!batchCurrent(s) || batch.attempt !== attempt) return;
+    batch.attempt = undefined;
+    if (result === "stale" || result === "locked") {
+      close(s);
+      return;
+    }
+    if (result !== true) {
+      s.phase = "editing";
+      grid.markEditInvalid(
+        (parsed.ok && ticket.message) || batchMessage(result),
+      );
+      return;
+    }
+    invalidate();
+    grid.commitEditSucceeded();
+    if (generation === s.generation + 1 && opts.getBatch?.() === batch.owner)
+      opts.onBatchStaged?.(s.addr, moveDirection);
   };
   const beginLease = (s: Session, input: PretableEditInput<TRow>) => {
     const lease = opts.history?.begin("edit") as Session["lease"];
@@ -177,10 +255,14 @@ export function createCellEditController<
     opts.history ? opts.history.editError() : errorMessage(err);
   const fail = (s: Session, err: unknown) => {
     if (!current(s)) return;
+    if (s.batch) {
+      s.batch.ticket.invalidateReview();
+      if (!batchCurrent(s)) return;
+    }
     s.lease?.cancel("refused");
     s.lease = undefined;
     s.phase = "error";
-    grid.markEditError(editorMessage(err));
+    grid.markEditError(s.batch ? batchMessage("error") : editorMessage(err));
   };
   const gate = <T>(s: Session, result: T | Promise<T>) =>
     opts.history && s.lease
@@ -209,23 +291,32 @@ export function createCellEditController<
       const myGeneration = generation;
       if (grid.getSnapshot().editing) grid.cancelEdit();
       const priorAdapterToken = grid.getEditSessionToken();
+      const batch = opts.getBatch?.();
       const identityGeneration = opts.history?.getSnapshot().identityGeneration;
       const alive = () =>
         generation === myGeneration &&
         identityGeneration === opts.history?.getSnapshot().identityGeneration &&
-        grid.getEditSessionToken() === priorAdapterToken;
+        grid.getEditSessionToken() === priorAdapterToken &&
+        opts.getBatch?.() === batch;
       let started: Session | null = null;
+      let ticket: BatchEditor | undefined;
       try {
-        const input = inputFor(addr, alive);
+        const input = inputFor(addr, alive, batch);
         if (!input || !alive()) return null;
         const editable = input.column.editable ?? false;
         if (editable === false) return null;
+        if (batch) {
+          ticket = batch.capture(addr.rowId, addr.columnId, input.row);
+          if (!ticket || !alive()) return null;
+        }
         const seed =
           initialDraft !== undefined
             ? initialDraft
-            : input.column.formatEditValue
-              ? input.column.formatEditValue(input.value, input)
-              : input.value;
+            : ticket
+              ? ticket.value
+              : input.column.formatEditValue
+                ? input.column.formatEditValue(input.value, input)
+                : input.value;
         if (!alive()) return null;
         grid.beginEdit(addr, {
           draft: seed,
@@ -233,21 +324,38 @@ export function createCellEditController<
           seededFromTyping: provenance?.seededFromTyping ?? false,
         });
         if (generation !== myGeneration) return null;
+        // Even a statically editable field must await its ticket. An early
+        // commit must not race admission and reopen a validating session.
+        const permitted = !batch && editable === true;
         const s: Session = {
           addr: { ...addr },
           generation: myGeneration,
           adapterToken: grid.getEditSessionToken(),
           authorization: {} as CellEditAuthorization,
-          phase: editable === true ? "editing" : "checking",
-          permitted: editable === true,
+          phase: permitted ? "editing" : "checking",
+          permitted,
+          batch:
+            batch && ticket
+              ? { owner: batch, ticket, column: input.column }
+              : undefined,
         };
         session = s;
         started = s;
         if (!current(s)) {
-          session = null;
+          invalidate();
           return null;
         }
-        if (opts.history) {
+        if (batch && ticket) {
+          s.unsubscribe = batch.subscribe(() => batchCurrent(s));
+          if (!batchCurrent(s)) return null;
+          const allowed = await ticket.ready;
+          if (!batchCurrent(s)) return null;
+          if (!allowed) {
+            close(s);
+            return null;
+          }
+          s.permitted = true;
+        } else if (opts.history) {
           // A failed validation releases the lease but keeps the draft and
           // permission for a retry. Watch identity for the entire edit.
           const history = opts.history;
@@ -257,9 +365,7 @@ export function createCellEditController<
               identityGeneration === history.getSnapshot().identityGeneration
             )
               return;
-            const close = current(s);
-            invalidate();
-            if (close) grid.cancelEdit();
+            close(s);
           };
           s.unsubscribe = history.subscribe(checkIdentity);
           checkIdentity();
@@ -271,15 +377,19 @@ export function createCellEditController<
         if (!current(s)) return null;
         s.phase = "editing";
         if (editable !== true) grid.markEditing();
-        return current(s) ? s.authorization : null;
+        return (s.batch ? batchCurrent(s) : current(s))
+          ? s.authorization
+          : null;
       } catch (err) {
         if (started) fail(started, err);
-        else if (alive())
+        else if (!batch && alive())
           warnOnce(
             "edit-begin-failed",
             `Unable to begin cell edit: ${errorMessage(err)}`,
           );
         return null;
+      } finally {
+        if (!started) ticket?.cancel();
       }
     },
 
@@ -295,6 +405,7 @@ export function createCellEditController<
       // Close admission and protect the core draft before any consumer code.
       s.phase = s.permitted ? "validating" : "checking";
       try {
+        if (s.batch) return await stage(s, moveDirection);
         if (s.permitted) grid.markEditValidating();
         else grid.markChecking();
         const editing = grid.getSnapshot().editing;
@@ -379,9 +490,22 @@ export function createCellEditController<
       }
     },
     // Grid reconciliation can remove an editor without an editor event.
-    // Release only this session's lease. The owner may have other surfaces.
+    // Release only this editor’s lease or ticket. Other surfaces may be editing.
     reconcile() {
-      if (session?.captured && !current(session)) invalidate();
+      const s = session;
+      if (s?.batch) {
+        if (!batchCurrent(s)) return;
+        const { attempt, ticket } = s.batch;
+        if (
+          attempt &&
+          !Object.is(attempt.draft, grid.getSnapshot().editing?.draft) &&
+          ticket.state !== "accepted"
+        ) {
+          s.batch.attempt = undefined;
+          s.phase = "editing";
+          ticket.inputChanged();
+        }
+      } else if (s?.captured && !current(s)) invalidate();
     },
     cancelHistoryEdit() {
       // A lease cancellation may be the result of invalidate() above. Never

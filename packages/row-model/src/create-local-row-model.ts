@@ -71,7 +71,7 @@ import {
   setGroupOverride,
 } from "./group-index";
 import { createPersistentMap } from "./persistent/persistent-map";
-import { buildRowStore } from "./row-store";
+import { buildRowStore, captureRowId } from "./row-store";
 import { createSlotAllocator, type SlotAllocator } from "./slot-allocator";
 import type {
   PretableRowIntegrityDiagnostic,
@@ -177,6 +177,8 @@ interface CreateLocalRowModelBaseOptions<
   readonly query?: PretableQueryFor<TColumns>;
   /** Rows-mode presentation that may replace its own initial grant. @internal */
   readonly ɵquickFilterOwner?: object;
+  /** Internal immutable rows owner. Use transient builders at ingest. @internal */
+  readonly ɵimmutableBatchRows?: boolean;
   readonly quickFilter?: PretableQuickFilter<
     RowForColumns<TColumns>,
     TRowId,
@@ -529,6 +531,100 @@ function remapSetRowsError(error: unknown): unknown {
   return error;
 }
 
+// A rows owner may publish a new immutable array for just a handful of
+// replacements. Never keep a discarded application array alive for this hint.
+function rememberRows<Row extends object>(rows: readonly Row[]) {
+  return typeof WeakRef === "function" &&
+    typeof rows === "object" &&
+    rows !== null
+    ? new WeakRef(rows)
+    : undefined;
+}
+
+// Keep the hot reference scan independent of validation and draft creation.
+// SameValue accepts identical references without inspecting the row objects
+// for NaN on V8. Check four positions per loop, stopping at the first change.
+function nextRowDifference<Row extends object>(
+  previous: readonly Row[],
+  next: readonly Row[],
+  index: number,
+) {
+  const length = next.length;
+  for (; index <= length - 4; index += 4) {
+    if (!Object.is(previous[index], next[index])) return index;
+    if (!Object.is(previous[index + 1], next[index + 1])) return index + 1;
+    if (!Object.is(previous[index + 2], next[index + 2])) return index + 2;
+    if (!Object.is(previous[index + 3], next[index + 3])) return index + 3;
+  }
+  for (; index < length; index++) {
+    if (!Object.is(previous[index], next[index])) return index;
+  }
+  return length;
+}
+
+function batchReplacements<
+  Row extends object,
+  Id extends PretableRowId,
+  Columns,
+>(
+  previous: readonly Row[],
+  next: readonly Row[],
+  root: RevisionRoot<Row, Id, Columns>,
+  getRowId: (row: Row) => Id,
+): PretableHistoryBatch<Row, Id>["rows"] | Map<Row, Id> | undefined {
+  const changed: { index: number; previousRow: Row; row: Row }[] = [];
+  try {
+    // Ordinary arrays have the same iteration order as indexed reads. Other
+    // inputs need setRows' Array.from capture and complete ID validation.
+    if (
+      previous === next ||
+      !Array.isArray(previous) ||
+      !Array.isArray(next) ||
+      previous.length !== next.length ||
+      next.length !== root.rows.size ||
+      Object.getPrototypeOf(previous) !== Array.prototype ||
+      Object.getPrototypeOf(next) !== Array.prototype ||
+      previous[Symbol.iterator] !== Array.prototype.values ||
+      next[Symbol.iterator] !== Array.prototype.values
+    )
+      return;
+    for (
+      let index = nextRowDifference(previous, next, 0);
+      index < next.length;
+      index = nextRowDifference(previous, next, index + 1)
+    ) {
+      const row = next[index]!;
+      if (changed.length === 16 || !row || typeof row !== "object") return;
+      changed.push({ index, previousRow: previous[index]!, row });
+    }
+  } catch (error) {
+    // The ordinary replacement path owns input error reporting.
+    if (findPretableReentrantMutationError(error)) throw error;
+    return;
+  }
+  // Use the incoming ID to look up the committed row. Both its reference and
+  // source position must match, even after a reorder has reassigned slots.
+  const replacements: PretableHistoryBatch<Row, Id>["rows"][number][] = [];
+  for (const { index, previousRow, row } of changed) {
+    const rowId = captureRowId(row, getRowId);
+    const record = root.rows.get(rowId);
+    if (
+      !record ||
+      record.row !== previousRow ||
+      record.sourceOrder !== index ||
+      record.integrity.kind === "fingerprinted"
+    ) {
+      // Structural changes need a full replacement. Carry the checked IDs
+      // over so the fallback still calls the accessor once per input row.
+      const checked = new Map<Row, Id>([[row, rowId]]);
+      for (const item of replacements) checked.set(item.row, item.rowId);
+      return checked;
+    }
+    replacements.push({ rowId, previousRow, version: previousRow, row });
+  }
+  return replacements;
+}
+
 function emitDiagnostics<TRowId extends PretableRowId>(
   diagnostics: readonly PretableRowIntegrityDiagnostic<TRowId>[],
   sink: PretableRowIntegrityDiagnosticSink<TRowId> | undefined,
@@ -724,6 +820,7 @@ export function createLocalRowModel<
   let grant = options.quickFilter && captureGrant(options.quickFilter, columns);
   let binding: QuickFilterBinding | undefined;
   const rowsOwner = options.ɵquickFilterOwner;
+  const immutableBatchRows = options.ɵimmutableBatchRows === true;
   let owner: object | undefined = rowsOwner;
   let requested: PretableQueryFor<TColumns> | undefined;
   let queryPlan = compileQuery({
@@ -745,8 +842,10 @@ export function createLocalRowModel<
    * permanent removal.
    */
   const slots = createSlotAllocator();
+  const initialRows = options.rows;
+  let publishedRows = rememberRows(initialRows);
   const initialStore = buildRowStore({
-    rows: options.rows,
+    rows: initialRows,
     getRowId,
     queryPlan,
     slots,
@@ -758,7 +857,7 @@ export function createLocalRowModel<
     queryPlan,
     aggregateFilteredRows,
     initialExpansion.overrides,
-    { quickFilterEnabled: grant !== undefined },
+    { quickFilterEnabled: grant !== undefined, immutableBatchRows },
   );
   let root: RevisionRoot<TRow, TRowId, TColumns> = Object.freeze({
     revision: 0,
@@ -1334,6 +1433,7 @@ export function createLocalRowModel<
   ) =>
     createSummaryBuild(source, source.queryPlan, scopes, instrumentation, {
       quickFilterEnabled: grant !== undefined && state.status.kind === "ready",
+      immutableBatchRows: immutableBatchRows && state.status.kind === "ready",
     });
 
   const restartSummaryAcquisition = (): void => {
@@ -1429,6 +1529,7 @@ export function createLocalRowModel<
       ? undefined
       : history?.prepareExternalChange();
     const drafted = applyFlatTransactionDraft({
+      applicationRows: replacements !== undefined && !history,
       trackChange: external?.track,
       root: previousRoot,
       transaction,
@@ -1471,6 +1572,7 @@ export function createLocalRowModel<
     // Distinct-value accessors are the final user derivations. Recheck
     // the policy here before the callback-free publication sequence.
     validate?.();
+    publishedRows = undefined;
     nextSourceOrder = drafted.nextSourceOrder;
     appendTransitionDelta(committedRoot, drafted.affectedRowIds);
     commit(committedRoot);
@@ -1596,118 +1698,27 @@ export function createLocalRowModel<
       },
     });
   let capability = grant && capabilityFor(grant);
-  const model = {
-    ɵcreateHistory(options: PretableModelHistoryOptions<TRowId>) {
-      if (this !== model)
-        throw new TypeError("History requires the original local row model.");
-      return guarded("apply-transaction", () => {
-        history = bindModelHistory<TRow, TRowId>(
-          options,
-          {
-            model,
-            getRow: (id) => root.rows.get(id)?.row,
-            getRowId,
-            replace: (rows, validate) =>
-              transact(Object.create(null), rows, validate).notify,
-            write(confirm) {
-              // Keep model mutation guarded until history publishes both stacks.
-              if (guarded("apply-transaction", confirm)) notify();
-            },
-            detach: () => {
-              history = undefined;
-            },
-          },
-          history,
-        );
-        return history.controller;
-      });
-    },
-    getState: () => state,
-    getColumns: () => columns,
-    acquireSummaryScopes(scopes: readonly PretableSummaryScope[]): () => void {
-      assertCommandAllowed("set-derivations");
-      const unique = [...new Set(scopes)];
-      if (unique.some((scope) => scope !== "all" && scope !== "filtered"))
-        throw new TypeError("Unknown summary scope.");
-      guarded("set-derivations", () => {
-        for (const scope of unique)
-          summaryLeases.set(scope, (summaryLeases.get(scope) ?? 0) + 1);
-        try {
-          restartSummaryAcquisition();
-        } catch (error) {
-          for (const scope of unique)
-            summaryLeases.set(scope, summaryLeases.get(scope)! - 1);
-          throw error;
-        }
-      });
-      notify();
-      let released = false;
-      return () => {
-        if (released || disposed) return;
-        guarded("set-derivations", () => {
-          released = true;
-          for (const scope of unique)
-            summaryLeases.set(scope, summaryLeases.get(scope)! - 1);
-          const retained = retainSummaryScopes(
-            root.summaries,
-            requestedSummaryScopes(),
-          );
-          commit(Object.freeze({ ...root, summaries: retained }));
-          const requested = requestedSummaryScopes();
-          if (summaryAcquisition) {
-            summaryAcquisition.build.retainScopes(requested);
-            summaryAcquisition.key = requested.join(",");
-            if (
-              requested.every(
-                (scope) => root.summaries?.results[scope] !== undefined,
-              )
-            )
-              cancelSummaryAcquisition();
-          } else if (
-            requested.some(
-              (scope) => root.summaries?.results[scope] === undefined,
-            )
-          ) {
-            // Cleanup never executes consumer aggregates. Retry remaining scopes on a later slice.
-            try {
-              cancelSummaryRetry?.();
-              cancelSummaryRetry = transitionRuntime.scheduler.schedule(() => {
-                cancelSummaryRetry = undefined;
-                if (disposed) return;
-                try {
-                  guarded("set-derivations", restartSummaryAcquisition);
-                } catch (error) {
-                  reportSummaryFailure(error);
-                }
-                notify();
-              });
-            } catch (error) {
-              reportSummaryFailure(error);
-            }
-          }
-        });
-        notify();
-      };
-    },
-    subscribe(listener: () => void) {
-      if (disposed) return () => undefined;
-      listeners.add(listener);
-      let subscribed = true;
-      return () => {
-        if (!subscribed) return;
-        subscribed = false;
-        listeners.delete(listener);
-      };
-    },
-    setRows(nextRows: readonly TRow[]): PretableMutationResult<TRowId> {
+  function publishRows(immutableBatch: boolean) {
+    return (nextRows: readonly TRow[]): PretableMutationResult<TRowId> => {
       try {
         const prepared = guarded("set-rows", () => {
+          let readId = getRowId;
+          if (immutableBatch && !history && !sourceRejected) {
+            const previous = publishedRows?.deref();
+            const batch =
+              previous && batchReplacements(previous, nextRows, root, getRowId);
+            if (batch instanceof Map) {
+              readId = (row) => batch.get(row) ?? getRowId(row);
+            } else if (batch) {
+              return transact(Object.create(null), batch);
+            }
+          }
           const previousRoot = root;
           let nextPlan = queryPlan;
           let drafted = replaceFlatRowsDraft({
             root: previousRoot,
             rows: nextRows,
-            getRowId,
+            getRowId: readId,
             queryPlan: nextPlan,
             nextSourceOrder,
             slots,
@@ -1851,6 +1862,9 @@ export function createLocalRowModel<
             diagnostics: pendingDiagnostics,
           };
         });
+        // Install the baseline before callbacks. A subscriber can immediately
+        // replace the source again or invalidate it through a transaction.
+        publishedRows = rememberRows(nextRows);
         if (sourceRejected) {
           // Even an identity-preserving replacement certifies the input again.
           sourceRejected = false;
@@ -1906,6 +1920,115 @@ export function createLocalRowModel<
         }
         throw remapSetRowsError(error);
       }
+    };
+  }
+  const publishBatchRows = publishRows(true);
+  const model = {
+    ɵcreateHistory(options: PretableModelHistoryOptions<TRowId>) {
+      if (this !== model)
+        throw new TypeError("History requires the original local row model.");
+      return guarded("apply-transaction", () => {
+        history = bindModelHistory<TRow, TRowId>(
+          options,
+          {
+            model,
+            getRow: (id) => root.rows.get(id)?.row,
+            getRowId,
+            replace: (rows, validate) =>
+              transact(Object.create(null), rows, validate).notify,
+            write(confirm) {
+              // Keep model mutation guarded until history publishes both stacks.
+              if (guarded("apply-transaction", confirm)) notify();
+            },
+            detach: () => {
+              history = undefined;
+            },
+          },
+          history,
+        );
+        return history.controller;
+      });
+    },
+    getState: () => state,
+    getColumns: () => columns,
+    acquireSummaryScopes(scopes: readonly PretableSummaryScope[]): () => void {
+      assertCommandAllowed("set-derivations");
+      const unique = [...new Set(scopes)];
+      if (unique.some((scope) => scope !== "all" && scope !== "filtered"))
+        throw new TypeError("Unknown summary scope.");
+      guarded("set-derivations", () => {
+        for (const scope of unique)
+          summaryLeases.set(scope, (summaryLeases.get(scope) ?? 0) + 1);
+        try {
+          restartSummaryAcquisition();
+        } catch (error) {
+          for (const scope of unique)
+            summaryLeases.set(scope, summaryLeases.get(scope)! - 1);
+          throw error;
+        }
+      });
+      notify();
+      let released = false;
+      return () => {
+        if (released || disposed) return;
+        guarded("set-derivations", () => {
+          released = true;
+          for (const scope of unique)
+            summaryLeases.set(scope, summaryLeases.get(scope)! - 1);
+          const retained = retainSummaryScopes(
+            root.summaries,
+            requestedSummaryScopes(),
+          );
+          commit(Object.freeze({ ...root, summaries: retained }));
+          const requested = requestedSummaryScopes();
+          if (summaryAcquisition) {
+            summaryAcquisition.build.retainScopes(requested);
+            summaryAcquisition.key = requested.join(",");
+            if (
+              requested.every(
+                (scope) => root.summaries?.results[scope] !== undefined,
+              )
+            )
+              cancelSummaryAcquisition();
+          } else if (
+            requested.some(
+              (scope) => root.summaries?.results[scope] === undefined,
+            )
+          ) {
+            // Cleanup never executes consumer aggregates. Retry remaining scopes on a later slice.
+            try {
+              cancelSummaryRetry?.();
+              cancelSummaryRetry = transitionRuntime.scheduler.schedule(() => {
+                cancelSummaryRetry = undefined;
+                if (disposed) return;
+                try {
+                  guarded("set-derivations", restartSummaryAcquisition);
+                } catch (error) {
+                  reportSummaryFailure(error);
+                }
+                notify();
+              });
+            } catch (error) {
+              reportSummaryFailure(error);
+            }
+          }
+        });
+        notify();
+      };
+    },
+    subscribe(listener: () => void) {
+      if (disposed) return () => undefined;
+      listeners.add(listener);
+      let subscribed = true;
+      return () => {
+        if (!subscribed) return;
+        subscribed = false;
+        listeners.delete(listener);
+      };
+    },
+    setRows: publishRows(false),
+    ɵpublishBatchRows(nextRows: readonly TRow[]): void {
+      publishBatchRows(nextRows);
     },
     applyTransaction(transaction: PretableTransaction<TRow, TRowId>) {
       const prepared = guarded("apply-transaction", () =>

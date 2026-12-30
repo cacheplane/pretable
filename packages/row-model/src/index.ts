@@ -63,3 +63,11 @@ export {
   type PretableModelHistoryController,
   type PretableModelHistoryOptions,
 } from "./history/model";
+export type {
+  BatchAccess,
+  BatchBridge,
+  BatchCell,
+  BatchLease,
+  BatchSave,
+  BatchToken,
+} from "./history/batch";

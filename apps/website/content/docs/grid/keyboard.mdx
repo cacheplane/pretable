@@ -71,6 +71,12 @@ enum, and date editors also handle their own navigation keys. IME composition
 retains browser behavior. See [Editing keyboard controls](/docs/grid/editing#keyboard)
 for those details. A custom `renderEditor` supplies its own key handlers.
 
+During [batch editing](/docs/grid/editing#batch-editing), Enter in an
+editor stages the change. Tab or Shift+Tab stages valid input and moves
+to the next or previous eligible cell. Escape cancels the active input,
+a pending check or review. To commit the whole batch, focus **Save**
+and press Enter or Space. Grid Undo and Redo resume when the session ends.
+
 ## Undo and redo
 
 With [local history](/docs/grid/undo-redo) enabled, press `Cmd/Ctrl+Z` to undo

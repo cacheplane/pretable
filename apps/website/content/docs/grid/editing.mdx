@@ -1,16 +1,172 @@
 ---
 title: Editing
-description: "Controlled inline cell editing: typed editors driven by column.type, with an async editable / validate / commit lifecycle."
+description: "Edit individual cells, review a local batch, or apply values across a range with typed editors and validation."
 nav: Grid
 ---
 
 Set `editable: true` on a column to enable editing. With rows you control,
 use `onRowChange` to save a single edit or opt into [undo and redo](/docs/grid/undo-redo)
 to let a history controller manage edits and [pastes](/docs/grid/paste).
+Use [batch editing](#batch-editing) to review different changes together.
 
 This example uses `onRowChange` and keeps the draft open while the save runs.
 
 <Example id="async-cell-editing" />
+
+## Batch editing
+
+Choose **Batch edit** to correct several orders before releasing any of them.
+Double-click a cell or focus it and press F2. Press Enter to stage each change.
+
+1. Change **Status** on order **0002** from Pending to Ready.
+2. Change **Amount** on **0003** from $20 to $55.
+3. Change **Priority** on **0005** from Normal to High.
+
+Choose **Review 3 changes**. All five orders still match Pending and both
+totals are $160. Filters and summaries use saved values throughout review.
+
+<Example id="batch-editing" />
+
+Choose **Save 3 changes**. Order 0002 leaves the report with its $20.
+The $35 increase on 0003 brings **Matching orders** to $175 and **All orders**
+to $195. **Undo 3 changes** restores all five Pending orders. **Redo 3 changes**
+reapplies the corrections. Choose **All orders** to see the saved Ready order.
+
+### Check and correct drafts
+
+Open review to compare saved and proposed values in first-edit order.
+Choose an entry to focus its cell. Edit it again to replace the proposal,
+or choose **Revert** to remove that one change. Returning to the saved
+value also removes a draft. These actions leave history alone.
+
+Choose **Batch edit** for each exercise. Start with order 0003 visible
+and its amount back at $20.
+
+- **Hidden change.** Stage $55, then select **Normal priority**. Order 0003
+  has Low priority, so the filter hides it. **Save 1 change** opens review.
+  Choose **All orders** to reveal the row, **Revert** to drop the change,
+  or **Save 1 hidden change** to include it. A filter, closed group or hidden
+  column can hide an entry. Scrolling it offscreen still lets you visit it.
+  A change to the report or drafts requires a fresh review of hidden entries.
+- **Conflict.** Stage $55 and choose **Review 1 change**, then
+  **Simulate update to 0003**. The saved amount becomes $32. Every draft
+  on that order needs attention, even if another field changed.
+  **Use current** drops those drafts. **Review again** checks them against
+  the latest row and lets you compare $32 with $55 before saving.
+  A subsequent Undo restores $32.
+- **Invalid input.** Enter a negative amount. The editor keeps your input
+  until you correct it or press Escape. Escape restores any earlier draft.
+  To abandon the batch, choose **Discard** and then **Discard changes**.
+  **Keep editing** returns to the session. **Done** ends an empty session.
+
+In a cell editor, Tab and Shift+Tab stage valid input and move between
+eligible cells in display order. At the boundary, focus leaves the grid.
+Boolean toggles stage immediately. The [typed editor keys](#typed-editors)
+still apply. Escape closes the nearest popup or editor, cancels a pending
+check or closes review. It never discards a batch. To submit with the
+keyboard, focus the Save button and press Enter or Space.
+
+### Enable batch editing
+
+Pass `batchEdit` and a [history controller](/docs/grid/undo-redo#batch-history)
+with `supportsBatchEdit: true` to `Pretable` or `PretableSurface`.
+The Orders example uses an explicit model. Open **Code** to see the
+complete setup. Ordinary single-cell saves still work outside a session.
+
+```tsx
+const batchEdit = {
+  coverage: "complete",
+  owner: "orders",
+  generation: 0,
+  columnIds: ["status", "priority", "amount"],
+  rowLabel: (id: string) => `Order ${id}`,
+} as const;
+
+const history = createModelHistory(model, {
+  owner: batchEdit.owner,
+  policy: "allow-all", // Only for unrestricted orders
+});
+
+<PretableSurface
+  ariaLabel="Orders"
+  model={model}
+  history={history}
+  batchEdit={batchEdit}
+  viewportHeight={390}
+/>;
+```
+
+- Supply the complete local dataset, local processing and stable unique row IDs.
+  Manual windows, managed remote data, external processing, pivots and
+  drill-through do not support batch editing.
+- Match `owner` to the history controller. Keep the model, controller and
+  columns stable. Start `generation` at a nonnegative integer and increase
+  it **before** permissions or value semantics change. Replace the controller
+  when the dataset or access scope changes.
+- Grant at least one unique, editable field in `columnIds`. You must have
+  permission to read and display saved and proposed values for **every row**,
+  including hidden rows. Supply a stable, authorized `rowLabel`. Only use
+  an ID in that label if the user may see it. Exclude masked fields. A
+  per-row `editable` check can still block writes.
+- Use one direct `column.accessor` per writable key with the built-in text,
+  finite number, calendar date, enum with options, or boolean editor.
+  Built-in nullable parsing and `numberFormat` work. Exclude identifiers,
+  computed setters, custom renderers, custom formatting, parsing and editors.
+  Only granted fields can be edited during a session.
+
+A staged cell uses its built-in display format, even on a grid with a
+`renderBodyCell` fallback. The grid passes saved values to
+`getBodyCellProps` and `getBodyCellClassName` throughout review.
+
+A batch holds up to **16 distinct changed cells**. You can update or
+revert existing entries at the limit. Drafts, proposed rows and write
+preparation share **1 MiB**. If a change exceeds either limit, earlier
+drafts remain available.
+
+### Saving and recovery
+
+The first draft on each row captures its saved version. During Save,
+Pretable checks editability against the saved row, validates each value
+against the complete proposed row and checks the history policy. An
+explicit model's `beforeRowChange` receives the whole batch once in
+review order, with the same complete candidate for each change to a row.
+Normalization must preserve the reviewed fields and values.
+
+A locked or missing row, failed check or stale version stops the entire
+write. Correct the affected entries or revert them. **Cancel** stops a
+pending check before confirmation. If the report changes during checking,
+review the drafts again. A write that has already succeeded can show
+**Saved, waiting for updated rows** while the host publishes its rows.
+Wait for the update and avoid submitting again.
+
+Sorting, filtering, grouping, totals, selection statistics, grid copy and
+exports use saved values. Checked rows and cell ranges stay independent
+of drafts. Grid Find, paste, Apply to selection, Fill Down, drag fill,
+pivot switches and history controls pause during a batch. Native editor
+copy, paste and Undo remain available.
+
+### Host controls
+
+Read `grid.batchEdit` from `onGridReady` on an opted-in grid. Use
+`subscribe` and `getSnapshot` to observe `phase`, `draftCount`,
+`hiddenCount`, `issueCount` and `dirty`. The snapshot contains no draft
+values. The phases are `idle`, `editing`, `review`, `checking` and
+`publishing`. Use `messages.batchEditLabel` to localize actions and feedback.
+
+Use `start()`, `review()`, `review(false)`, `revert(rowId, columnId)`
+and `cancel()` to run the corresponding actions. `await save()` returns
+`true` on confirmation. A `false` result can mean hidden changes need a
+second, explicit decision after review renders. Never retry automatically.
+Confirm with the user before calling `discard()` directly.
+
+Before navigating away or switching datasets, check both
+`grid.batchEdit?.getSnapshot().dirty` for staged changes and
+`grid.getState().editing` for input still in the editor. Let users finish
+or discard their work. Each grid owns its own drafts. Unmounting
+the grid, losing access, changing the owner, replacing the schema with
+incompatible columns or applying a history barrier clears them. Use the
+current handle after replacement. A stale handle cannot act on the new
+session.
 
 ## Apply to selection
 
@@ -206,8 +362,10 @@ never appears in `batch.rows`. If you supply `getVersion`, compare the correspon
 stored tokens instead. Replace all changed `batch.rows` in the same synchronous
 operation. Run no callbacks between the guard, the version checks and the
 atomic swap. Return `false` without writing if any check fails. Notify
-subscribers only after `confirm()` succeeds. Undo and Redo use the ordinary
-`compareAndSwap` path.
+subscribers only after `confirm()` succeeds. Undo and Redo for Apply to selection
+and Fill Down use the ordinary `compareAndSwap` path.
+[Batch Undo and Redo](/docs/grid/undo-redo#batch-history) use
+`compareAndSwapRange` again.
 
 ## The controlled model
 
@@ -546,6 +704,9 @@ For custom styling, two DOM hooks are exposed: the editing cell carries `data-pr
 ## Keyboard
 
 Editing reuses the focused cell from the [selection](/docs/grid/selection) model.
+In a [batch](#batch-editing), committing an editor stages its value.
+Only Save writes the batch. Tab moves between eligible fields, and Escape
+in an editor restores the previous proposal.
 
 | Key                    | When                 | Effect                                                                 |
 | ---------------------- | -------------------- | ---------------------------------------------------------------------- |

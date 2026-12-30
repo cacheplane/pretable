@@ -2011,9 +2011,9 @@ export function createGroupIndex<
 }
 
 /**
- * Update scalar totals once per group path. Rows either retain membership
- * and order, or all exit the filter. An exit removes only the visible leaf:
- * the source row, parent mapping, allCount and expansion overrides survive.
+ * Update scalar totals once per group path. Only changes in filter membership
+ * touch leaf order. Parent mappings, allCount and expansion overrides survive
+ * even when a group loses its last visible row.
  */
 export function updateScalarGroups<
   TRow extends object,
@@ -2029,6 +2029,12 @@ export function updateScalarGroups<
         operation: "set-rows" | "apply-transaction";
         passes: (row: RowRecord<TRow, TRowId, TColumns>) => boolean;
       }
+    | {
+        kind: "membership";
+        operation: "apply-transaction";
+        previousMembership: readonly boolean[];
+        passes: (row: RowRecord<TRow, TRowId, TColumns>) => boolean;
+      }
     | { kind: "exits"; operation: "set-rows" | "apply-transaction" },
   instrumentation = groupIndexInstrumentation.get(previous),
 ): GroupIndexRoot<TRow, TRowId, TColumns> {
@@ -2040,6 +2046,7 @@ export function updateScalarGroups<
     childrenByKey: Group["childrenByKey"];
     children: Group["children"];
     filteredCount: number;
+    membershipChanged: boolean;
     leaves?: ReturnType<Group["leaves"]["asTransient"]>;
   };
   const levels = Array.from(
@@ -2057,9 +2064,12 @@ export function updateScalarGroups<
 
   for (let i = 0; i < after.length; i++) {
     const record = after[i]!;
-    const pass = batch.kind === "stable" && batch.passes(record);
-    const wasMember = batch.kind === "exits" || pass;
-    if (!wasMember && !previous.aggregateFilteredRows) continue;
+    const pass = batch.kind !== "exits" && batch.passes(record);
+    const wasMember =
+      batch.kind === "membership"
+        ? batch.previousMembership[i]!
+        : batch.kind === "exits" || pass;
+    if (!wasMember && !pass && !previous.aggregateFilteredRows) continue;
     let id = previous.rowParents.get(record.rowId);
     for (let depth = levels.length - 1; depth >= 0; depth--) {
       const level = levels[depth]!;
@@ -2069,6 +2079,7 @@ export function updateScalarGroups<
         draft = {
           group,
           filteredCount: group.filteredCount,
+          membershipChanged: false,
           rowId: record.rowId,
           aggregateRoots: group.aggregateRoots,
           childrenByKey: instrumentPersistentMap(
@@ -2082,14 +2093,21 @@ export function updateScalarGroups<
         };
         level.set(group.groupId, draft);
       }
-      if (batch.kind === "exits") {
-        draft.filteredCount--;
+      if (pass !== wasMember) {
+        // Opposite transitions can cancel in a parent count while changing
+        // the number of visible child groups beneath it.
+        draft.membershipChanged = true;
+        draft.filteredCount += pass ? 1 : -1;
         if (depth === levels.length - 1) {
           draft.leaves ??= instrumentOrderStatisticTree(
             draft.group.leaves,
             instrumentation,
           ).asTransient();
-          draft.leaves.remove(record.rowId);
+          if (pass)
+            draft.leaves.insertOrReplace(
+              orderedRowEntry(previous.queryPlan, record),
+            );
+          else draft.leaves.remove(record.rowId);
         }
       }
       const removed = updateAggregateRoots(
@@ -2131,6 +2149,7 @@ export function updateScalarGroups<
       childrenByKey,
       aggregateRoots,
       filteredCount,
+      membershipChanged,
       leaves,
       rowId,
     } of levels[depth]!.values()) {
@@ -2145,14 +2164,14 @@ export function updateScalarGroups<
         },
         context,
         rowId,
-        batch.kind === "stable" ? group.counts : undefined,
+        membershipChanged ? undefined : group.counts,
       );
       state.groups = state.groups.set(group.groupId, next);
       const updateMeasured = (tree: Group["children"]) => {
         if (!filteredCount) return tree.remove(group.groupId);
-        return batch.kind === "stable"
-          ? tree.replaceAggregates(next)
-          : tree.insertOrReplace(next);
+        return membershipChanged
+          ? tree.insertOrReplace(next)
+          : tree.replaceAggregates(next);
       };
       if (group.parentGroupId === undefined) {
         state.rootsByKey = state.rootsByKey.set(group.key, next);

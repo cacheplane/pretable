@@ -343,6 +343,7 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
 } ? TId : PretableRowId, const TColumns extends readonly {
     readonly id: string;
 }[] = readonly PretableColumn<TRow>[]>(props: PretableModelProps<TRow, TRowId, TColumns> | (Omit<PretableSurfaceModelProps<TRow, TRowId, TColumns>, "viewportHeight" | "viewportStyle"> & {
+    readonly batchEdit?: never;
     readonly rangeEdit?: never;
     readonly history?: never;
 } & ({
@@ -492,6 +493,64 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     // (undocumented)
     tabBehavior?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["tabBehavior"];
     toolPanel?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["toolPanel"];
+}
+
+// @public
+export interface PretableBatchEdit<Id extends PretableRowId = PretableRowId, ColumnId extends string = string> {
+    // (undocumented)
+    readonly columnIds: readonly ColumnId[];
+    // (undocumented)
+    readonly coverage: "complete";
+    readonly generation: number;
+    readonly owner: string | number;
+    readonly rowLabel: (id: Id) => string;
+}
+
+// @public
+export interface PretableBatchEditHandle<Id extends PretableRowId = PretableRowId, ColumnId extends string = string> {
+    // (undocumented)
+    cancel(): boolean;
+    // (undocumented)
+    discard(): boolean;
+    // (undocumented)
+    getSnapshot(): PretableBatchEditState;
+    // (undocumented)
+    revert(rowId: Id, columnId: ColumnId): boolean;
+    // (undocumented)
+    review(open?: boolean): boolean;
+    save(): Promise<boolean>;
+    // (undocumented)
+    start(): boolean;
+    // (undocumented)
+    subscribe(listener: () => void): () => void;
+}
+
+// @public
+export interface PretableBatchEditLabel {
+    // (undocumented)
+    readonly count?: number;
+    // (undocumented)
+    readonly defaultLabel?: string;
+    // (undocumented)
+    readonly formattedCount?: string;
+    // (undocumented)
+    readonly part: "start" | "done" | "review" | "close" | "discard" | "confirm" | "keep" | "question" | "save" | "saveAll" | "cancel" | "checking" | "publishing" | "heading" | "panel" | "hidden" | "hint" | "saved" | "draft" | "savedOnly" | "output" | "before" | "after" | "intro" | "copied" | "staged" | "committed" | "discarded" | "revert" | "useCurrent" | "reapply" | "current" | "filtered" | "column" | "group" | "absent" | "empty" | "null" | "true" | "false" | "invalid" | "locked" | "limit" | "conflict" | "missing" | "cancelled" | "stale" | "error" | "unavailable" | "finish" | "editing" | "columnOrdinal" | "entry";
+    // (undocumented)
+    readonly value?: string;
+}
+
+// @public
+export interface PretableBatchEditState {
+    // (undocumented)
+    readonly dirty: boolean;
+    // (undocumented)
+    readonly draftCount: number;
+    // (undocumented)
+    readonly hiddenCount: number;
+    // (undocumented)
+    readonly issueCount: number;
+    // (undocumented)
+    readonly phase: "idle" | "editing" | "review" | "checking" | "publishing";
 }
 
 // @public
@@ -1575,6 +1634,7 @@ export interface PretableHistoryController<Row extends object, Id extends Pretab
     redo(): Promise<PretableHistoryResult>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+    readonly supportsBatchEdit?: boolean;
     readonly supportsFillDown?: boolean;
     readonly supportsRangeEdit?: boolean;
     undo(): Promise<PretableHistoryResult>;
@@ -1601,6 +1661,7 @@ export interface PretableHistoryField<Id extends PretableRowId> {
 export interface PretableHistoryLabel {
     // (undocumented)
     readonly accepted: number;
+    readonly batchCount?: number;
     // (undocumented)
     readonly clipped: number;
     // (undocumented)
@@ -2333,7 +2394,7 @@ export type PretableProps<TRow extends PretableRow = PretableRow, TRowId extends
     readonly id: infer TId extends PretableRowId;
 } ? TId : PretableRowId, TColumns extends readonly {
     readonly id: string;
-}[] = readonly PretableColumn<TRow>[]> = PretableBaseProps<TRow, TRowId, TColumns> & PretableRowsWriter<TRow, TRowId> & PretableRowIdRequirement<TRow, TRowId>;
+}[] = readonly PretableColumn<TRow>[]> = PretableBaseProps<TRow, TRowId, TColumns> & PretableRowsWriter<TRow, TRowId, PretableSurfaceColumnId<TColumns>> & PretableRowIdRequirement<TRow, TRowId>;
 
 // @public (undocumented)
 export interface PretableQueryFor<TColumns> {
@@ -3200,6 +3261,7 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly processing?: never;
     readonly query?: never;
     readonly onQueryChange?: never;
+    readonly batchEdit?: never;
     readonly rangeEdit?: never;
     readonly history?: never;
     readonly find?: never;
@@ -3615,11 +3677,13 @@ export interface PretableRowsModeBaseOptions<TRow extends object, TRowId extends
 }
 
 // @public
-export type PretableRowsWriter<Row extends object, Id extends PretableRowId> = {
+export type PretableRowsWriter<Row extends object, Id extends PretableRowId, ColumnId extends string = string> = {
+    readonly batchEdit?: never;
     readonly rangeEdit?: never;
     readonly history?: never;
 } | {
     readonly history: PretableHistoryController<Row, Id, "rows">;
+    readonly batchEdit?: PretableBatchEdit<Id, ColumnId>;
     readonly rangeEdit?: PretableRangeEdit;
     readonly model?: never;
     readonly beforeRowChange?: never;
@@ -3863,6 +3927,7 @@ export interface PretableSurfaceFocusState<TRowId extends PretableRowId = string
 
 // @public
 export type PretableSurfaceGrid<TRow extends object, TRowId extends PretableRowId, TColumns> = PretableReactGrid<TRow, TRowId, TColumns> & {
+    readonly batchEdit?: PretableBatchEditHandle<TRowId, PretableSurfaceColumnId<TColumns>>;
     readonly checkedRows: PretableCheckedRows<TRowId> | undefined;
     readonly toggleMatchingGroup: (groupId: PretableGroupId) => void;
     readonly toggleAllMatching: () => void;
@@ -3907,6 +3972,7 @@ export type PretableSurfaceInteractionColumnId<TColumns> = PretableSurfaceColumn
 
 // @public
 export interface PretableSurfaceMessages {
+    batchEditLabel?: (args: PretableBatchEditLabel) => string;
     // (undocumented)
     copyAnnouncement?: (args: {
         rowCount: number;
@@ -4180,10 +4246,12 @@ export type PretableSurfaceModelProps<TRow extends PretableRow, TRowId extends P
     readonly onRowChange?: never;
     readonly beforeRowChange?: (changes: readonly PretableSurfaceRowChange<TRow, TRowId, TColumns>[]) => void | Promise<void>;
 } & ({
+    readonly batchEdit?: never;
     readonly rangeEdit?: never;
     readonly history?: never;
 } | {
     readonly history: PretableModelHistoryController<TRow, TRowId>;
+    readonly batchEdit?: PretableBatchEdit<TRowId, PretableSurfaceColumnId<TColumns>>;
     readonly rangeEdit?: PretableRangeEdit;
     readonly resultMeta?: never;
     readonly processing?: {
@@ -4228,7 +4296,7 @@ export interface PretableSurfaceRowInput<TRow extends PretableRow = PretableRow,
 // @public
 export type PretableSurfaceRowsProps<TRow extends PretableRow, TRowId extends PretableRowId, TColumns extends readonly {
     readonly id: string;
-}[]> = PretableSurfaceSharedProps<TRow, TRowId, TColumns> & PretableRowIdRequirement<TRow, TRowId> & PretableRowsWriter<TRow, TRowId> & {
+}[]> = PretableSurfaceSharedProps<TRow, TRowId, TColumns> & PretableRowIdRequirement<TRow, TRowId> & PretableRowsWriter<TRow, TRowId, PretableSurfaceColumnId<TColumns>> & {
     readonly rows: readonly TRow[];
     readonly quickFilter?: PretableQuickFilter<TRow, TRowId, PretableSurfaceColumnId<TColumns>>;
     readonly columns: TColumns;

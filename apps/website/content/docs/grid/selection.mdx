@@ -95,6 +95,11 @@ Click the first $20 amount and press **Shift+Down** twice. The selection now tot
 
 To visit each $20 order while keeping all five Amount cells selected, try [Find](/docs/grid/find).
 
+During [batch editing](/docs/grid/editing#batch-editing), the statistics
+strip shows **Saved values**. Staging a new amount leaves its contribution
+to the sum unchanged until Save. Selecting a range or checking a group
+never adds draft cells to a batch.
+
 ### Enable statistics for local data
 
 Pass `selectionStatistics` to `<Pretable>` or `<PretableSurface>` when your app has the complete authorized dataset. The strip appears below the grid and any report summaries. It works with controlled and uncontrolled cell ranges.

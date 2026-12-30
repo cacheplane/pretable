@@ -156,7 +156,7 @@ export function checkIdentity<Row extends object, Id extends PretableRowId>(
   row: Row,
   rowId: Id,
   getRowId: (row: Row) => Id,
-  rangeKey?: string,
+  rangeKey?: string | { has(key: string): boolean },
 ) {
   let consulted = false;
   const handler: ProxyHandler<Row> = {
@@ -169,16 +169,27 @@ export function checkIdentity<Row extends object, Id extends PretableRowId>(
   if (rangeKey !== undefined) {
     // Discover identity dependencies before revealing a range. The owner
     // can derive an ID from a value, a descriptor or the key's presence.
+    const tracked = (key: PropertyKey) =>
+      typeof rangeKey === "string"
+        ? key === rangeKey
+        : typeof key === "string" && rangeKey.has(key);
+    if (typeof rangeKey !== "string") {
+      // Enumerating names can depend on even a currently absent batch key.
+      handler.ownKeys = () => {
+        consulted = true;
+        return Reflect.ownKeys(row);
+      };
+    }
     handler.get = (target, key, receiver) => {
-      if (key === rangeKey) consulted = true;
+      if (tracked(key)) consulted = true;
       return Reflect.get(target, key, receiver);
     };
     handler.getOwnPropertyDescriptor = (target, key) => {
-      if (key === rangeKey) consulted = true;
+      if (tracked(key)) consulted = true;
       return Reflect.getOwnPropertyDescriptor(target, key);
     };
     handler.has = (target, key) => {
-      if (key === rangeKey) consulted = true;
+      if (tracked(key)) consulted = true;
       return Reflect.has(target, key);
     };
   }
@@ -207,6 +218,7 @@ export function prepareRows<Row extends object, Id extends PretableRowId>(
   versions: Map<Id, unknown>,
   fields: readonly PretableHistoryField<Id>[],
   getRowId: (row: Row) => Id,
+  guardKeys = false,
 ) {
   const updates = new Map<Id, Map<string, PretableHistoryState>>();
   for (const { rowId, key, after } of fields) {
@@ -233,8 +245,9 @@ export function prepareRows<Row extends object, Id extends PretableRowId>(
       for (const [key, after] of patch) {
         if (!Object.hasOwn(previousRow, key)) defineField(row, key, after);
       }
-      checkIdentity(previousRow, rowId, getRowId);
-      checkIdentity(row, rowId, getRowId);
+      const keysToGuard = guardKeys ? patch : undefined;
+      checkIdentity(previousRow, rowId, getRowId, keysToGuard);
+      checkIdentity(row, rowId, getRowId, keysToGuard);
       return Object.freeze({
         rowId,
         row,
@@ -246,7 +259,7 @@ export function prepareRows<Row extends object, Id extends PretableRowId>(
 }
 
 // Copy only validated scalar data. Never retain the normalizer's objects or metadata.
-function data(object: object, key: string) {
+export function data(object: object, key: string) {
   const descriptor = Object.getOwnPropertyDescriptor(object, key);
   if (!descriptor?.enumerable || !("value" in descriptor))
     throw new Refusal("unsupported");

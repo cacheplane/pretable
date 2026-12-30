@@ -1,7 +1,11 @@
 import { getTransactionChangeDiagnosticsForTesting } from "../transaction-draft";
 import { expect, test } from "vitest";
 import { createInstrumentedLocalRowModel } from "../diagnostics";
-import { createColumnHelper, createModelHistory } from "../index";
+import {
+  createColumnHelper,
+  createModelHistory,
+  type BatchBridge,
+} from "../index";
 
 type Row = { id: number; team: string; region: string; score: number };
 const helper = createColumnHelper<Row>();
@@ -88,6 +92,113 @@ test("a 256-cell grouped paste and its replays copy group paths once per group a
   });
   model.dispose();
 });
+
+test.each([false, true])(
+  "a mixed batch and its replays change only the departing row's leaf order (all=%s)",
+  async (aggregateFilteredRows) => {
+    const rows = Array.from({ length: 128 }, (_, id) => ({
+      id,
+      region: "west",
+      team: id === 0 ? "a" : id % 2 ? "b" : "c",
+      status: "Pending",
+      score: 20,
+    }));
+    type Order = (typeof rows)[number];
+    const col = createColumnHelper<Order>();
+    const options = {
+      columns: [
+        col.accessor("region", { type: "text" }),
+        col.accessor("team", { type: "text" }),
+        col.accessor("status", { type: "text" }),
+        col.accessor("score", { type: "number", aggregate: "sum" }),
+      ],
+      aggregateFilteredRows,
+      transitionClock: () => 0,
+      initialExpansion: { kind: "expanded" },
+      query: {
+        rowGroups: [{ columnId: "region" }, { columnId: "team" }],
+        sort: [],
+        filters: [{ columnId: "status", operator: "equals", value: "Pending" }],
+      },
+    } as const;
+    const { model, diagnostics } = createInstrumentedLocalRowModel({
+      rows,
+      ...options,
+    });
+    model.acquireSummaryScopes!(["all", "filtered"]);
+    const history = createModelHistory(model, {
+      owner: 1,
+      policy: "allow-all",
+    });
+    const access = (
+      history as typeof history & BatchBridge<Order, number>
+    ).ɵcaptureBatchAccess(1)!;
+    const cells = rows.slice(0, 16).map((row) => {
+      const key = row.id === 0 ? "status" : "score";
+      return {
+        token: access.capture(row.id, row, key, key)!,
+        value: row.id === 0 ? "Ready" : 55,
+      };
+    });
+    const save = () =>
+      access.save({ cells, isCurrent: () => true, validate: () => true })!
+        .result;
+    const saved = rows.map((row) =>
+      row.id === 0
+        ? { ...row, status: "Ready" }
+        : row.id < 16
+          ? { ...row, score: 55 }
+          : row,
+    );
+    for (const [run, expectedRows] of [
+      [save, saved],
+      [history.undo, rows],
+      [history.redo, saved],
+    ] as const) {
+      const before = model.getState().snapshot;
+      const replay = [...before.range(0, before.visibleRowCount)];
+      diagnostics.resetWork();
+      expect((await run()).status).toBe("committed");
+      const work = diagnostics.read().work;
+      const next = model.getState().snapshot;
+      const rebuilt = createInstrumentedLocalRowModel({
+        rows: expectedRows,
+        ...options,
+      }).model;
+      rebuilt.acquireSummaryScopes!(["all", "filtered"]);
+      const expected = rebuilt.getState().snapshot;
+      const visible = expected.range(0, expected.visibleRowCount);
+      expect(next.range(0, next.visibleRowCount)).toEqual(visible);
+      expect(next.visibleDataRowCount).toBe(expected.visibleDataRowCount);
+      for (const scope of ["all", "filtered"] as const)
+        expect(next.getSummary!(scope)!.values).toEqual(
+          expected.getSummary!(scope)!.values,
+        );
+      const changes = model.changesSince(before.revision);
+      if (changes.kind !== "changes")
+        throw new Error("expected incremental changes");
+      expect(changes.changes).toHaveLength(1);
+      for (const op of changes.changes[0]!.operations) {
+        if (op.kind === "remove") {
+          expect(before.indexOf(op.ref)).toBe(op.previousIndex);
+          replay.splice(op.previousIndex, 1);
+        } else if (op.kind === "insert" || op.kind === "update") {
+          expect(next.indexOf(op.ref)).toBe(op.index);
+          if (op.kind === "insert")
+            replay.splice(op.index, 0, next.rowAt(op.index)!);
+          else replay[op.index] = next.rowAt(op.index)!;
+        } else throw new Error("unexpected move");
+      }
+      expect(replay).toEqual(visible);
+      rebuilt.dispose();
+      expect(work.rowsEvaluated).toBe(16);
+      // Only team a's sole leaf changes membership. Teams b and c retain order.
+      expect(work.orderNodesCopied).toBeLessThanOrEqual(1);
+      expect(work.groupNodesCopied).toBeLessThanOrEqual(4 * 5);
+    }
+    model.dispose();
+  },
+);
 
 test.each([false, true])(
   "a stable parent total retains updated descendants including filtered-out rows (all=%s)",

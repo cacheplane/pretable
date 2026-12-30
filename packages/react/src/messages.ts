@@ -146,9 +146,77 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
       filled: `Filled ${count} ${column} ${cells}.${matched ? " " + matched + " already matched." : ""}`,
     }[part];
   },
+  batchEditLabel: ({ part, count, formattedCount = String(count), value }) => {
+    const changes = formattedCount + (count === 1 ? " change" : " changes");
+    return {
+      start: "Batch edit",
+      done: "Done",
+      review: "Review " + changes,
+      close: "Close review",
+      discard: "Discard",
+      confirm: "Discard changes",
+      keep: "Keep editing",
+      question: "Discard " + changes + "?",
+      save: "Save " + changes,
+      saveAll:
+        count === 1
+          ? `Save ${formattedCount} hidden change`
+          : "Save all " + changes,
+      cancel: "Cancel",
+      checking: "Checking " + changes + "…",
+      publishing: "Saved, waiting for updated rows",
+      heading: "Changes (" + formattedCount + ")",
+      panel: "Review changes",
+      hidden: formattedCount + " hidden",
+      hint: "Filters and totals use saved values",
+      saved: "Saved values",
+      draft: "Draft. Saved value " + value,
+      savedOnly: "Saved values only",
+      output: "Saved values only for copy and export",
+      before: "Saved",
+      after: "Draft",
+      intro: "Review edits before saving",
+      copied: "Copied saved values",
+      staged: changes + " staged",
+      committed: "Saved " + changes,
+      discarded: "Discarded " + changes,
+      revert: "Revert",
+      useCurrent: "Use current",
+      reapply: "Review again",
+      current: "Saved now · " + value,
+      filtered: "Filtered out. Change filters to reveal this row.",
+      column: "Hidden column. Show the column to reveal this change.",
+      group: "In closed group. Expand the group to reveal this row.",
+      absent: "Not set",
+      empty: "Empty text",
+      null: "Blank",
+      true: "True",
+      false: "False",
+      invalid: "Enter a valid value.",
+      locked: "This field is locked.",
+      limit: "Batch limit reached. Revert a change or use a smaller value.",
+      conflict: "This row changed elsewhere.",
+      missing: "This row is no longer available.",
+      cancelled: "Check cancelled.",
+      stale: "The report changed. Check the changes again.",
+      error: "Could not save. Check the changes and try again.",
+      unavailable: "Finish other actions and wait for the table to be ready.",
+      finish: "Save or discard batch changes first.",
+      editing: "Batch editing",
+      columnOrdinal: "Column " + formattedCount,
+      entry: "Row " + formattedCount,
+    }[part];
+  },
   historyAction: ({ direction, next }) => {
     const verb = direction === "undo" ? "Undo" : "Redo";
     if (!next) return verb;
+    if (next.batchCount)
+      return (
+        verb +
+        " " +
+        next.batchCount +
+        (next.batchCount === 1 ? " change" : " changes")
+      );
     return next.gesture === "edit"
       ? `${verb} edit`
       : `${verb} paste (${next.accepted} cell${next.accepted === 1 ? "" : "s"})`;
@@ -176,6 +244,16 @@ export const defaultMessages: Required<PretableSurfaceMessages> = {
     }
     if (result.status === "noop")
       return gesture === "paste" ? `No cells pasted${skipped}` : "No changes";
+    if (result.batchCount)
+      return (
+        (direction === "undo"
+          ? "Undid "
+          : direction === "redo"
+            ? "Redid "
+            : "Saved ") +
+        result.batchCount +
+        (result.batchCount === 1 ? " change" : " changes")
+      );
     const count = `${accepted} cell${accepted === 1 ? "" : "s"}`;
     if (direction === "paste") return `${count} pasted${skipped}`;
     if (direction === "edit") return "Edit saved";

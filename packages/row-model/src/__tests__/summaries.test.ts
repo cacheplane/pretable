@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { createScalarAggregateCell } from "../persistent/aggregate-tree";
 import { createInstrumentedLocalRowModel } from "../diagnostics";
 import {
   createColumnHelper,
@@ -843,4 +844,95 @@ test("expansion and reacquisition during a Quick Filter summary preserve all-inp
   expect(snapshot.getSummary!("filtered")?.values.n).toBe(140);
   expect(reads).toHaveLength(5);
   model.dispose();
+});
+
+test("batch rows seal scalar summaries once and reconcile changes during acquisition", () => {
+  const clock = scheduled();
+  const model = createLocalRowModel({
+    columns,
+    rows: [
+      { id: 1, n: 10 },
+      { id: 2, n: 20 },
+      { id: 3, n: 30 },
+    ],
+    query: {
+      filters: [{ columnId: "n", operator: "gte", value: 20 }],
+      sort: [],
+      rowGroups: [],
+    },
+    ɵimmutableBatchRows: true,
+    transitionClock: () => 0,
+    transitionMaxUnitsPerSlice: 1,
+    transitionScheduler: clock.scheduler,
+  });
+  const cell = createScalarAggregateCell({ columnId: "n", aggregator: "sum" });
+  // Intermediate totals must not allocate a persistent cell per input.
+  const insert = vi.spyOn(Object.getPrototypeOf(cell), "insertOrReplace");
+  try {
+    model.acquireSummaryScopes!(["all", "filtered"]);
+    clock.tick();
+    expect(model.getState().snapshot.getSummary!("all")).toBeUndefined();
+    model.applyTransaction({
+      update: [{ id: 1, changes: { n: 50 } }],
+      remove: [2],
+    });
+    model.applyTransaction({ add: [{ id: 4, n: 5 }] });
+    clock.drain();
+    const saved = model.getState().snapshot;
+    expect(saved.getSummary!("all")?.values).toEqual({
+      n: 85,
+      average: 85 / 3,
+      count: 3,
+    });
+    expect(saved.getSummary!("filtered")?.values).toEqual({
+      n: 80,
+      average: 40,
+      count: 2,
+    });
+    expect(insert).not.toHaveBeenCalled();
+    model.applyTransaction({ update: [{ id: 4, changes: { n: 25 } }] });
+    expect(model.getState().snapshot.getSummary!("filtered")?.values.n).toBe(
+      105,
+    );
+    expect(saved.getSummary!("filtered")?.values.n).toBe(80);
+  } finally {
+    insert.mockRestore();
+    model.dispose();
+  }
+});
+
+test("batch scalar totals finish even while the host updates one row every two slices", () => {
+  const clock = scheduled();
+  const model = createLocalRowModel({
+    columns,
+    rows: [
+      { id: 1, n: 10 },
+      { id: 2, n: 20 },
+      { id: 3, n: 30 },
+    ],
+    query: {
+      filters: [{ columnId: "n", operator: "gte", value: 20 }],
+      sort: [],
+      rowGroups: [],
+    },
+    ɵimmutableBatchRows: true,
+    transitionClock: () => 0,
+    transitionMaxUnitsPerSlice: 1,
+    transitionScheduler: clock.scheduler,
+  });
+  const snapshot = () => model.getState().snapshot;
+  try {
+    model.acquireSummaryScopes!(["all", "filtered"]);
+    let value = 10;
+    for (let i = 0; i < 12 && !snapshot().getSummary!("all"); i++) {
+      value = 50 + i;
+      model.applyTransaction({ update: [{ id: 1, changes: { n: value } }] });
+      clock.tick();
+      clock.tick();
+    }
+    expect(snapshot().getSummary!("all")?.values.n).toBe(value + 50);
+    expect(snapshot().getSummary!("filtered")?.values.n).toBe(value + 50);
+  } finally {
+    model.dispose();
+  }
 });

@@ -132,6 +132,7 @@ function useAnnouncement(
 }
 
 export function SelectionStatisticsStrip<Row extends object>({
+  savedLabel,
   request,
   viewportRef,
   messages,
@@ -139,6 +140,7 @@ export function SelectionStatisticsStrip<Row extends object>({
   locale,
   numberFormats,
 }: {
+  savedLabel?: string;
   request: StatisticsRequest<Row>;
   viewportRef: RefObject<HTMLDivElement | null>;
   messages: Messages;
@@ -254,6 +256,9 @@ export function SelectionStatisticsStrip<Row extends object>({
               />
             </svg>
             {text.selection}
+            {savedLabel && (
+              <span data-pretable-batch-saved="">{savedLabel}</span>
+            )}
           </strong>
           {text.cells && <span>{text.cells}</span>}
           {text.numbers && <span>{text.numbers}</span>}

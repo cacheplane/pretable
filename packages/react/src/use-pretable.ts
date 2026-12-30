@@ -551,6 +551,7 @@ export function usePretable(rawOptions: unknown): unknown {
         readonly aggregateFilteredRows?: boolean;
         readonly ɵquickFilter?: PretableQuickFilter<object>;
         readonly ɵquickFilterOwner: object;
+        readonly ɵimmutableBatchRows?: boolean;
         readonly ɵquickFilterPresentation?: {
           readonly current: Presentation<object> | undefined;
         };
@@ -595,6 +596,7 @@ export function usePretable(rawOptions: unknown): unknown {
       columns: rowsOptions.columns,
       // Granting access later must preserve rows-mode reader replacement.
       ɵquickFilterOwner: rowsOptions.ɵquickFilterOwner,
+      ɵimmutableBatchRows: rowsOptions.ɵimmutableBatchRows,
       quickFilter: rowsOptions.ɵquickFilter,
       ...(rowsOptions.getRowId === undefined
         ? {}
@@ -858,7 +860,14 @@ export function usePretable(rawOptions: unknown): unknown {
       lastRows.current = rowsOptions.rows;
       rowsWriteAttempted = true;
       try {
-        rowModel.setRows(rowsOptions.rows);
+        // Batch hosts promise immutable input. Publish the complete echo,
+        // including any concurrent updates, with the same path on replay.
+        const owned = rowModel as typeof rowModel & {
+          ɵpublishBatchRows?(next: readonly object[]): void;
+        };
+        if (rowsOptions.ɵimmutableBatchRows && owned.ɵpublishBatchRows)
+          owned.ɵpublishBatchRows(rowsOptions.rows);
+        else rowModel.setRows(rowsOptions.rows);
       } catch (error) {
         /*
          * The rows twin of the two rejection guards below. An invalid `rows`
