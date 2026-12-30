@@ -1,0 +1,49 @@
+name: Eligibility timing
+on:
+  push:
+    branches: [blove/verify-startup-ac806560c]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [smoke, legacy, allowed, denied, scattered, browser]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ac806560c5203cbcb73bc1faac48058016afe1aa
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = ac806560c5203cbcb73bc1faac48058016afe1aa
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - if: matrix.suite == 'browser'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.suite == 'smoke'
+        run: pnpm exec tsx scripts/bench-group-selection.ts --smoke
+      - if: matrix.suite != 'browser' && matrix.suite != 'smoke'
+        run: |
+          failed=0
+          suite=${{ matrix.suite }}
+          for n in 100000 1000000; do
+            if [ "$suite" = legacy ]; then
+              for mode in flat closed expanded sparse; do
+                node --max-old-space-size=8192 --import tsx scripts/bench-group-selection.ts "$n" "$mode" || failed=1
+              done
+            else
+              for shape in flat closed expanded high-cardinality; do
+                node --max-old-space-size=8192 --import tsx scripts/bench-group-selection.ts --eligibility "$n" "$shape" "$suite" || failed=1
+              done
+            fi
+          done
+          exit "$failed"
+      - if: matrix.suite == 'browser'
+        run: node scripts/bench-group-selection-browser.mjs
