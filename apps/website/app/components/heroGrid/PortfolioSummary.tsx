@@ -52,8 +52,8 @@ function buildModel(rows: readonly PositionRow[]) {
 }
 
 /**
- * The book in one line under the grid. Fixed height at every width: the grid
- * above streams, and nothing here may move it.
+ * The book in one line under the grid. The figures change all the time and keep
+ * one height at each width. Larger text spacing can still make it grow.
  */
 export function PortfolioSummary({
   rows,
@@ -66,7 +66,7 @@ export function PortfolioSummary({
   return (
     <aside
       aria-label="Portfolio summary"
-      className="grid h-[68px] grid-cols-2 gap-x-6 overflow-hidden px-4 pt-4 text-caption md:h-[84px] md:grid-cols-[auto_auto_1fr] md:gap-x-8 lg:grid-cols-[auto_auto_3fr_2fr] lg:gap-x-10"
+      className="grid min-h-[68px] grid-cols-2 gap-x-6 px-4 pt-4 text-caption md:min-h-[84px] md:grid-cols-[auto_auto_1fr] md:gap-x-8 lg:grid-cols-[auto_auto_3fr_2fr] lg:gap-x-10"
     >
       <div className="md:min-w-24">
         <p className="text-muted">Net asset value</p>
@@ -88,7 +88,11 @@ export function PortfolioSummary({
           data-testid="summary-pnl"
         >
           {fmtSignedUsd(model.dayPnl)}{" "}
-          <span className="text-caption">{fmtPct(model.dayPnlPct)}</span>
+          {/* Always its own line where the two never fit on one, so a
+              changing figure cannot move the page. */}
+          <span className="text-caption max-[374px]:block">
+            {fmtPct(model.dayPnlPct)}
+          </span>
         </p>
       </div>
 

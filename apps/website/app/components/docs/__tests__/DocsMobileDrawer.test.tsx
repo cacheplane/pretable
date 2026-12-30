@@ -1,9 +1,15 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openDocsSearch } from "../../../../lib/docs/search-event";
 import { DocsMobileDrawer } from "../DocsMobileDrawer";
+
+const nav = vi.hoisted(() => ({ pathname: "/docs/grid" }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
+afterEach(() => {
+  nav.pathname = "/docs/grid";
+});
 
 const DRAWER = (
   <DocsMobileDrawer>
@@ -70,6 +76,18 @@ describe("DocsMobileDrawer", () => {
     expect(dialog).toBeInTheDocument();
     fireEvent.click(within(dialog).getByText("Docs page"));
     isClosed();
+  });
+
+  it("closes when the page changes under it, as Back does", () => {
+    const { container, rerender } = render(
+      <DocsMobileDrawer>a</DocsMobileDrawer>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /menu/i }));
+    nav.pathname = "/docs/grid/find";
+    rerender(<DocsMobileDrawer>b</DocsMobileDrawer>);
+    isClosed();
+    expect(container).toHaveProperty("inert", false);
+    expect(document.body.style.overflow).toBe("");
   });
 
   it("gives way to search", () => {

@@ -13,7 +13,7 @@ import type { Order } from "./fetch-rows";
  * happened to load as if it were the complete universe.
  */
 export const columns: PretableColumn<Order>[] = [
-  { id: "customer", header: "Customer", widthPx: 150 },
+  { id: "customer", header: "Customer", flex: 1, minWidthPx: 150 },
   {
     id: "region",
     header: "Region",
@@ -39,5 +39,5 @@ export const columns: PretableColumn<Order>[] = [
     ],
   },
   { id: "total", header: "Total", type: "number", widthPx: 90 },
-  { id: "placedAt", header: "Placed", type: "date", widthPx: 100 },
+  { id: "placedAt", header: "Placed", type: "date", widthPx: 116 },
 ];

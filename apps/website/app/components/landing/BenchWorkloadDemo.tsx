@@ -1,14 +1,12 @@
 "use client";
 
-import {
-  createScenarioDataset,
-  type ScenarioRow,
-} from "@pretable-internal/scenario-data";
-import { PretableSurface, type PretableColumn } from "@pretable/react";
+import type { ScenarioRow } from "@pretable-internal/scenario-data";
+import { PretableSurface } from "@pretable/react";
 import { useMemo } from "react";
 
 import { useInView } from "../showcase/useInView";
 import { DemoStage, Panel } from "../ui";
+import { createWorkload } from "./benchWorkload";
 
 const STAGE_HEIGHT = 440;
 
@@ -18,37 +16,18 @@ const rowId = (row: ScenarioRow) => String(row.id);
 const PINNED_MAX_ON_PHONE = 136;
 
 function Workload() {
-  const { columns, rows } = useMemo(() => {
-    // Mounts in the browser only, once in view.
-    const phone = window.innerWidth < 768;
-    const dataset = createScenarioDataset("S2", { scale: "hypothesis" });
-    return {
-      rows: dataset.rows,
-      columns: dataset.columns.map(
-        ({
-          id,
-          header,
-          wrap,
-          widthPx,
-          pinned,
-        }): PretableColumn<ScenarioRow> => ({
-          id,
-          header,
-          wrap,
-          widthPx:
-            phone && pinned && widthPx
-              ? Math.min(widthPx, PINNED_MAX_ON_PHONE)
-              : widthPx,
-          pinned,
-          value: (row) => row[id],
-        }),
-      ),
-    };
-  }, []);
+  // Mounts in the browser only, once in view.
+  const { columns, rows } = useMemo(
+    () =>
+      createWorkload({
+        maxPinnedPx: window.innerWidth < 768 ? PINNED_MAX_ON_PHONE : undefined,
+      }),
+    [],
+  );
 
   return (
     <PretableSurface
-      ariaLabel="The benchmark table, 3,000 rows by 40 columns"
+      ariaLabel="A support queue, 3,000 rows by 40 columns"
       columns={columns}
       getRowId={rowId}
       rows={rows}
@@ -58,15 +37,15 @@ function Workload() {
   );
 }
 
-/** The dataset behind the measured table on /compare, built in the browser. */
+/** A readable stand-in for the benchmark table, built in the browser. */
 export function BenchWorkloadDemo() {
   const [ref, inView] = useInView<HTMLDivElement>();
   return (
     <Panel
       toolbar={
         <p className="px-2 pt-2 pb-1 text-caption text-secondary md:px-1 md:py-0">
-          The table we benchmark: 3,000 rows and 40 columns, three of them
-          wrapped. Scroll it.
+          A sample support queue, the size and shape of our benchmark table:
+          3,000 rows and 40 columns, three of them wrapped. Scroll it.
         </p>
       }
     >

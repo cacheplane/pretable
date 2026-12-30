@@ -71,6 +71,21 @@ describe("SiteHeader", () => {
     expect(current.map((link) => link.textContent)).toEqual(["Docs"]);
   });
 
+  it("marks the current page by weight as well as tint, in both menus", () => {
+    route.pathname = "/bench";
+    render(<SiteHeader />);
+    const check = (nav: HTMLElement) => {
+      for (const link of within(nav).getAllByRole("link")) {
+        const current = link.textContent === "Bench";
+        expect(link.classList.contains("font-semibold")).toBe(current);
+        expect(link.classList.contains("text-ink")).toBe(current);
+      }
+    };
+    check(screen.getByRole("navigation", { name: "Site" }));
+    const { dialog } = openMenu();
+    check(within(dialog).getByRole("navigation", { name: "Site" }));
+  });
+
   it("does not match a path that merely starts with the same letters", () => {
     expect(isActiveLink("/bench", "/benchmarks")).toBe(false);
     expect(isActiveLink("/bench", "/bench")).toBe(true);
@@ -131,6 +146,32 @@ describe("SiteMenu", () => {
     expect((page as HTMLElement).inert).toBe(false);
   });
 
+  it("closes when Back changes the page, and stays closed on return", () => {
+    route.pathname = "/compare";
+    const { rerender } = render(<SiteHeader />);
+    const { dialog } = openMenu();
+    const page = [...document.body.children].find((el) => el !== dialog)!;
+
+    route.pathname = "/bench";
+    rerender(<SiteHeader />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+    expect((page as HTMLElement).inert).toBe(false);
+
+    route.pathname = "/compare";
+    rerender(<SiteHeader />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves Escape to an input method that is composing", () => {
+    render(<SiteHeader />);
+    openMenu();
+    fireEvent.keyDown(document, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("closes when a link is followed", () => {
     render(<SiteHeader />);
     const { dialog } = openMenu();
@@ -160,9 +201,11 @@ describe("SiteFooter", () => {
     expect(screen.getByText("Built in Bend, OR.")).toBeInTheDocument();
   });
 
-  it("draws the ridgeline without a hard-coded colour", () => {
-    render(<SiteFooter />);
-    const ridge = screen.getByRole("img", { name: /cascade range/i });
+  it("draws the ridgeline as decoration, without a hard-coded colour", () => {
+    const { container } = render(<SiteFooter />);
+    const ridge = container.querySelector("footer > svg")!;
+    expect(ridge).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("img")).toBeNull();
     expect(ridge.outerHTML).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 });

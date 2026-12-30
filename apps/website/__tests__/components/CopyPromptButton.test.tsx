@@ -50,13 +50,16 @@ describe("CopyPromptButton", () => {
     expect(status).toBeEmptyDOMElement();
   });
 
-  it("does not claim a copy the browser refused", async () => {
+  it("says so when the browser refuses the copy", async () => {
     writeText.mockRejectedValue(new Error("denied"));
     render(<CopyPromptButton prompt={PROMPT} />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button"));
     });
     expect(writeText).toHaveBeenCalled();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Copy failed$/);
+    act(() => vi.advanceTimersByTime(4100));
+    expect(status).toBeEmptyDOMElement();
   });
 });

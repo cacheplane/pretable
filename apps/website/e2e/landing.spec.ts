@@ -126,9 +126,46 @@ for (const [path, count] of [
     await stage.scrollIntoViewIfNeeded();
     const rows = stage.locator("[data-pretable-row]");
     await expect(rows).toHaveCount(count);
+    // The stage is sized to the finished rows, so nothing is left to scroll to.
+    // Polled, because the grid measures the rows just after it draws them.
+    await expect
+      .poll(() =>
+        stage
+          .locator("[data-pretable-scroll-viewport]")
+          .evaluate((node) => node.scrollHeight - node.clientHeight),
+      )
+      .toBe(0);
     // The first row's text fits one line at this width.
     await expect
       .poll(async () => (await rows.first().boundingBox())?.height)
       .toBeLessThan(60);
+  });
+}
+
+for (const [path, width] of [
+  ["/agents", 390],
+  ["/brand", 320],
+] as const) {
+  test(`${path} survives WCAG text spacing at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(path);
+    await page.addStyleTag({
+      content:
+        "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important }",
+    });
+    const overflow = (selector: string) =>
+      page
+        .locator(selector)
+        .last()
+        .evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(await overflow("html")).toBe(0);
+    expect(
+      await overflow('div:has(> button[aria-label="Copy install command"])'),
+    ).toBe(0);
+    expect(
+      await overflow(
+        'div:has(> button[aria-label="Copy install command"]) code',
+      ),
+    ).toBe(0);
   });
 }

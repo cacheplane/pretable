@@ -20,9 +20,11 @@ const renderHeroGrid = () =>
     </ControlStateProvider>,
   );
 
-const stubMatchMedia = (matches: boolean) => {
+const stubMatchMedia = (reducedMotion: boolean, width = 1280) => {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-    matches,
+    matches: query.includes("reduced-motion")
+      ? reducedMotion
+      : width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? 0),
     media: query,
     onchange: null,
     addListener: vi.fn(),
@@ -138,10 +140,71 @@ describe("HeroGrid", () => {
     expect(visibleRowIds().length).toBeGreaterThan(5);
   });
 
+  it("opens on a full book with notes and alerts, before anything streams", () => {
+    renderHeroGrid();
+    expect(
+      screen.getByRole("grid", { name: /live portfolio positions/i }),
+    ).toHaveAttribute("aria-rowcount", "21");
+    const notes = [
+      ...document.querySelectorAll(
+        '[data-pretable-row] [data-pretable-column-id="analyst"]',
+      ),
+    ].filter((cell) => cell.textContent);
+    expect(notes.length).toBeGreaterThanOrEqual(3);
+    expect(
+      screen.getAllByTestId("summary-alert").map((alert) => alert.textContent),
+    ).toEqual(["MSFT on watch", "META flagged for review"]);
+  });
+
+  it.each([
+    [390, ["symbol", "dayPnl", "analyst"]],
+    [768, ["symbol", "last", "dayPnl", "analyst"]],
+    [1199, ["symbol", "sector", "last", "mktValue", "dayPnl", "analyst"]],
+  ])("at %ipx gives only the columns that fit", (width, columns) => {
+    stubMatchMedia(false, width);
+    renderHeroGrid();
+    expect(
+      [...document.querySelectorAll("[data-pretable-header-cell]")].map(
+        (cell) => cell.getAttribute("data-pretable-column-id"),
+      ),
+    ).toEqual(columns);
+    for (const absent of [
+      "[data-pretable-row-select]",
+      "[data-pretable-group-panel]",
+      "[data-pretable-column-menu-button]",
+      "[data-pretable-filter-funnel]",
+    ]) {
+      expect(document.querySelector(absent), absent).toBeNull();
+    }
+    // Largest first, as on the wide grid.
+    expect(visibleRowIds().slice(0, 4)).toEqual([
+      "NVDA",
+      "MSFT",
+      "AVGO",
+      "AAPL",
+    ]);
+  });
+
+  it.each([390, 768])("streams into the %ipx grid too", async (width) => {
+    // The notes wait two frames, and the global stub never runs one.
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(performance.now()), 0),
+    );
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    stubMatchMedia(true, width);
+    renderHeroGrid();
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-pretable-row-id="AVGO"] [data-pretable-column-id="analyst"]',
+        ),
+      ).toHaveTextContent(/no case for adding/),
+    );
+  });
+
   it("opens paused with reduced motion, and can still be started", () => {
     stubMatchMedia(true);
     renderHeroGrid();
-    expect(screen.getByTestId("stream-stats")).toHaveTextContent("0 ticks/s");
     // The finished book, so the notes are in it.
     expect(
       document.querySelector(
@@ -150,7 +213,9 @@ describe("HeroGrid", () => {
     ).not.toBeEmptyDOMElement();
     expect(screen.getAllByTestId("summary-alert").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Resume market" }));
-    expect(screen.getByTestId("stream-stats")).toHaveTextContent("60 ticks/s");
+    expect(
+      screen.getByRole("button", { name: "Pause market" }),
+    ).toBeInTheDocument();
   });
 
   it("draws the book ranked by weight, largest first", () => {
@@ -198,7 +263,7 @@ describe("HeroGrid", () => {
     expect(document.querySelectorAll("[data-pretable-group-row]")).toHaveLength(
       0,
     );
-    expect(screen.getByTestId("summary-nav")).toHaveTextContent("$66.0M");
+    expect(screen.getByTestId("summary-nav")).toHaveTextContent("$66.1M");
     expect(
       screen.getByRole("grid", { name: /live portfolio positions/i }),
     ).toHaveAttribute("aria-rowcount", "21");

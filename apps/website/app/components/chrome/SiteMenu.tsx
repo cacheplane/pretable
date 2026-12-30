@@ -29,6 +29,12 @@ import {
  */
 export function SiteMenu({ pathname }: { pathname: string | null }) {
   const [open, setOpen] = useState(false);
+  // The browser's Back and Forward change the page without a click in here.
+  const [openedOn, setOpenedOn] = useState(pathname);
+  if (openedOn !== pathname) {
+    setOpenedOn(pathname);
+    setOpen(false);
+  }
   const hydrated = useHydrated();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -102,8 +108,8 @@ export function SiteMenu({ pathname }: { pathname: string | null }) {
                             className={cx(
                               "-mx-3 my-1 flex min-h-12 items-center rounded-menu px-3 text-card-title no-underline",
                               active
-                                ? "bg-accent-tint text-ink"
-                                : "text-ink hover:bg-surface",
+                                ? "bg-accent-tint font-semibold text-ink"
+                                : "font-medium text-secondary hover:bg-surface hover:text-ink",
                             )}
                             href={href}
                             onClick={close}

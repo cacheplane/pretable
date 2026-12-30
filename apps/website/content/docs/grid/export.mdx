@@ -96,7 +96,7 @@ so the column types match. Supply your own export button and call `exportCsv`
 on the handle from `onGridReady`.
 
 With `onlySelected`, the local exporter uses the checked rows. In the default
-checkbox mode without an active Quick Filter, **an empty selection exports
+checkbox mode without an active quick filter, **an empty selection exports
 everything**. To name the exact rows, pass `rowIds`. Passing both options throws.
 
 Three props configure local exports. `csvOptions` sets defaults that a
@@ -240,7 +240,7 @@ canonical value plus `dateFormat`, then a compatible numeric value plus
 numeric `count` does not inherit `dateFormat`. The file therefore matches the
 screen. Note the consequence: a grouped number
 like `1,234.57` contains the delimiter, so it is quoted, so Excel imports it as
-text and the column will not sum. That is the cost of honouring a format you
+text and the column will not sum. That is the cost of honoring a format you
 configured.
 
 A localized date in CSV is presentation text, not input to Pretable's strict

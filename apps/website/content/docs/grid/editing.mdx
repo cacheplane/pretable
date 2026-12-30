@@ -31,7 +31,7 @@ whole change and all five orders remain Pending. Choose **Close**, then
 **Reset** to try again. Changing the lock or resetting starts a fresh
 example with an empty history.
 
-## Fill Down
+## Fill down
 
 **Fill Down** copies the top selected value into the cells below it.
 **Apply to selection** lets you enter a new value for the entire range,
@@ -371,7 +371,7 @@ An `enum` column with **no** `options` gets the plain text editor and no strictn
 
 ### Dates
 
-`type: "date"` opens a strict `YYYY-MM-DD` text field with a month-grid calendar in a popover anchored to the cell. The calendar starts weeks on **Monday**, marks today and the currently highlighted day, and dims days from the neighbouring months. A commit always produces the canonical string `YYYY-MM-DD` (or `null`), the same shape the [date filter](/docs/grid/filtering) operators compare against.
+`type: "date"` opens a strict `YYYY-MM-DD` text field with a month-grid calendar in a popover anchored to the cell. The calendar starts weeks on **Monday**, marks today and the currently highlighted day, and dims days from the neighboring months. A commit always produces the canonical string `YYYY-MM-DD` (or `null`), the same shape the [date filter](/docs/grid/filtering) operators compare against.
 
 - **Strict ISO only after trimming.** Surrounding whitespace in user-entered text is removed before validation. Locale formats (`08/06/2026`), unpadded parts (`2026-8-6`), and calendar overflow (`2026-02-30`, `2026-13-01`) are rejected on commit with an inline **"Use YYYY-MM-DD"**, and the editor stays open. Leap days are checked properly: `2024-02-29` is accepted, `2026-02-29` is not.
 - **An empty or whitespace-only field commits `null`.** Clearing the field is how you clear a date cell.
@@ -461,7 +461,7 @@ error message, and commit/cancel keys. It does not receive the built-in error
 UI automatically. The controller still prevents draft writes and duplicate
 commits during pending work.
 
-This example uses a labelled `PriorityEditor` with pending and error feedback.
+This example uses a labeled `PriorityEditor` with pending and error feedback.
 Priority is stored as a number; `formatEditValue` and `parseEditValue` bridge it
 to the string used by a native select. Open the Code tab for the full editor.
 
@@ -537,7 +537,7 @@ The built-in editors handle commit, errors, and pending state for you, no wiring
 - **Blur commits in place.** Clicking away from an open editor commits the current draft without moving focus. (`Enter` and `Tab` commit _and_ move; blur commits and stays put.) The [date editor](#dates) reverts an unparseable date on blur. The [enum combobox](#enums) keeps ambiguous or unmatched text open with a validation error.
 - **Failures keep an established editor open.** A returned validation message or a thrown/rejected permission, parser, validation, or save callback leaves the draft available with an inline error. Press `Enter` to retry or `Escape` to cancel. After a failed permission check, retry checks permission again before parsing or saving; a denied check closes the edit without a write. A failure before an editor can be established, such as an initial formatter throwing, leaves no active edit and emits a diagnostic.
 - **Pending work locks the draft and commit path.** During `checking`, `validating`, and `saving`, the field is read-only and marked `aria-busy="true"`. Additional commit requests and `setDraft` writes are ignored, including requests from a custom editor. Parsing also runs under this protection, so a reentrant callback cannot dispatch a second save or change the draft being saved.
-- **Cancellation retires the session.** Late callback results cannot reopen a cancelled editor, alter its replacement, or move focus. Cancellation cannot undo a write already dispatched to your application; handle transaction rollback in the application if needed.
+- **Cancellation retires the session.** Late callback results cannot reopen a canceled editor, alter its replacement, or move focus. Cancellation cannot undo a write already dispatched to your application; handle transaction rollback in the application if needed.
 
 [Boolean cells](#booleans) have no field: pending renders as a dimmed, disabled checkbox, and a failed commit shows the same inline error on the cell: click to retry, `Escape` to cancel.
 

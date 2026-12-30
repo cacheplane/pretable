@@ -9,15 +9,15 @@ const renderControls = () =>
 describe("controlState", () => {
   it("starts playing at the middle tier", () => {
     const { result } = renderControls();
-    expect(result.current.ratePerSec).toBe(60);
+    expect(result.current.tier).toBe("active");
     expect(result.current.isPaused).toBe(false);
     expect(result.current.isPlaying).toBe(true);
   });
 
-  it("setRatePerSec updates rate", () => {
+  it("setTier changes the tier", () => {
     const { result } = renderControls();
-    act(() => result.current.setRatePerSec(250));
-    expect(result.current.ratePerSec).toBe(250);
+    act(() => result.current.setTier("volatile"));
+    expect(result.current.tier).toBe("volatile");
   });
 
   it("stops while paused", () => {

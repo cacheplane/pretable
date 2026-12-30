@@ -9,7 +9,7 @@ const STEPS = [
   ],
   [
     "Layout",
-    "Wrapped lines give every row a height and a position before any of them is drawn.",
+    "Wrapped lines give each row near the viewport a height and a position before it is drawn. Rows further away hold a default height until you reach them.",
   ],
   [
     "Renderer",
@@ -22,9 +22,9 @@ export function LayoutByMath() {
     <Section aria-labelledby="math-title">
       <SectionHeading
         id="math-title"
-        lede="Three small steps decide where every row goes."
+        lede="Three small steps decide where a row goes."
         size="home"
-        title="Layout by math."
+        title="Layout by math"
       />
       <div className="grid gap-card-gap lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
         {STEPS.map(([title, detail], index) => (
@@ -35,7 +35,7 @@ export function LayoutByMath() {
                 <Arrow className="lg:hidden" direction="down" size={24} />
               </div>
             ) : null}
-            <Card className="lg:p-8">
+            <Card>
               <h3 className="text-h3">{title}</h3>
               <p className="mt-3 text-pretty text-secondary">{detail}</p>
             </Card>

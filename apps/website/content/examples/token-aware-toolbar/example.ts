@@ -3,8 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Token-aware toolbar",
   description:
-    "A plain CSS toolbar reads var(--pretable-*) tokens directly and repaints alongside the grid when dark mode toggles, proving the tokens resolve live for any styling approach, not just the shipped grid CSS.",
+    "The toolbar is plain CSS that reads the --pretable-* tokens. Toggle dark mode and it repaints with the grid, because both read the same values.",
   files: ["TokenAwareToolbar.tsx", "toolbar.css", "columns.ts", "data.ts"],
-  height: 328,
-  compactHeight: 428,
+  height: 264,
+  compactHeight: 284,
 });

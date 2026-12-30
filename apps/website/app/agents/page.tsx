@@ -67,7 +67,7 @@ export default async function AgentsPage() {
             />
           </>
         }
-        lede="Agents add rows, rewrite cells and send the odd bad batch. pretable keeps the good writes and refuses the rest."
+        lede="Agents add rows, rewrite cells and send the odd bad batch. pretable refuses a bad batch whole and keeps the last good rows on screen."
         title="A grid your agents can write to"
       >
         <AgentWritesDemo />
@@ -85,7 +85,7 @@ export default async function AgentsPage() {
               title: "It adds rows while someone is reading",
               detail: (
                 <>
-                  Updates are batched and reach the grid at most once per
+                  With the stream adapter, updates are batched to one per
                   animation frame. Selection follows row ids, so the cell a
                   person picked stays picked.{" "}
                   <a href="/streaming">See streaming</a>.
@@ -137,7 +137,11 @@ export default async function AgentsPage() {
             back to the agent and ask for the batch again.
           </p>
           <p className="mt-4 text-secondary">
-            The record clears itself when a valid update arrives.
+            The record clears itself when a valid update arrives. This covers
+            rows passed as a prop. On a stream connection a bad update ends the
+            connection, and its{" "}
+            <code className="font-mono text-code text-ink">done</code> promise
+            rejects with the reason.
           </p>
           <div className="mt-4">
             <TextLink href="/docs/grid/pretable-surface#rejected-writes">
@@ -169,17 +173,21 @@ export default async function AgentsPage() {
       </Section>
 
       <Section>
-        <SectionHeading
-          lede="Paste this into your coding agent. It reads the docs, asks three questions and waits for your approval."
-          title="Start with a prompt"
-        />
-        <div className="mx-auto max-w-[820px]">
-          <pre className="rounded-code bg-surface p-5 font-mono text-code whitespace-pre-wrap text-ink wrap-anywhere md:p-8">
+        <div className="grid gap-x-16 lg:grid-cols-[2fr_3fr]">
+          <div className="mb-8 lg:mb-0">
+            <SectionHeading
+              align="left"
+              className="mb-0!"
+              lede="Paste this into your coding agent. It reads the docs, asks three questions and waits for your approval."
+              title="Start with a prompt"
+            />
+            <div className="mt-6">
+              <CopyButton label="Copy agent prompt" text={AGENT_PROMPT} />
+            </div>
+          </div>
+          <pre className="min-w-0 rounded-code bg-surface p-5 font-mono text-code whitespace-pre-wrap text-ink wrap-anywhere md:p-8">
             {AGENT_PROMPT}
           </pre>
-          <div className="mt-6 flex justify-center">
-            <CopyButton label="Copy setup prompt" text={AGENT_PROMPT} />
-          </div>
         </div>
       </Section>
 

@@ -53,7 +53,7 @@ const FEATURES: readonly Fact[] = [
   },
   {
     title: "Server data",
-    detail: "Load rows in windows as you scroll.",
+    detail: "Asks your code for more rows as you scroll.",
     href: "/docs/server-data",
   },
   {
@@ -69,7 +69,7 @@ export function Features() {
       <SectionHeading
         id="features-title"
         size="home"
-        title="Everything a grid needs"
+        title="What is in the grid"
       />
       <FactsList items={FEATURES} />
     </Section>

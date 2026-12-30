@@ -24,7 +24,7 @@ export function EditNote() {
         placeholder="What should the next teammate know?"
         style={{ width: "100%", resize: "vertical" }}
       />
-      <p id={hintId} style={{ margin: "8px 0", fontSize: 13 }}>
+      <p id={hintId} style={{ margin: "8px 0" }}>
         Up to 160 characters. Enter adds a new line.
       </p>
       <PretableButton

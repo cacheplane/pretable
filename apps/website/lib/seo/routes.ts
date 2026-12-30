@@ -62,6 +62,7 @@ const BENCH_SOURCES: readonly string[] = [
   "status/milestones/2026-05-09-b2-h1-high-repeat-correction.json",
   "status/milestones/2026-05-09-b2-s5-s7-cross-validation.hypotheses.json",
   "status/milestones/2026-05-10-b2-sort-filter-summary.json",
+  "status/milestones/2026-05-11-interaction-borderline-high-repeat.json",
   "status/milestones/2026-08-16-s2-comparative-pinned.json",
   "status/milestones/2026-08-16-s2-mount-and-interaction.json",
 ];

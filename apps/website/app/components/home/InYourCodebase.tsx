@@ -22,7 +22,7 @@ export async function InYourCodebase() {
       />
       <div className="grid gap-card-gap lg:grid-cols-2">
         {/* Long lines wrap on a phone, so no code hides past the edge. */}
-        <div className="grid min-w-0 max-md:[&_code]:whitespace-pre-wrap">
+        <div className="grid min-w-0 *:rounded-card max-md:[&_code]:whitespace-pre-wrap">
           <CodeBlock code={source} filename={SHOWN} />
         </div>
         <Panel className="flex flex-col">

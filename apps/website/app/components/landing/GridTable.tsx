@@ -15,7 +15,7 @@ export interface GridTableProps {
     id: string;
     cells: readonly ReactNode[];
   }[];
-  /** Sets the cells in mono with even digits, on the right. For measurements. */
+  /** Sets the cells on the right, with digits of even width. For measurements. */
   numeric?: boolean;
   /** Columns of a numeric table that hold words instead. */
   textColumns?: readonly string[];
@@ -97,10 +97,9 @@ export function GridTable({
                   <td
                     className={cx(
                       "flex items-baseline gap-4 py-1 align-top text-secondary md:table-cell md:py-4",
-                      "before:w-34 before:shrink-0 before:font-sans before:text-left before:text-caption before:text-muted before:content-[attr(data-label)] md:before:content-none",
+                      "stacked-label",
                       numeric && "max-md:justify-between max-md:text-right",
-                      number &&
-                        "font-mono text-code tabular-nums md:text-right",
+                      number && "tabular-nums md:text-right",
                       numeric && !number ? "md:pl-12" : "md:pl-6",
                     )}
                     data-label={column}

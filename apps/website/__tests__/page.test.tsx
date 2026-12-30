@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { docsNav } from "../app/docs/_nav";
+import { AUGUST_METRICS } from "../app/bench/AugustTable";
 import { ADAPTER_LABEL, loadAugustBench } from "../app/bench/data";
 import { LEDE, TAGLINE } from "../lib/positioning";
 
@@ -52,11 +53,11 @@ describe("home page", () => {
         .map((heading) => heading.textContent),
     ).toEqual([
       "What agents do to a table",
-      "Layout by math.",
-      "Agents can read it too.",
+      "Layout by math",
+      "Agents can read it too",
       "In your codebase",
-      "Measured, with caveats.",
-      "Everything a grid needs",
+      "Measured, with caveats",
+      "What is in the grid",
       "Questions",
       "Give your agent a table",
     ]);
@@ -91,16 +92,39 @@ describe("home page", () => {
     }
   });
 
-  it("prints the committed benchmark numbers", () => {
-    const table = screen.getByRole("table");
-    const rows = within(table).getAllByRole("row").slice(1);
+  it("prints the committed benchmark numbers under the shared labels", () => {
+    const table = screen.getByRole("table", { name: /august 2026/i });
     const bench = loadAugustBench();
-    expect(rows).toHaveLength(bench.length);
-    bench.forEach(({ adapter, rowHeightErrorPx, domNodes }, index) => {
-      expect(rows[index]).toHaveTextContent(ADAPTER_LABEL[adapter]);
-      expect(rows[index]).toHaveTextContent(`${rowHeightErrorPx} px`);
-      expect(rows[index]).toHaveTextContent(domNodes.toLocaleString("en-US"));
-    });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .slice(1)
+        .map((cell) => cell.textContent),
+    ).toEqual(bench.map(({ adapter }) => ADAPTER_LABEL[adapter]));
+    const rowFor = (heading: string) =>
+      within(table).getByRole("rowheader", { name: heading }).closest("tr")!;
+    const cellsOf = (heading: string) =>
+      within(rowFor(heading))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent);
+    expect(cellsOf("Row height error")).toEqual(
+      bench.map(({ rowHeightErrorPx }) => `${rowHeightErrorPx} px`),
+    );
+    expect(cellsOf("Cells drawn at once")).toEqual(
+      bench.map(({ cellsDrawn }) => String(cellsDrawn)),
+    );
+    for (const row of within(table).getAllByRole("rowheader")) {
+      expect(AUGUST_METRICS.map(({ heading }) => heading)).toContain(
+        row.textContent,
+      );
+    }
+  });
+
+  it("calls the prompt one thing", () => {
+    const labels = screen
+      .getAllByRole("button", { name: /prompt/i })
+      .map((button) => button.getAttribute("aria-label"));
+    expect(labels).toEqual(["Copy agent prompt", "Copy agent prompt"]);
   });
 });
 

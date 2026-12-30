@@ -33,27 +33,27 @@ export const FINDING_COLUMNS = [
 const SCRIPT = [
   [
     "Deploy log",
-    "Release 482 went out at 09:14. Error rates on the checkout service rose two minutes later and have stayed high since.",
+    "Release 482 went out at 09:14. Checkout errors rose two minutes later.",
   ],
   [
     "Checkout traces",
-    "Slow requests all wait on the same call to the pricing service. Requests that hit the cache finish in the usual time.",
+    "Slow requests all wait on the same call to the pricing service.",
   ],
   [
     "Support inbox",
-    "Eleven customers report that the discount field spins and then clears. All eleven are on the new checkout.",
+    "Eleven customers say the discount field spins and then clears.",
   ],
   [
     "Pricing metrics",
-    "Connections to the pricing database are at their limit. Release 482 raised the number of workers from 8 to 20 and left the limit alone.",
+    "The pricing database is out of connections. Release 482 raised the number of workers from 8 to 20 and left the limit alone.",
   ],
   [
     "Runbook",
-    "Page 12 covers this. Lower the worker count first, then raise the connection limit during a quiet hour.",
+    "Page 12 covers this. Lower the worker count first, then raise the limit.",
   ],
   [
     "Summary",
-    "Roll the worker count back to 8. That should clear the queue, and the limit can wait for tonight.",
+    "Roll the worker count back to 8. That clears the queue, and the limit can wait for tonight.",
   ],
 ] as const;
 
@@ -62,31 +62,36 @@ const LANES = 3;
 /** Milliseconds between events from one agent. */
 export const EVENT_MS = 10;
 /** One event in this many carries text. The others only move the clock. */
-const TEXT_EVERY = 8;
+const TEXT_EVERY = 12;
+/** Findings already written when the demo opens. */
+const WRITTEN = 2;
+/** Pieces each busy agent has written by then. */
+const HEAD_START = 6;
 
 const rowId = (index: number) => `finding-${index + 1}`;
 
-function newRow(index: number): Finding {
+/** A row once its agent has written `count` pieces, or all of them. */
+function rowAfter(index: number, count = Infinity): Finding {
+  const [source, text] = SCRIPT[index]!;
+  const written = tokensIn(text).slice(0, count);
   return {
     id: rowId(index),
-    source: SCRIPT[index]![0],
-    finding: "",
-    tokens: 0,
-    seconds: 0,
+    source,
+    finding: written.join(""),
+    tokens: written.length,
+    seconds: secondsAfter(written.length * TEXT_EVERY),
   };
 }
 
+/** Two findings are done and three more have begun. The sixth arrives later. */
 export const openingRows = (): Finding[] =>
-  SCRIPT.slice(0, LANES).map((_, index) => newRow(index));
+  SCRIPT.slice(0, WRITTEN + LANES).map((_, index) =>
+    rowAfter(index, index < WRITTEN ? undefined : HEAD_START),
+  );
 
 /** The rows once every agent has finished. */
 export const finishedRows = (): Finding[] =>
-  SCRIPT.map(([, text], index) => ({
-    ...newRow(index),
-    finding: text,
-    tokens: tokensIn(text).length,
-    seconds: secondsAfter(tokensIn(text).length * TEXT_EVERY),
-  }));
+  SCRIPT.map((_, index) => rowAfter(index));
 
 /** Pieces of about four characters, the size a model tends to send. */
 function tokensIn(text: string): readonly string[] {
@@ -129,12 +134,15 @@ export interface Feed {
 }
 
 /**
- * Three agents writing at once. In each round every agent patches its own row,
+ * Picks up from `openingRows`, with three agents writing at once. In each round every agent patches its own row,
  * and an agent that finishes starts the next one.
  */
 export function createFeed(): Feed {
-  let started = LANES;
-  const lanes = Array.from({ length: LANES }, (_, row) => ({ row, events: 0 }));
+  let started = WRITTEN + LANES;
+  const lanes = Array.from({ length: LANES }, (_, lane) => ({
+    row: WRITTEN + lane,
+    events: HEAD_START * TEXT_EVERY,
+  }));
 
   return {
     next(sink) {
@@ -156,7 +164,7 @@ export function createFeed(): Feed {
         lane.row = started;
         lane.events = 0;
         started += 1;
-        if (lane.row < SCRIPT.length) sink.add([newRow(lane.row)]);
+        if (lane.row < SCRIPT.length) sink.add([rowAfter(lane.row, 0)]);
       }
       return active;
     },

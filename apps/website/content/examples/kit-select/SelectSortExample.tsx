@@ -37,7 +37,7 @@ export function SelectSortExample() {
   );
 
   return (
-    <div style={{ padding: 20, maxWidth: 360, fontSize: 13 }}>
+    <div style={{ padding: 20, maxWidth: 360 }}>
       <label htmlFor={selectId} style={{ display: "block", marginBottom: 8 }}>
         Sort projects
       </label>

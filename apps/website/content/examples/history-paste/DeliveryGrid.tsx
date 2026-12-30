@@ -64,7 +64,7 @@ export function DeliveryGrid() {
           justifyContent: "space-between",
         }}
       >
-        <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+        <label style={{ display: "grid", gap: 4 }}>
           Two stops to paste
           <textarea
             readOnly
@@ -77,7 +77,7 @@ export function DeliveryGrid() {
               fontFamily: "monospace",
               tabSize: 10,
               border:
-                "1px solid color-mix(in srgb, currentColor 35%, transparent)",
+                "1px solid color-mix(in srgb, currentColor 55%, transparent)",
               borderRadius: 6,
               padding: "6px 10px",
               lineHeight: 1.5,
@@ -85,7 +85,7 @@ export function DeliveryGrid() {
             }}
           />
         </label>
-        <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>
           Undo stack: {undoCount} · Redo stack: {redoCount}
         </span>
       </div>

@@ -3,7 +3,7 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Move a task through its workflow",
   description:
-    "Choose a status label and inspect its canonical value in the saved row.",
+    "Double-click the status and choose In progress to save in_progress. Enter or Tab saves; Escape cancels. Try unknown for an error, or clear the field to save null.",
   files: ["EnumEditingGrid.tsx"],
-  height: 440,
+  height: 392,
 });

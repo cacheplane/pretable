@@ -69,8 +69,13 @@ describe("RejectedWritesGrid", () => {
     fireEvent.click(screen.getByTestId("rw-corrupt"));
     const banner = await screen.findByTestId("rw-banner");
     expect(within(banner).getByText(/duplicate-row-id/)).toBeInTheDocument();
-    // While diverged, the corrupt affordance is off.
-    expect(screen.getByTestId("rw-corrupt")).toBeDisabled();
+    // Beside the grid and never over it: the rows it is about stay in view.
+    expect(banner.closest("[data-demo-stage]")).toBeNull();
+    // While diverged the one button offers the way back, not another fault.
+    expect(screen.queryByTestId("rw-corrupt")).not.toBeInTheDocument();
+    expect(screen.getByTestId("rw-refetch")).toHaveTextContent(
+      "Refetch positions",
+    );
     const { sent, grid } = readTicks();
     expect(sent).toBe(grid + 1); // the corrupt page was sent but never landed
     // The AAPL price cell still shows the LANDED tick's price, not the sent one.

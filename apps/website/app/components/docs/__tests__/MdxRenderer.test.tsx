@@ -120,11 +120,15 @@ describe("docsMdxComponents (headings and tables)", () => {
     // drops the native ones.
     const table = screen.getByRole("table");
     expect(table).toHaveAttribute("role", "table");
-    const cells = within(table).getAllByRole("cell");
-    expect(cells.map((cell) => cell.getAttribute("data-label"))).toEqual([
+    expect(within(table).getByRole("rowheader")).toHaveTextContent("rows");
+    expect(within(table).getByRole("rowheader")).toHaveAttribute(
+      "data-label",
       "Name",
+    );
+    expect(within(table).getByRole("cell")).toHaveAttribute(
+      "data-label",
       "Type",
-    ]);
+    );
     expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
     expect(
       screen.getByRole("region", { name: "Table: Name, Type" }),

@@ -11,6 +11,10 @@ import { readColorTokens } from "../tokens";
  * Enforces the checkable part of docs/brand/design-rules.md on website source:
  * every .ts, .tsx and .css file under app/ and lib/, tests excluded. Comments
  * are stripped first, so a comment may name what the code may not do.
+ *
+ * content/ is outside the scan on purpose. Docs prose has its own style, and the
+ * live examples there show grid themes and app code a reader would write, which
+ * need not look like this site.
  */
 const RULES = {
   "uppercase text": [

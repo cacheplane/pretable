@@ -9,7 +9,7 @@ export function countCells(el: Element): number {
 
 /**
  * Tracks how many `[data-pretable-cell]` nodes are in the DOM inside the
- * returned ref's element, updating live (rAF-throttled) as the grid scrolls
+ * returned ref's element, updating live (at most once a frame) as the grid scrolls
  * and virtualizes. Does an initial synchronous count on mount plus a settle
  * pass on the next tick (grid rows mount after this effect). Pass `mounted` when
  * the grid arrives later than this hook does.
@@ -27,27 +27,26 @@ export function useRenderedCellCount(mounted = true): {
     const recount = () => setCount(countCells(el));
     recount();
     const settle = setTimeout(recount, 0);
-    // The model builds large tables in slices, so the first rows can land later
-    // than the next tick. A row arriving is a direct signal.
-    const observer = new MutationObserver(recount);
-    observer.observe(el, { childList: true, subtree: true });
-
     let raf = 0;
-    const onScroll = () => {
+    const recountNextFrame = () => {
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
         recount();
       });
     };
+    // The model builds large tables in slices, so the first rows can land later
+    // than the next tick. A row arriving is a direct signal.
+    const observer = new MutationObserver(recountNextFrame);
+    observer.observe(el, { childList: true, subtree: true });
     // scroll does not bubble, but capture-phase listeners on an ancestor still
     // fire for descendant scroll (the grid's inner viewport).
-    el.addEventListener("scroll", onScroll, true);
+    el.addEventListener("scroll", recountNextFrame, true);
 
     return () => {
       clearTimeout(settle);
       observer.disconnect();
-      el.removeEventListener("scroll", onScroll, true);
+      el.removeEventListener("scroll", recountNextFrame, true);
       if (raf) cancelAnimationFrame(raf);
     };
   }, [mounted]);

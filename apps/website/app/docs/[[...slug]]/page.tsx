@@ -23,6 +23,16 @@ interface Params {
   slug?: string[];
 }
 
+/**
+ * Prerenders every page in the sidebar. Other slugs still render on request,
+ * which is how an unknown one reaches the docs 404.
+ */
+export function generateStaticParams(): { slug: string[] }[] {
+  return docsNav.flatMap(({ items }) =>
+    items.map(({ href }) => ({ slug: href.split("/").slice(2) })),
+  );
+}
+
 function pathFor(slug: string[]): string {
   return slug.length ? `/docs/${slug.join("/")}` : "/docs/getting-started";
 }

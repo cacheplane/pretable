@@ -49,6 +49,8 @@ export function useModalDialog({
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // This one cancels the input method's composition, not the dialog.
+        if (event.isComposing) return;
         event.preventDefault();
         onClose();
         return;

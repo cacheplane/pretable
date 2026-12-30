@@ -60,7 +60,7 @@ export function SiteFooter() {
               ))}
             </nav>
           </div>
-          <div className="mt-10 flex flex-col gap-x-6 gap-y-1 border-t border-rule pt-4 text-caption text-muted md:flex-row md:items-center">
+          <div className="mt-10 flex flex-wrap items-center gap-x-6 border-t border-rule pt-4 text-caption text-muted">
             <a
               className="inline-flex min-h-11 items-center rounded-input text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline"
               href="https://liveloveapp.com"

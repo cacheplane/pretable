@@ -13,7 +13,6 @@ import {
   Card,
   CopyCommand,
   cx,
-  DemoStage,
   FactsList,
   FAQ,
   Logo,
@@ -129,7 +128,7 @@ export default function BrandPage() {
   return (
     <main>
       <LandingHero
-        lede="The wordmark, colours, type and parts this site is built from. Values on this page are read from the stylesheet."
+        lede="The wordmark, colors, type and parts this site is built from. Color values on this page are read from the stylesheet."
         title="How pretable looks"
       />
 
@@ -141,10 +140,10 @@ export default function BrandPage() {
         />
         <div className="grid gap-card-gap md:grid-cols-2">
           <Card className="flex min-h-56 items-center justify-center">
-            <Logo size={48} />
+            <Logo className="max-md:text-[40px]!" size={48} />
           </Card>
           <div className="flex min-h-56 items-center justify-center rounded-card bg-ink p-card-pad text-page">
-            <Logo size={48} />
+            <Logo className="max-md:text-[40px]!" size={48} />
           </div>
         </div>
         <p className="mt-6 max-w-[60ch] text-body text-secondary">
@@ -152,13 +151,36 @@ export default function BrandPage() {
           16px or larger. The name is always lowercase, and only the dot is
           orange.
         </p>
+        <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-6">
+          <img
+            alt="The mark, an orange dot on an ink square"
+            height={48}
+            src="/brand/pretable-mark.svg"
+            width={48}
+          />
+          <p className="mr-auto max-w-[40ch] text-secondary">
+            The mark stands in for the name in square places such as app icons.
+          </p>
+          <div className="flex flex-wrap gap-x-6">
+            {(["wordmark", "mark"] as const).map((name) => (
+              <a
+                className="inline-flex min-h-11 items-center rounded-input text-ui font-semibold text-accent-strong underline decoration-1 underline-offset-[3px] hover:text-accent-strong-hover"
+                download
+                href={`/brand/pretable-${name}.svg`}
+                key={name}
+              >
+                Download the {name} (SVG)
+              </a>
+            ))}
+          </div>
+        </div>
       </Section>
 
       <Section>
         <SectionHeading
           align="left"
           lede={`Neutrals do the work and one orange marks things. Text pairs meet ${AA_TEXT} to 1.`}
-          title="Colour"
+          title="Color"
         />
         <ul className="grid gap-x-8 sm:grid-cols-2">
           {Object.entries(colors).map(([name, value]) => {
@@ -304,14 +326,15 @@ export default function BrandPage() {
 
       <Section>
         <SectionHeading
-          lede="A centred heading over cards. The arrow joins steps that happen in order."
+          align="left"
+          lede="A heading, then the cards. The arrow joins steps that happen in order."
           title="Cards"
         />
         <div className="grid items-center gap-card-gap md:grid-cols-[1fr_auto_1fr]">
           <Card>
             <h3 className="text-h3">Text</h3>
             <p className="mt-3 text-pretty text-secondary">
-              Cards are a surface colour with 28px corners. They have no border.
+              Cards are a surface color with 28px corners. They have no border.
             </p>
           </Card>
           <Arrow className="mx-auto hidden text-muted md:block" size={24} />
@@ -331,6 +354,7 @@ export default function BrandPage() {
 
       <Section>
         <SectionHeading
+          align="left"
           lede="A surface panel holds a white stage of fixed height, so a grid that loads late moves nothing."
           title="Demo stage"
         />
@@ -346,9 +370,7 @@ export default function BrandPage() {
             </>
           }
         >
-          <DemoStage height={{ base: 320 }}>
-            <SampleGrid />
-          </DemoStage>
+          <SampleGrid />
         </Panel>
       </Section>
 
@@ -360,8 +382,8 @@ export default function BrandPage() {
         />
         <ul className="grid gap-x-8 gap-y-6 md:grid-cols-3">
           {[
-            ["Hairlines", "Rules on the tint use its own border colour."],
-            ["Text", "Ink for titles, the secondary grey for detail."],
+            ["Hairlines", "Rules on the tint use its own border color."],
+            ["Text", "Ink for titles, the secondary gray for detail."],
             ["Radius", "28px, the same as cards and panels."],
           ].map(([title, detail]) => (
             <li
@@ -400,7 +422,7 @@ export default function BrandPage() {
             },
             {
               title: "Current page",
-              detail: "The header marks it with the accent tint and ink text.",
+              detail: "The accent tint, with ink text at weight 600.",
             },
             {
               title: "Small screens",
@@ -415,17 +437,17 @@ export default function BrandPage() {
       </Section>
 
       <Section>
-        <SectionHeading title="Questions" />
+        <SectionHeading align="left" title="Questions" />
         <FAQ
-          className="mx-auto max-w-[820px]"
+          className="max-w-[820px]"
           items={[
             {
               question: "Can I use the wordmark?",
               answer:
-                "Yes, to refer to pretable. Do not redraw it, recolour it or place it so that it suggests an endorsement.",
+                "Yes, to refer to pretable. Do not redraw it, recolor it or place it so that it suggests an endorsement.",
             },
             {
-              question: "Do the grid themes use these colours?",
+              question: "Do the grid themes use these colors?",
               answer: (
                 <>
                   No. The grid ships its own neutral theme. See{" "}

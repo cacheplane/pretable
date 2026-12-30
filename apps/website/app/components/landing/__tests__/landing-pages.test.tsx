@@ -11,7 +11,7 @@ import AgentsPage from "../../../agents/page";
 import BenchPage from "../../../bench/page";
 import { metadata as brandMetadata } from "../../../brand/page";
 import ComparePage from "../../../compare/page";
-import NotFound from "../../../not-found";
+import NotFound, { metadata as notFoundMetadata } from "../../../not-found";
 import StreamingPage from "../../../streaming/page";
 import { AGENT_PROMPT } from "../../home/agent-prompt";
 
@@ -104,6 +104,24 @@ it("shows and copies the same setup prompt, whose links resolve", async () => {
   for (const link of links) {
     expect(resolves(new URL(link).pathname), link).toBe(true);
   }
+});
+
+it("says wherever the August results show that MUI X scrolled 100 rows", () => {
+  for (const Page of [ComparePage, BenchPage]) {
+    const { unmount } = render(<Page />);
+    const results = screen
+      .getByRole("table", { name: "August 2026 results for four grids" })
+      .closest("figure")!;
+    expect(results.textContent).toContain("its scroll figures cover 100 rows");
+    unmount();
+  }
+});
+
+it("does not pass the 404 off as the home page", () => {
+  expect(notFoundMetadata.alternates?.canonical).toBeNull();
+  expect(notFoundMetadata.openGraph).not.toHaveProperty("url");
+  expect(notFoundMetadata.openGraph?.title).toBe(notFoundMetadata.title);
+  expect(notFoundMetadata.twitter?.title).toBe(notFoundMetadata.title);
 });
 
 it("fills every cell of the /compare feature table", () => {

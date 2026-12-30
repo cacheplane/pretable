@@ -96,6 +96,12 @@
   --pretable-font-mono: var(--pt-font-mono);
 }
 
+/* The edge of a pinned column, in the hairline colour. The theme's own is a
+   dark 8px shade, the one heavy mark on a flat page. Dark grids keep theirs. */
+:root:not([data-theme="dark"]) {
+  --pretable-seam-color: var(--pt-rule);
+}
+
 /* Do not remove without fixing @pretable/react first: this prevents a hang.
    grid.css gives a cell's validation error a line-height of 1.2. Hanken
    Grotesk's glyph box is 1.3em, so the text overflows its line by a pixel, the
@@ -197,5 +203,21 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* The column name beside a value in a stacked phone table (GridTable). Drawn
+   only: the real column header is still there for assistive technology, so the
+   second `content` gives the label an empty spoken name. The first is for
+   browsers without that syntax. */
+@media (max-width: 767.98px) {
+  .stacked-label::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    flex: none;
+    width: 136px;
+    color: var(--pt-text-muted);
+    font-size: var(--pt-fs-caption);
+    text-align: left;
   }
 }

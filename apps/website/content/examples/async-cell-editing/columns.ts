@@ -3,7 +3,7 @@ import type { PretableColumn } from "@pretable/react";
 import type { StockItem } from "./data";
 
 export const columns: PretableColumn<StockItem>[] = [
-  { id: "item", header: "Item", editable: true, widthPx: 150 },
+  { id: "item", header: "Item", editable: true, flex: 1, minWidthPx: 150 },
   {
     id: "quantity",
     header: "Quantity",
@@ -48,6 +48,6 @@ export const columns: PretableColumn<StockItem>[] = [
     header: "Restock by",
     type: "date",
     editable: true,
-    widthPx: 110,
+    widthPx: 124,
   },
 ];

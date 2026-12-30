@@ -109,6 +109,7 @@ export function CodeGroup({ children }: { children: ReactNode }) {
     >
       <div
         role="tablist"
+        aria-label="Code samples"
         className="flex gap-1 overflow-x-auto p-1.5 font-mono text-[13px]"
       >
         {panels.map((p, i) => (
@@ -132,7 +133,7 @@ export function CodeGroup({ children }: { children: ReactNode }) {
             className={cx(
               "min-h-11 shrink-0 cursor-pointer rounded-pill px-4 whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
               i === active
-                ? "bg-accent-tint text-ink"
+                ? "docs-tab-selected bg-accent-tint text-ink"
                 : "text-muted hover:bg-surface-hover hover:text-ink",
             )}
           >

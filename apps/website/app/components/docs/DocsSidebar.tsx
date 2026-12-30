@@ -39,9 +39,9 @@ export function DocsSidebar() {
                   <Link
                     aria-current={active ? "page" : undefined}
                     className={cx(
-                      "flex min-h-11 items-center rounded-input px-3 text-caption no-underline transition-colors duration-150 lg:min-h-9",
+                      "flex min-h-11 items-center rounded-input px-3 text-caption no-underline transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
                       active
-                        ? "bg-accent-tint font-medium text-ink"
+                        ? "docs-current bg-accent-tint font-semibold text-ink"
                         : "text-secondary hover:bg-surface-hover hover:text-ink",
                     )}
                     href={item.href}

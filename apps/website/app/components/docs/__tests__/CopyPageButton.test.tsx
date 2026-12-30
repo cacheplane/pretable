@@ -24,7 +24,7 @@ describe("CopyPageButton", () => {
     await press(/copy as markdown/i);
     expect(fetchMock).toHaveBeenCalledWith("/docs/grid.md");
     expect(writeText).toHaveBeenCalledWith("# hi");
-    expect(await screen.findByText("Copied")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("Copied");
   });
 
   it("reports a failed fetch and copies nothing", async () => {
@@ -34,12 +34,17 @@ describe("CopyPageButton", () => {
     );
     render(<CopyPageButton path="/docs/grid" />);
     await press(/copy as markdown/i);
-    expect(await screen.findByText("Copy failed")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("Copy failed");
     expect(writeText).not.toHaveBeenCalled();
   });
 });
 
 describe("CopyPromptButton", () => {
+  it("announces the result from beside the button, not from inside it", () => {
+    render(<CopyPromptButton text="do it" />);
+    expect(screen.getByRole("status").closest("button")).toBeNull();
+  });
+
   it("copies its text", async () => {
     render(<CopyPromptButton text="do it" />);
     await press(/copy prompt/i);

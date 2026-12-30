@@ -40,7 +40,8 @@ pretable's new positioning is **"The data grid for agents"**.
 
 - Performance or adoption claims the repo cannot support. "Fastest" goes.
   Every number links to `/bench` or is cut.
-- Presenting `public/brand-logos/*` as customers.
+- Presenting third-party logos as customers. The unused `public/brand-logos/`
+  is deleted.
 - Copying threadplane's aviation language, navy, or its departures from the
   LLA rules (uppercase eyebrows, numbered steps, dot grids, a third font).
 
@@ -107,7 +108,7 @@ Fraunces and Inter are removed.
 | h1         | `clamp(42px, 5vw, 64px)` / 1.04 / -0.035em / 600                                         |
 | home h2    | `clamp(36px, 4.5vw, 56px)` / 1.05 / -0.035em / 600                                       |
 | h2         | `clamp(30px, 3vw, 40px)` / 1.15 / -0.025em / 600                                         |
-| h3         | 28px / 1.25 / 600 (card titles may use 22px)                                             |
+| h3         | 28px / 1.25 / 600, 22px on phones (card titles are 22px)                                 |
 | lede       | 19px / 1.55, muted                                                                       |
 | body       | 16px / 1.6                                                                               |
 | caption    | 14px / 1.5                                                                               |
@@ -115,7 +116,8 @@ Fraunces and Inter are removed.
 | code       | 13.5px / 1.7                                                                             |
 
 Headings use `text-wrap: balance`, sentence case. Phones: h1
-`clamp(30px, 8.2vw, 40px)`, lede 17px.
+`clamp(30px, 8.2vw, 40px)`, both h2 sizes `clamp(26px, 7.2vw, 34px)`, h3 22px,
+lede 17px.
 
 ### Geometry (one system everywhere)
 
@@ -177,8 +179,8 @@ OG, footer, `llms.txt`.
 - Title: "pretable: the data grid for agents" (smoke test pins `pretable`
   as the home title today; update the test with the title)
 - Description (<=155 chars): "An open source React data grid built for
-  agent-driven apps: streaming rows, wrapped text without drift, and writes
-  you can reject."
+  agent-driven apps: streaming rows, wrapped text that holds its place, and
+  bad writes refused with a reason."
 - Footer line: "The data grid for agents."
 
 Corrections required: remove "fastest"; remove "under 3,000 lines
@@ -194,7 +196,7 @@ drawer anchors by removing the drawer; fix
 
 - **Header**: logo; Docs, Agents, Streaming, Compare, Bench; GitHub link;
   primary ink pill "Get started". Links 15px/500 muted, hover surface pill,
-  active tint. Below 1024px: a Menu button opening a full-screen dialog
+  active tint, with ink text at weight 600. Below 1024px: a Menu button opening a full-screen dialog
   under the header with focus trap, scroll lock and Escape. On docs routes
   the row is full-bleed and adds the search trigger.
 - **Footer** (all pages including docs and bench): top hairline, logo,

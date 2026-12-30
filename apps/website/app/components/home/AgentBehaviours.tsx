@@ -86,7 +86,8 @@ export function AgentBehaviours() {
               className={cx(
                 // The padding stands in for the row under the grid, so the text
                 // centres on the grid itself.
-                "min-w-0 lg:col-span-5 lg:pb-14",
+                "min-w-0 lg:col-span-5",
+                id === "rejected-writes" ? "lg:pb-26" : "lg:pb-14",
                 index % 2 === 1 && "lg:order-2",
               )}
             >

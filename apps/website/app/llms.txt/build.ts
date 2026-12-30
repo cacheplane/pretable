@@ -37,7 +37,7 @@ export async function buildLlmsTxt(
     );
   };
   const lines: string[] = [
-    "# Pretable Docs",
+    "# pretable docs",
     "",
     `> ${TAGLINE}. ${SITE_DESCRIPTION}`,
     "",

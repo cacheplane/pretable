@@ -16,19 +16,17 @@ describe("LoadControls", () => {
   });
   afterEach(cleanup);
 
-  it("is a toolbar that says when it is live", () => {
+  it("is a named group that says when it is live", () => {
     expect(
-      screen.getByRole("toolbar", { name: "Market stream controls" }),
+      screen.getByRole("group", { name: "Market stream controls" }),
     ).toHaveAttribute("data-hydrated", "true");
   });
 
-  it("switches tier and shows the new rate", () => {
+  it("switches tier", () => {
     expect(tier("Active")).toBeChecked();
-    expect(screen.getByTestId("stream-stats")).toHaveTextContent("60 ticks/s");
     fireEvent.click(tier("Volatile"));
     expect(tier("Volatile")).toBeChecked();
     expect(tier("Active")).not.toBeChecked();
-    expect(screen.getByTestId("stream-stats")).toHaveTextContent("250 ticks/s");
   });
 
   it("is one tab stop, with arrows that wrap inside it", () => {
@@ -42,11 +40,16 @@ describe("LoadControls", () => {
     expect(tier("Calm")).toHaveFocus();
   });
 
-  it("pauses to zero ticks and resumes at the chosen tier", () => {
+  it("pauses and resumes at the chosen tier", () => {
+    fireEvent.click(tier("Volatile"));
     fireEvent.click(screen.getByRole("button", { name: "Pause market" }));
-    expect(screen.getByTestId("stream-stats")).toHaveTextContent("0 ticks/s");
-    expect(tier("Active")).toBeChecked();
+    expect(tier("Volatile")).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Resume market" }));
-    expect(screen.getByTestId("stream-stats")).toHaveTextContent("60 ticks/s");
+    expect(tier("Volatile")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Pause market" })).toBeVisible();
+  });
+
+  it("claims no rate or frame time", () => {
+    expect(screen.getByRole("group")).not.toHaveTextContent(/\d/);
   });
 });

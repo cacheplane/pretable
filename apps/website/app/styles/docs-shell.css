@@ -33,6 +33,41 @@ html:has([data-docs-shell]) {
   }
 }
 
+/* The current page and the selected search result: a bar on the left edge. The
+   tint behind them is 1.1:1 and cannot mark them alone. */
+.docs-current {
+  position: relative;
+}
+
+.docs-current::before {
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 2px;
+  border-radius: var(--pt-radius-pill);
+  background: var(--pt-accent-strong);
+  content: "";
+}
+
+/* A selected tab: a bar under its label, for the same reason. */
+.docs-tab-selected {
+  position: relative;
+}
+
+.docs-tab-selected::after {
+  position: absolute;
+  inset: auto 16px 5px;
+  height: 2px;
+  border-radius: var(--pt-radius-pill);
+  background: var(--pt-ink);
+  content: "";
+}
+
+@media (max-width: 767.98px) {
+  .docs-tab-selected::after {
+    inset: auto 10px 8px;
+  }
+}
+
 /* The docs header is full-bleed. The footer keeps the same edges. */
 #site-content:has([data-docs-shell]) ~ footer .max-w-site {
   max-width: none;

@@ -1,83 +1,49 @@
-import { parseElementStream } from "@pretable/stream-adapter";
 import type { PositionRow } from "./types";
 
-export type TickRate = 10 | 60 | 250;
-type Phase2Type = "tick" | "commentary" | "flag";
+/** How busy the market is. Notes keep the same pace in all three. */
+export type MarketTier = "calm" | "active" | "volatile";
 
-export interface PortfolioReplayOptions {
-  recording: string;
-  ratePerSec: TickRate;
-  isPlaying: boolean;
-  onTransaction: (tx: {
-    add?: PositionRow[];
-    update?: Array<Partial<PositionRow> & { id: string }>;
-  }) => void;
-}
+/**
+ * How fast each tier reads through the recorded price ticks, against the 8 a
+ * second they were recorded at.
+ */
+export const TICK_SPEED: Record<MarketTier, number> = {
+  calm: 0.3,
+  active: 1,
+  volatile: 3.5,
+};
 
-export interface PortfolioReplay {
-  setRate(rate: TickRate): void;
-  setPlaying(playing: boolean): void;
-  dispose(): void;
-}
+/** A tab that was hidden for a minute picks up where it left off. */
+const MAX_FRAME_S = 1;
+/** How long the last note stands before the notes start over. */
+const NOTES_HOLD_S = 8;
 
-interface Phase2Event {
+type Patch = Partial<PositionRow> & { id: string };
+
+interface RecordedEvent {
+  /** Seconds from the start of the recording. */
   t: number;
-  type: Phase2Type;
-  patches: Array<Partial<PositionRow> & { id: string }>;
-}
-
-/** LIGHT drops ~⅔ of ticks; PRODUCTION keeps all; HEAVY keeps all (engine dups for throughput). */
-function tickAllowed(rate: TickRate, index: number): boolean {
-  if (rate === 10) return index % 3 === 0;
-  return true;
+  patches: Patch[];
 }
 
 interface Recording {
-  /** Text chunks that spell out the opening book. */
-  phase1Deltas: string[];
-  /** Ticks, commentary and flags, in time order. */
-  phase2Events: Phase2Event[];
+  /** Price updates, in time order. */
+  ticks: RecordedEvent[];
+  /** Analyst text and flags, in time order. */
+  notes: RecordedEvent[];
 }
 
 function parseRecording(recording: string): Recording {
-  const lines = recording.split("\n").filter((l) => l.trim().length > 0);
-  const phase1Deltas: string[] = [];
-  const phase2Events: Phase2Event[] = [];
-
-  for (const line of lines) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!parsed || typeof parsed !== "object") continue;
-    const ev = parsed as {
-      type?: string;
-      delta?: string;
-      t?: number;
-      patches?: unknown;
+  const ticks: RecordedEvent[] = [];
+  const notes: RecordedEvent[] = [];
+  for (const line of recording.split("\n")) {
+    if (line.trim() === "") continue;
+    const { type, t, patches } = JSON.parse(line) as RecordedEvent & {
+      type: "tick" | "commentary" | "flag";
     };
-    if (
-      ev.type === "response.output_text.delta" &&
-      typeof ev.delta === "string"
-    ) {
-      phase1Deltas.push(ev.delta);
-    } else if (
-      (ev.type === "tick" || ev.type === "commentary" || ev.type === "flag") &&
-      Array.isArray(ev.patches) &&
-      typeof ev.t === "number"
-    ) {
-      // Recording emits seconds.
-      phase2Events.push({
-        t: ev.t,
-        type: ev.type,
-        patches: ev.patches as Phase2Event["patches"],
-      });
-    }
+    (type === "tick" ? ticks : notes).push({ t, patches });
   }
-  phase2Events.sort((a, b) => a.t - b.t);
-  return { phase1Deltas, phase2Events };
+  return { ticks, notes };
 }
 
 /** The book as the recording leaves it: every price, note and flag in place. */
@@ -86,7 +52,8 @@ export function settleRecording(
   opening: readonly PositionRow[],
 ): PositionRow[] {
   const byId = new Map(opening.map((row) => [row.id, row]));
-  for (const { patches } of parseRecording(recording).phase2Events) {
+  const { ticks, notes } = parseRecording(recording);
+  for (const { patches } of [...ticks, ...notes]) {
     for (const patch of patches) {
       const row = byId.get(patch.id);
       if (row) byId.set(patch.id, { ...row, ...patch });
@@ -95,94 +62,96 @@ export function settleRecording(
   return [...byId.values()];
 }
 
-export function createPortfolioReplay(
-  options: PortfolioReplayOptions,
-): PortfolioReplay {
-  let rate: TickRate = options.ratePerSec;
-  let playing = options.isPlaying;
-  let disposed = false;
+export interface PortfolioReplayOptions {
+  recording: string;
+  tier: MarketTier;
+  /** At most one call per animation frame. */
+  onUpdate: (patches: Patch[]) => void;
+}
 
-  const { phase1Deltas, phase2Events } = parseRecording(options.recording);
-  const lastT =
-    phase2Events.length > 0 ? phase2Events[phase2Events.length - 1].t : 0;
-  const loopDuration = lastT + 3;
+export interface PortfolioReplay {
+  setTier(tier: MarketTier): void;
+  /** Runs the frame loop, or stops it entirely. Starts stopped. */
+  setPlaying(playing: boolean): void;
+  dispose(): void;
+}
 
-  // Phase 1
-  (async () => {
-    if (disposed) return;
-    async function* gen(): AsyncIterable<string> {
-      for (const d of phase1Deltas) {
-        if (disposed) return;
-        yield d;
+/** Replays recorded prices and notes on two clocks, for as long as it plays. */
+export function createPortfolioReplay({
+  recording,
+  tier: initialTier,
+  onUpdate,
+}: PortfolioReplayOptions): PortfolioReplay {
+  const { ticks, notes } = parseRecording(recording);
+  const notesLoop = (notes.at(-1)?.t ?? 0) + NOTES_HOLD_S;
+  let tier = initialTier;
+  let frame: number | null = null;
+  let lastWall: number | null = null;
+
+  let tickT = 0;
+  let tickIndex = 0;
+  // Prices run to the end of the recording and then back to the start, so a
+  // loop never makes the whole book jump.
+  let direction = 1;
+  let notesT = 0;
+  let noteIndex = 0;
+
+  const dueTicks = (seconds: number): Patch[] => {
+    const due: Patch[] = [];
+    if (ticks.length < 2) return due;
+    tickT += seconds * TICK_SPEED[tier] * direction;
+    for (;;) {
+      const next = ticks[tickIndex];
+      if (!next) {
+        direction = -direction;
+        tickIndex += direction * 2;
+        tickT = ticks[tickIndex - direction]!.t;
+        break;
       }
+      if (direction > 0 ? next.t > tickT : next.t < tickT) break;
+      due.push(...next.patches);
+      tickIndex += direction;
     }
-    try {
-      for await (const row of parseElementStream<PositionRow>(gen())) {
-        if (disposed) return;
-        options.onTransaction({ add: [row] });
-      }
-    } catch {
-      /* resilient: swallow parse errors */
-    }
-  })();
+    return due;
+  };
 
-  // Phase 2 — rAF virtual clock
-  let phase2Index = 0;
-  let virtualT = 0;
-  // -1 = needs (re)baseline. A real rAF timestamp can be 0 (and is in tests),
-  // so don't overload 0 as the "uninitialized" sentinel.
-  let lastWall = -1;
-  let tickCounter = 0;
-  let rafId: number | null = null;
-  const hasRaf = typeof requestAnimationFrame !== "undefined";
-
-  function tick(now: number) {
-    if (disposed) return;
-    if (!playing || lastWall < 0) {
-      lastWall = now;
-      rafId = requestAnimationFrame(tick);
-      return;
+  const dueNotes = (seconds: number): Patch[] => {
+    const due: Patch[] = [];
+    notesT += seconds;
+    while (noteIndex < notes.length && notes[noteIndex]!.t <= notesT) {
+      due.push(...notes[noteIndex++]!.patches);
     }
-    virtualT += (now - lastWall) / 1000;
+    if (notesT >= notesLoop) {
+      notesT = 0;
+      noteIndex = 0;
+    }
+    return due;
+  };
+
+  const onFrame = (now: number) => {
+    frame = requestAnimationFrame(onFrame);
+    // The first frame after a start only sets the clock.
+    const seconds =
+      lastWall === null ? 0 : Math.min(MAX_FRAME_S, (now - lastWall) / 1000);
     lastWall = now;
+    const patches = [...dueTicks(seconds), ...dueNotes(seconds)];
+    if (patches.length > 0) onUpdate(patches);
+  };
 
-    while (
-      phase2Index < phase2Events.length &&
-      phase2Events[phase2Index].t <= virtualT
-    ) {
-      const ev = phase2Events[phase2Index++];
-      if (ev.type === "tick") {
-        if (tickAllowed(rate, tickCounter++)) {
-          options.onTransaction({ update: ev.patches });
-          if (rate === 250) options.onTransaction({ update: ev.patches }); // HEAVY: double throughput
-        }
-      } else {
-        options.onTransaction({ update: ev.patches }); // commentary + flag always fire
-      }
-    }
-
-    if (virtualT >= loopDuration) {
-      virtualT = 0;
-      phase2Index = 0;
-    }
-    rafId = requestAnimationFrame(tick);
-  }
-
-  if (hasRaf) rafId = requestAnimationFrame(tick);
+  const stop = () => {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    lastWall = null;
+  };
 
   return {
-    setRate(r) {
-      rate = r;
+    setTier(next) {
+      tier = next;
     },
-    setPlaying(p) {
-      playing = p;
-      if (!p) lastWall = -1;
+    setPlaying(playing) {
+      if (!playing) stop();
+      else if (frame === null) frame = requestAnimationFrame(onFrame);
     },
-    dispose() {
-      disposed = true;
-      if (rafId !== null && typeof cancelAnimationFrame !== "undefined")
-        cancelAnimationFrame(rafId);
-      rafId = null;
-    },
+    dispose: stop,
   };
 }

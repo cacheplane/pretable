@@ -27,7 +27,7 @@ export function SearchPeople() {
         aria-controls={resultsId}
         style={{ width: "100%" }}
       />
-      <p role="status" style={{ margin: "8px 0", fontSize: 13 }}>
+      <p role="status" style={{ margin: "8px 0" }}>
         {matches.length} {matches.length === 1 ? "person" : "people"} found
       </p>
       <ul id={resultsId} aria-label="Matching teammates" style={{ margin: 0 }}>

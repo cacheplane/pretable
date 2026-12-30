@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { COMMENTARY } from "../../commentary";
+import { PORTFOLIO_RECORDING } from "../../recordings/portfolio";
 import { generatePortfolioRecording } from "../generate-portfolio";
 
 describe("generatePortfolioRecording", () => {
@@ -6,23 +8,24 @@ describe("generatePortfolioRecording", () => {
     expect(generatePortfolioRecording()).toBe(generatePortfolioRecording());
   });
 
-  it("emits a Phase-1 element stream that parses into the full roster", () => {
-    const lines = generatePortfolioRecording()
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
-    const deltas = lines
-      .filter((e) => e.type === "response.output_text.delta")
-      .map((e) => e.delta);
-    const parsed = JSON.parse(deltas.join(""));
-    expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed.length).toBe(20);
-    expect(parsed[0]).toMatchObject({
-      id: "NVDA",
-      symbol: "NVDA",
-      flag: "hold",
-      analyst: "",
-    });
+  it("matches the committed recording", () => {
+    expect(PORTFOLIO_RECORDING).toBe(generatePortfolioRecording());
+  });
+
+  it("leaves the notes the book opens with alone", () => {
+    const opening = COMMENTARY.filter((note) => note.opening).map(
+      (note) => note.symbol,
+    );
+    expect(opening.length).toBeGreaterThanOrEqual(3);
+    const streamed = new Set(
+      generatePortfolioRecording()
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((event) => event.type === "commentary")
+        .map((event) => event.patches[0].id),
+    );
+    for (const symbol of opening) expect(streamed).not.toContain(symbol);
   });
 
   it("emits tick and commentary events with id-keyed patches", () => {

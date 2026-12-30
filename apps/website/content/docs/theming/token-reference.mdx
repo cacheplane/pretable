@@ -95,7 +95,7 @@ These tokens skin the inline cell editor (see [Editing](/docs/grid/editing)).
 
 These four are the ramp the delta, status, and badge cell presentations read: `[data-pretable-delta]`, `[data-pretable-status]`, and `[data-pretable-badge][data-pretable-tone]`. They carry meaning rather than decoration: a signed delta's direction, a status dot's state. Nothing here paints a surface or chrome, and all three themes ship the same light values.
 
-The values were re-derived rather than taken from any reference palette, because the obvious hues fail WCAG AA at text sizes. Contrast is a property of the pair, so the ground matters: the light themes ship two, `#ffffff` under `pretable` and Excel and `#fcfcfc` under Material. A `#16a34a` green measures 3.30:1 on white and 3.21:1 on Material's ground; a `#d97706` amber, 3.19:1 and 3.11:1. All four are under the 4.5 floor, and the choice of ground is not what saves them. They look fine in reference screenshots only because they sit inside chips and bold glyphs rather than 14px text. The shipped light values clear the floor on both grounds (4.83–5.17 on white, 4.71–5.04 on `#fcfcfc`) and are held that close together on purpose, so that no one color reads as more urgent than its neighbours purely because its hue is darker.
+The values were re-derived rather than taken from any reference palette, because the obvious hues fail WCAG AA at text sizes. Contrast is a property of the pair, so the ground matters: the light themes ship two, `#ffffff` under `pretable` and Excel and `#fcfcfc` under Material. A `#16a34a` green measures 3.30:1 on white and 3.21:1 on Material's ground; a `#d97706` amber, 3.19:1 and 3.11:1. All four are under the 4.5 floor, and the choice of ground is not what saves them. They look fine in reference screenshots only because they sit inside chips and bold glyphs rather than 14px text. The shipped light values clear the floor on both grounds (4.83–5.17 on white, 4.71–5.04 on `#fcfcfc`) and are held that close together on purpose, so that no one color reads as more urgent than its neighbors purely because its hue is darker.
 
 | Token                 | Description                                         | Type  | pretable (default) | Excel     | Material 3 (light) |
 | --------------------- | --------------------------------------------------- | ----- | ------------------ | --------- | ------------------ |
@@ -184,5 +184,5 @@ These tokens control the visual appearance of interactive grid elements: row-sel
 ## Where to go next
 
 - [Override tokens](/docs/theming/override-tokens): recipes for changing values.
-- [Theming Overview](/docs/theming): the architectural model.
+- [Theming overview](/docs/theming): the architectural model.
 - [Custom themes](/docs/theming/custom-themes): author your own theme file.

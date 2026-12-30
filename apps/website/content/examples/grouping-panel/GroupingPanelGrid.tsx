@@ -22,10 +22,6 @@ export function GroupingPanelGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Drag a header onto the strip to add a level · drag a chip to reorder · ✕
-        or <kbd>Delete</kbd> removes one · click a ▾ to collapse a group
-      </p>
       <PretableSurface<Position>
         ariaLabel="Positions grouped by desk"
         columns={columns}
@@ -36,7 +32,7 @@ export function GroupingPanelGrid() {
         rows={positions}
         viewportHeight={VIEWPORT_HEIGHT}
       />
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+      <p style={{ margin: "8px 0 0" }}>
         Grouped by:{" "}
         <code>
           {query.rowGroups.length > 0

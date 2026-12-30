@@ -1,19 +1,22 @@
 "use client";
 
 import { PretableSurface, type PretableRejectedWrites } from "@pretable/react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Button, DemoStage, Panel } from "../ui";
 import {
+  FIRST_STEP,
   INVOICE_COLUMNS,
   type Invoice,
   invoicesAt,
   LAST_STEP,
   withDuplicateId,
 } from "./agentRun";
-import { usePlayback } from "./usePlayback";
+import { useLaidOut, usePlayback } from "./usePlayback";
+import { useStageHeight } from "./useStageHeight";
 
-const STAGE_HEIGHT = 392;
+/** Tall enough for the five finished rows, so nothing is left to scroll to. */
+const STAGE_HEIGHT = { base: 520, lg: 350 };
 
 const rowId = (row: Invoice) => row.id;
 
@@ -30,15 +33,21 @@ export function AgentWritesDemo({
   const [bad, setBad] = useState(false);
   const [rejected, setRejected] = useState<PretableRejectedWrites | null>(null);
   const { ref, step, playing, finished, toggle } = usePlayback({
+    first: FIRST_STEP,
     last: LAST_STEP,
     intervalMs,
     hold: bad,
   });
 
+  const stageRef = useRef<HTMLDivElement>(null);
+  const viewportHeight = useStageHeight(stageRef, STAGE_HEIGHT.base - 2);
+
+  const laidOut = useLaidOut();
+
   const rows = useMemo(() => {
-    const clean = invoicesAt(step);
+    const clean = invoicesAt(laidOut ? step : 0);
     return bad ? withDuplicateId(clean) : clean;
-  }, [bad, step]);
+  }, [bad, laidOut, step]);
 
   const fault = rejected?.rows;
 
@@ -84,16 +93,18 @@ export function AgentWritesDemo({
           </>
         }
       >
-        <DemoStage height={{ base: STAGE_HEIGHT }}>
-          <PretableSurface
-            ariaLabel="Invoices an agent is working on"
-            columns={INVOICE_COLUMNS}
-            getRowId={rowId}
-            onRejectedWriteChange={setRejected}
-            rows={rows}
-            toolPanel={false}
-            viewportHeight={STAGE_HEIGHT - 2}
-          />
+        <DemoStage height={STAGE_HEIGHT}>
+          <div className="h-full" ref={stageRef}>
+            <PretableSurface
+              ariaLabel="Invoices an agent is working on"
+              columns={INVOICE_COLUMNS}
+              getRowId={rowId}
+              onRejectedWriteChange={setRejected}
+              rows={rows}
+              toolPanel={false}
+              viewportHeight={viewportHeight}
+            />
+          </div>
         </DemoStage>
       </Panel>
     </div>

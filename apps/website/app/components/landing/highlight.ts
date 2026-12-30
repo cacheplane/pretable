@@ -17,5 +17,7 @@ export async function loadSample(name: `${string}.tsx`): Promise<string> {
   return codeToHtml(source.trimEnd(), {
     lang: "tsx",
     theme: CODE_THEME,
+    // The panel is the scroller and takes the focus; the <pre> must not as well.
+    tabindex: false,
   });
 }

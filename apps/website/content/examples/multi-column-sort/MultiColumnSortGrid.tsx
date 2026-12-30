@@ -25,14 +25,6 @@ export function MultiColumnSortGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Click <strong>Status</strong> to sort by it. <kbd>Shift</kbd>+click{" "}
-        <strong>Region</strong>, then <kbd>Shift</kbd>+click{" "}
-        <strong>Total</strong>; each sorted header grows a priority badge. Now{" "}
-        <kbd>Shift</kbd>+click <strong>Region</strong> twice more (desc → asc →
-        removed) and watch <strong>Total</strong>&rsquo;s badge renumber from 3
-        to 2.
-      </p>
       <PretableSurface
         ariaLabel="Orders"
         columns={columns}
@@ -42,7 +34,7 @@ export function MultiColumnSortGrid() {
         rows={orders}
         viewportHeight={VIEWPORT_HEIGHT}
       />
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+      <p style={{ margin: "8px 0 0" }}>
         Sort:{" "}
         <code>
           {query.sort.length > 0

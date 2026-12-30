@@ -39,7 +39,7 @@ const FEATURES = [
     cells: [
       "Included",
       "Included",
-      "Included",
+      "One sort column and one filter at a time. More need the Pro plan",
       "Logic included. You build the controls",
     ],
   },
@@ -57,8 +57,8 @@ const FEATURES = [
     cells: [
       "Rows and columns",
       "Rows and columns",
-      "Rows. In our test it drew all 40 columns",
-      "Rows, with TanStack Virtual. Our adapter draws all 40 columns",
+      "Rows and columns. With automatic row height, as in our test, it draws every column",
+      "Rows and columns, with TanStack Virtual. Our adapter uses it for rows only",
     ],
   },
   {
@@ -80,7 +80,7 @@ const FEATURES = [
     ],
   },
   {
-    heading: "Licence",
+    heading: "License",
     cells: ["MIT", "MIT", "MIT", "MIT"],
   },
 ] as const;
@@ -113,7 +113,7 @@ const ONLY_CHECKED_HERE = [
   },
   {
     title: "Pivot tables",
-    detail: "Up to four measures. Open a total to see its records.",
+    detail: "Up to four measures. Open a total to see its rows.",
     href: "/docs/grid/pretable-surface#local-pivots-and-drill-through",
   },
 ];
@@ -150,8 +150,9 @@ export default function ComparePage() {
               <a href="https://github.com/cacheplane/pretable/tree/main/apps/bench/src">
                 our bench
               </a>
-              , checked against AG Grid 36, MUI X Data Grid 9 and TanStack Table
-              9. If a cell is wrong or out of date, please{" "}
+              , which ran AG Grid 36, MUI X Data Grid 9 and TanStack Table 9 in
+              August 2026. Newer versions may differ. If a cell is wrong or out
+              of date, please{" "}
               <a href="https://github.com/cacheplane/pretable/issues">
                 open an issue
               </a>
@@ -207,9 +208,9 @@ export default function ComparePage() {
                 "pretable was off by 4 px at the 95th percentile. TanStack measures every row and was off by none. MUI X was off by 1.1 px.",
             },
             {
-              title: "Raw update speed is a tie",
+              title: "Raw update speed is no advantage",
               detail:
-                "At 25,000 cell updates a second, pretable and AG Grid held the same frame time in our May 2026 test.",
+                "In May 2026, over runs at 1,000 and 25,000 cell updates a second, pretable and AG Grid both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over budget; pretable had one in a typical run.",
             },
             {
               title: "pretable is young",

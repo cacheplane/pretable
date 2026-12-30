@@ -61,7 +61,14 @@ function isTab(child: ReactNode): child is ReactElement<TabProps> {
   );
 }
 
-export function Tabs({ children }: { children: ReactNode }) {
+export function Tabs({
+  children,
+  label = "Options",
+}: {
+  children: ReactNode;
+  /** What the tabs choose between, for screen readers. */
+  label?: string;
+}) {
   const tabs = Children.toArray(children).filter(isTab);
   const [active, setActive] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -92,6 +99,7 @@ export function Tabs({ children }: { children: ReactNode }) {
     <div className="my-6">
       <div
         role="tablist"
+        aria-label={label}
         className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-pill bg-surface p-1 text-ui font-medium"
       >
         {tabs.map((t, i) => (
@@ -115,7 +123,7 @@ export function Tabs({ children }: { children: ReactNode }) {
             className={cx(
               "min-h-11 shrink-0 cursor-pointer rounded-pill px-4 whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
               i === active
-                ? "bg-accent-tint text-ink"
+                ? "docs-tab-selected bg-accent-tint text-ink"
                 : "text-muted hover:bg-surface-hover hover:text-ink",
             )}
           >

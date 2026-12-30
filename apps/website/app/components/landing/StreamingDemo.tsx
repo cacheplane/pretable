@@ -20,9 +20,11 @@ import {
   finishedRows,
   openingRows,
 } from "./streamFeed";
-import { useOnScreen, useReducedMotion } from "./usePlayback";
+import { useLaidOut, useOnScreen, useReducedMotion } from "./usePlayback";
+import { useStageHeight } from "./useStageHeight";
 
-const STAGE_HEIGHT = 400;
+/** Tall enough for all six finished rows, so the last one is never cut off. */
+const STAGE_HEIGHT = { base: 652, md: 474, lg: 362 };
 /** How often the sentence above the grid catches up with the counters. */
 const COUNTER_MS = 250;
 
@@ -55,12 +57,14 @@ function StreamingRun({
   still,
   onScreen,
   running,
+  viewportHeight,
   onCounts,
   onFinished,
 }: {
   still: boolean;
   onScreen: boolean;
   running: boolean;
+  viewportHeight: number;
   onCounts: (counts: Counts) => void;
   onFinished: () => void;
 }) {
@@ -68,7 +72,7 @@ function StreamingRun({
   const rowModel = useMemo(
     () =>
       createLocalRowModel({
-        rows: openingRows(),
+        rows: openingRows().map((row) => ({ ...row, finding: "" })),
         columns: FINDING_COLUMNS,
         getRowId: (row) => row.id,
       }),
@@ -79,9 +83,20 @@ function StreamingRun({
   const feed = useRef<Feed>(undefined);
   const counts = useRef(NO_COUNTS);
 
-  // Filled in once on screen, for the reason given in usePlayback.
+  // The opening text goes in before the feed starts. See useLaidOut.
+  const laidOut = useLaidOut();
   useEffect(() => {
-    if (!still || !onScreen) return;
+    if (!laidOut) return;
+    rowModel.applyTransaction({
+      update: openingRows().map(({ id, finding }) => ({
+        id,
+        changes: { finding },
+      })),
+    });
+  }, [laidOut, rowModel]);
+
+  useEffect(() => {
+    if (!still || !onScreen || !laidOut) return;
     const finished = finishedRows();
     const known = new Set(openingRows().map(({ id }) => id));
     rowModel.applyTransaction({
@@ -93,10 +108,10 @@ function StreamingRun({
     return () => {
       rowModel.setRows(openingRows());
     };
-  }, [still, onScreen, rowModel]);
+  }, [still, onScreen, laidOut, rowModel]);
 
   useEffect(() => {
-    if (!running) return;
+    if (!running || !laidOut) return;
     const current = (feed.current ??= createFeed());
     const tally = (events: number, updates: number) => {
       counts.current = {
@@ -131,7 +146,7 @@ function StreamingRun({
       batcher.dispose();
       onCounts(counts.current);
     };
-  }, [running, rowModel, onCounts, onFinished]);
+  }, [running, laidOut, rowModel, onCounts, onFinished]);
 
   return (
     <PretableSurface
@@ -140,7 +155,7 @@ function StreamingRun({
       onSelectionChange={setSelection}
       state={{ selection }}
       toolPanel={false}
-      viewportHeight={STAGE_HEIGHT - 2}
+      viewportHeight={viewportHeight}
     />
   );
 }
@@ -148,6 +163,8 @@ function StreamingRun({
 /** Three agents writing into one grid through `createBatcher`. */
 export function StreamingDemo() {
   const ref = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const viewportHeight = useStageHeight(stageRef, STAGE_HEIGHT.base - 2);
   const reduced = useReducedMotion();
   const onScreen = useOnScreen(ref);
   const [run, setRun] = useState(0);
@@ -189,15 +206,18 @@ export function StreamingDemo() {
           </>
         }
       >
-        <DemoStage height={{ base: STAGE_HEIGHT }}>
-          <StreamingRun
-            key={`${run}-${still}`}
-            onCounts={setCounts}
-            onFinished={onFinished}
-            onScreen={onScreen}
-            running={playing && onScreen}
-            still={still}
-          />
+        <DemoStage height={STAGE_HEIGHT}>
+          <div className="h-full" ref={stageRef}>
+            <StreamingRun
+              key={`${run}-${still}`}
+              onCounts={setCounts}
+              onFinished={onFinished}
+              onScreen={onScreen}
+              running={playing && onScreen}
+              still={still}
+              viewportHeight={viewportHeight}
+            />
+          </div>
         </DemoStage>
       </Panel>
     </div>

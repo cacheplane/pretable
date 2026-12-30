@@ -59,13 +59,46 @@ export const LAYOUT_ROWS: LayoutRow[] = [
   mk("PFE", "Pfizer", "Health Care", 14500, 28.4, -900, 1.1, "Under review"),
 ];
 
+const SYMBOL_PX = 120;
+const NOTE_PX = 176;
+const SECTOR_PX = 160;
+/** The least each needs for its longest word. */
+const MIN_NAME_PX = 122;
+const MIN_SECTOR_PX = 112;
+
+/**
+ * Widths for the two columns after the left pin, so that at rest a column edge
+ * lands on the right pin and nothing is cut there. `between` is the room the
+ * pins leave.
+ */
+export function restingWidths(between: number): {
+  name: number;
+  sector: number;
+} {
+  if (between < MIN_NAME_PX + MIN_SECTOR_PX) {
+    // Name alone fills it, unless even that has to be cut.
+    return { name: Math.max(between, MIN_NAME_PX), sector: SECTOR_PX };
+  }
+  const name = Math.max(MIN_NAME_PX, Math.round(between * 0.47));
+  return { name, sector: between - name };
+}
+
 export function makeLayoutColumns({
   compact = false,
-}: { compact?: boolean } = {}): PretableColumn<LayoutRow>[] {
+  viewportWidth,
+}: {
+  compact?: boolean;
+  /** The grid's own width. Without it the middle columns keep fixed widths. */
+  viewportWidth?: number;
+} = {}): PretableColumn<LayoutRow>[] {
+  const { name, sector } =
+    viewportWidth === undefined
+      ? { name: 210, sector: SECTOR_PX }
+      : restingWidths(viewportWidth - SYMBOL_PX - (compact ? 0 : NOTE_PX));
   const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
   const signedUsd = (n: number) =>
     `${n < 0 ? "-" : "+"}$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
-  // Total width (1390px) intentionally exceeds the showcase container so the
+  // Total width intentionally exceeds the showcase container so the
   // grid scrolls horizontally — that is what makes the pinned "Symbol" and
   // "Analyst note" columns visibly stick to the viewport's two edges. Both
   // edges are pinned on purpose: the left one carries header overlays (the
@@ -75,12 +108,12 @@ export function makeLayoutColumns({
     {
       id: "symbol",
       header: "Symbol",
-      widthPx: 120,
+      widthPx: SYMBOL_PX,
       pinned: "left",
       value: (r) => r.symbol,
     },
-    { id: "name", header: "Name", widthPx: 210, value: (r) => r.name },
-    { id: "sector", header: "Sector", widthPx: 160, value: (r) => r.sector },
+    { id: "name", header: "Name", widthPx: name, value: (r) => r.name },
+    { id: "sector", header: "Sector", widthPx: sector, value: (r) => r.sector },
     {
       id: "qty",
       header: "Qty",
@@ -124,7 +157,7 @@ export function makeLayoutColumns({
     {
       id: "note",
       header: "Analyst note",
-      widthPx: 176,
+      widthPx: NOTE_PX,
       ...(compact ? {} : { pinned: "right" as const }),
       value: (r) => r.note,
     },

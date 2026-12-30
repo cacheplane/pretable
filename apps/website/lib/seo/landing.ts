@@ -4,7 +4,7 @@ import type { PageDescriptor } from "./page";
 export const AGENTS_PAGE_DESCRIPTOR: PageDescriptor = {
   title: "A grid your agents can write to | pretable",
   description:
-    "Agents add rows, rewrite cells and sometimes send bad data. See how pretable streams the good writes, rejects the bad ones and reports why.",
+    "Agents add rows, rewrite cells and sometimes send bad data. See how pretable streams updates, refuses a bad batch and reports why.",
   canonicalPath: "/agents",
   schemaHeadline: "A grid your agents can write to",
   kind: "webPage",
@@ -22,7 +22,7 @@ export const STREAMING_PAGE_DESCRIPTOR: PageDescriptor = {
 export const COMPARE_PAGE_DESCRIPTOR: PageDescriptor = {
   title: "AG Grid, MUI X and TanStack Table compared | pretable",
   description:
-    "What each React grid includes, what we measured on wrapped text, and where pretable is level or behind. Every number links to its raw data.",
+    "What each React grid includes, what we measured on wrapped text, and where pretable is level or behind. Raw data is linked.",
   canonicalPath: "/compare",
   schemaHeadline: "pretable, AG Grid, MUI X and TanStack Table compared",
   kind: "webPage",
@@ -38,9 +38,9 @@ export const BENCH_PAGE_DESCRIPTOR: PageDescriptor = {
 };
 
 export const BRAND_PAGE_DESCRIPTOR: PageDescriptor = {
-  title: "Brand: pretable",
+  title: "Brand | pretable",
   description:
-    "The pretable wordmark, colours, type, geometry and interface parts, with the rules for using them.",
+    "The pretable wordmark, colors, type, geometry and interface parts, with the rules for using them.",
   canonicalPath: "/brand",
   schemaHeadline: "Brand",
   kind: "webPage",

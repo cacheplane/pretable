@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { LAYOUT_ROWS, makeLayoutColumns } from "../showcase/columnLayoutData";
+import {
+  LAYOUT_ROWS,
+  makeLayoutColumns,
+  restingWidths,
+} from "../showcase/columnLayoutData";
 
 describe("columnLayoutData", () => {
   it("has a dozen rows with unique ids", () => {
@@ -38,5 +42,18 @@ describe("columnLayoutData", () => {
     );
     // The showcase content column is capped at 1240px (max-w-[1240px]).
     expect(total).toBeGreaterThan(1240);
+  });
+
+  it("lands a column edge on the right pin at rest", () => {
+    // The grid's own widths at 1280, 768 and 1024px wide pages.
+    for (const viewportWidth of [573, 654]) {
+      const [symbol, name, sector] = makeLayoutColumns({ viewportWidth });
+      const note = makeLayoutColumns({ viewportWidth }).at(-1);
+      expect(
+        symbol!.widthPx! + name!.widthPx! + sector!.widthPx! + note!.widthPx!,
+      ).toBe(viewportWidth);
+    }
+    // Too narrow for both: Name fills the gap and Sector starts behind the pin.
+    expect(restingWidths(186).name).toBe(186);
   });
 });

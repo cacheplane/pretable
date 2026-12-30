@@ -19,8 +19,9 @@ An orange dot, then "pretable" in lowercase Hanken Grotesk at weight 600, tracke
 - Leave the width of the dot clear on every side.
 - Keep the name at 16px or larger.
 - In React, use the `Logo` component in `apps/website/app/components/ui`.
+- Elsewhere, use `pretable-wordmark.svg`, or `pretable-mark.svg` in square places such as app icons. Both are in `apps/website/public/brand` and can be downloaded from [/brand](https://pretable.ai/brand).
 
-## Colour
+## Color
 
 | Role                | Token                      | Value     | On white | Use                                           |
 | ------------------- | -------------------------- | --------- | -------- | --------------------------------------------- |
@@ -59,12 +60,14 @@ The site is light only.
 
 Hanken Grotesk for all text and JetBrains Mono for code. Both are self-hosted. Headings are weight 600, sentence case, with balanced lines.
 
+On landing pages only the hero and the closing call to action are centered. Every heading between them is left-aligned.
+
 | Style      | Size                        | Line height | Tracking |
 | ---------- | --------------------------- | ----------- | -------- |
 | h1         | 42 to 64px, phones 30 to 40 | 1.04        | -0.035em |
-| Home h2    | 36 to 56px                  | 1.05        | -0.035em |
-| h2         | 30 to 40px                  | 1.15        | -0.025em |
-| h3         | 28px                        | 1.25        | -0.02em  |
+| Home h2    | 36 to 56px, phones 26 to 34 | 1.05        | -0.035em |
+| h2         | 30 to 40px, phones 26 to 34 | 1.15        | -0.025em |
+| h3         | 28px, phones 22             | 1.25        | -0.02em  |
 | Card title | 22px                        | 1.25        | -0.02em  |
 | Lede       | 19px, phones 17             | 1.55        | 0        |
 | Body       | 16px                        | 1.6         | 0        |
@@ -82,7 +85,7 @@ Hanken Grotesk for all text and JetBrains Mono for code. Both are self-hosted. H
 | Card gap           | 16px  | 16px       | 16px        |
 | Card padding       | 24px  | 32px       | 48px        |
 
-The container is 1180px wide and the wide container 1320px, both including gutters. Neighbouring sections share one section space.
+The container is 1180px wide and the wide container 1320px, both including gutters. Neighboring sections share one section space.
 
 Corners are 28px on cards and panels, 20px on docs cards and callouts, 16px on code, FAQ rows and demo stages, 12px on menus and 8px on fields. Buttons and pills are fully round.
 
@@ -92,7 +95,7 @@ The header is 64px tall and white, with one hairline below it. Controls have a t
 
 Plain and specific. Use "we" or no subject. Write short statements about what the grid does, and name the thing: rows, cells, wrapped text, a rejected write.
 
-- Give a number only with a link to the bench results that produced it.
+- Give a number only with a link to the bench results that produced it, and say so when the grids did not do the same work.
 - Say where pretable is level with other grids as readily as where it leads.
 - Use sentence case, and no exclamation marks.
 - Avoid: unlock, empower, cutting-edge, seamless, leverage, revolutionize, next-gen, AI-powered, supercharge.
@@ -103,13 +106,14 @@ The tagline is "The data grid for agents". It and the other standing copy live i
 
 - Show a live grid or real code.
 - Use ink for the primary action.
-- Mark the current item with the accent tint and ink text.
-- Separate things with space, a surface colour or a hairline.
+- Mark the current item in navigation with the accent tint and ink text at weight 600. The tint is 1.1 to 1 on white, so it is never the only sign.
+- Mark the selected tab with a 2px ink line.
+- Separate things with space, a surface color or a hairline.
 
 ## Do not
 
-- Recolour, outline or stretch the wordmark, or capitalise the name.
+- Recolor, outline or stretch the wordmark, or capitalize the name.
 - Set text or icons in `#ea580c` on a light background.
 - Fill a button with the accent.
-- Add a tint or grey that is not a token.
-- Show the logos in `apps/website/public/brand-logos` as customers.
+- Add a tint or gray that is not a token.
+- Show another company's logo as if it were a customer.

@@ -64,7 +64,7 @@ const result = await request.finished;
 request.cancel(); // rejects `finished` with a cancellation error
 ```
 
-Distinct-value lookup is asynchronous and cancellable: the example's `activeRequest.current?.cancel()` on every keystroke is that cancellation in practice, and its `.catch()` is there because a cancelled request rejects `finished`, not because failure is expected.
+Distinct-value lookup is asynchronous and cancellable: the example's `activeRequest.current?.cancel()` on every keystroke is that cancellation in practice, and its `.catch()` is there because a canceled request rejects `finished`, not because failure is expected.
 
 ## UI commands
 

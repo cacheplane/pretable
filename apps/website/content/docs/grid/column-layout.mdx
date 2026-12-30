@@ -1,12 +1,12 @@
 ---
-title: Column Layout
+title: Column layout
 description: "Resize, reorder, pin, and auto width; per-column min/max; controlled state."
 nav: Grid
 ---
 
 Pretable supports column resize, reorder, pin, and auto width out of the box. Width, order, and pinning live behind narrow controlled UI-state slices. Query derivations are controlled separately through the exact `query`/`onQueryChange` pair.
 
-Width, order, and pin are all controlled in the grid below: drag a header to reorder it, drag its right-edge handle to resize, double-click the handle to hand the width back to the grid. (Resizing needs a fine pointer; see [Resizing is a pointer affordance](#resizing-is-a-pointer-affordance).) Symbol is pinned left and Note is pinned right, so dragging a column into either group (or out of one) is visible immediately, and the readout beneath the grid echoes the committed order, pins, and widths after every drag:
+Width, order, and pin are all controlled in the grid below, and the readout beneath it echoes them after every drag. Resizing needs a mouse or trackpad; see [why](#resizing-is-a-pointer-affordance).
 
 <Example id="column-layout" />
 
@@ -54,7 +54,7 @@ The synthetic row-select column has no resize handle. Set `resizable: false` on 
 
 There is no key that resizes a column, and on a touch device there is no gesture either. Under `@media (pointer: coarse)` the `@pretable/ui` skin gives `[data-pretable-resize-handle]` `display: none`, so the strip generates no boxes at all: nothing painted, nothing hit-testable.
 
-That is a deliberate removal, not an oversight. The handle is 4px wide, and 4px is not a target a finger can acquire, well under the 24px [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) asks for. Inflating it instead was the other option and it costs more than it buys: the trailing edge it would need is the same edge the filter funnel and column menu spend on their own 24×24 targets, and dragging a column edge inside a phone-width viewport is a poor interaction even with a large target. So the strip is dropped and the 48px it freed goes to the two controls that remain. See [Filtering § The funnel on touch](/docs/grid/filtering#the-funnel-on-touch).
+That is a deliberate removal, not an oversight. The handle is 4px wide. It is well under the 24px [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) asks for, and a finger cannot reliably hit it. Inflating it instead was the other option and it costs more than it buys: the trailing edge it would need is the same edge the filter funnel and column menu spend on their own 24×24 targets, and dragging a column edge inside a phone-width viewport is a poor interaction even with a large target. So the strip is dropped and the 48px it freed goes to the two controls that remain. See [Filtering § The funnel on touch](/docs/grid/filtering#the-funnel-on-touch).
 
 `display: none` rather than a `matchMedia` guard in `@pretable/react` is also deliberate: a media query is evaluated by the engine on both sides of a stream, so a server-rendered grid has no client/server disagreement for hydration to reconcile. Nothing changes on a fine pointer: the strip, the drag, and the double-click are exactly as described above.
 
@@ -149,7 +149,7 @@ Three matching callbacks:
 
 **Drag-end-only emission.** Programmatic mutations from controlled-prop reapply do not fire callbacks; only user-initiated commits do. This matches the established pattern from sub-project B (selection, focus, sort): controlled props are a one-way push from consumer to engine, callbacks are a one-way push from user gesture to consumer.
 
-**`columnOrder` is a relative order, not a literal layout.** The engine regroups it by each column's current pin state before applying it, so an order that interleaves pinned and unpinned ids is normalised into the leading/unpinned/trailing grouping rather than honoured position-for-position. The order slice never changes pin state; `columnPinned` and the column config own that.
+**`columnOrder` is a relative order, not a literal layout.** The engine regroups it by each column's current pin state before applying it, so an order that interleaves pinned and unpinned ids is normalized into the leading/unpinned/trailing grouping rather than honored position-for-position. The order slice never changes pin state; `columnPinned` and the column config own that.
 
 `grid.setColumnOrder(ids)` is the imperative form of the same rule, reconciling a whole order in one commit: ids that match no column are ignored, any current columns the caller omitted keep their relative order at the end, the synthetic row-select column stays at position 0, and no column's pin changes.
 

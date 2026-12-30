@@ -64,11 +64,9 @@ export function ServerDataGrid() {
 
   return (
     <div>
-      <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
+      <p role="status" style={{ margin: "0 0 8px" }}>
         Phase: <code>{dataState.phase}</code>
-        {dataState.phase === "error" ? ` (${dataState.message})` : ""}. Click a
-        header or open a funnel: each one is a request, and the server decides
-        the rows.
+        {dataState.phase === "error" ? ` (${dataState.message})` : ""}.
       </p>
       <PretableSurface<Order>
         ariaLabel="Orders"

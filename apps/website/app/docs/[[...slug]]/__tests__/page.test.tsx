@@ -14,9 +14,21 @@ vi.mock("../../../components/docs/mdx/Example", () => ({
   Example: () => <div data-testid="example-stub" />,
 }));
 
-import Page, { generateMetadata } from "../page";
+import { docsNav } from "../../_nav";
+import Page, { generateMetadata, generateStaticParams } from "../page";
 
 describe("docs catch-all page", () => {
+  it("prerenders every page in the sidebar", () => {
+    const paths = generateStaticParams().map(
+      ({ slug }) => `/docs/${slug.join("/")}`,
+    );
+    expect(paths).toContain("/docs/getting-started");
+    expect(paths).toContain("/docs/grid/filtering");
+    expect(paths).toEqual(
+      docsNav.flatMap(({ items }) => items.map(({ href }) => href)),
+    );
+  });
+
   it("renders frontmatter title for empty slug", async () => {
     const ui = await Page({
       params: Promise.resolve({ slug: undefined }),

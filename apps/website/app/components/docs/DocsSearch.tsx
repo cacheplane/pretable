@@ -218,7 +218,7 @@ export function DocsSearch() {
         className="relative mx-auto flex max-h-[calc(100dvh-32px)] max-w-[640px] flex-col overflow-hidden rounded-docs-card border border-rule bg-page md:max-h-[70vh]"
         data-docs-search-panel=""
       >
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-rule pr-1.5 pl-5 has-[input:focus]:border-accent-strong">
+        <div className="flex h-14 shrink-0 items-center gap-1 border-b border-rule pr-1.5 pl-5">
           <SearchIcon className="shrink-0 text-muted" />
           <input
             aria-activedescendant={
@@ -229,7 +229,7 @@ export function DocsSearch() {
             aria-expanded={results.length > 0}
             aria-label="Search docs"
             autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-muted"
+            className="h-11 min-w-0 flex-1 rounded-input bg-transparent px-2 text-body text-ink placeholder:text-muted focus-visible:-outline-offset-2"
             data-autofocus=""
             enterKeyHint="go"
             onChange={(event) => {
@@ -271,7 +271,7 @@ export function DocsSearch() {
               aria-selected={i === selected}
               className={cx(
                 "block rounded-menu px-3 py-2.5 text-ink no-underline",
-                i === selected && "bg-accent-tint",
+                i === selected && "docs-current bg-accent-tint",
               )}
               href={r.slug}
               id={optionId(i)}

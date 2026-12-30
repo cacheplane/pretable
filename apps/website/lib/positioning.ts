@@ -11,6 +11,6 @@ export const SITE_TITLE = "pretable: the data grid for agents";
 
 /** Search results cut descriptions at about 155 characters. */
 export const SITE_DESCRIPTION =
-  "An open source React data grid built for agent-driven apps: streaming rows, wrapped text without drift, and writes you can reject.";
+  "An open source React data grid built for agent-driven apps: streaming rows, wrapped text that holds its place, and bad writes refused with a reason.";
 
 export const FOOTER_LINE = "The data grid for agents.";

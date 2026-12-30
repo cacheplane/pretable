@@ -19,10 +19,6 @@ export function ExportCsvGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Nothing is checked below, so the button exports every row. Check a few
-        first to see <code>onlySelected</code> narrow the file instead.
-      </p>
       <button
         onClick={() => grid.current?.exportCsv({ onlySelected: true })}
         style={{ marginBottom: 8 }}

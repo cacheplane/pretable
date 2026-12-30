@@ -1,32 +1,39 @@
 /* home styles. Owned by the home build. Use tokens from tokens.css only. */
 
-/*
- * On a phone the h1 is 30 to 32px, and the shared 36px h2 and 28px h3 would
- * outrank it. Each step here stays below the one above.
- */
+/* Half the usual cell padding on a phone, where the text needs the room. */
 @media (max-width: 767px) {
-  .home {
-    --pt-fs-h2-home: clamp(26px, 7.2vw, 34px);
-    --pt-fs-h3: 22px;
+  .home :is(article, [data-testid="hero-bezel"]) {
+    --pretable-cell-padding-x: 8px;
   }
 }
 
-/* The h1's own balance, for the centred line under each heading. */
-.home [data-align="center"] > p {
-  text-wrap: balance;
+/* The notes wrap further on the narrowest phones, so their stage is taller. */
+@media (max-width: 389px) {
+  #wrapped-text [data-demo-stage] {
+    height: 498px;
+  }
+}
+@media (max-width: 340px) {
+  #wrapped-text [data-demo-stage] {
+    height: 630px;
+  }
 }
 
 /*
  * grid.css puts a header's filter and menu buttons at the trailing edge, which
  * is where a right-aligned label sits, so they cover it (on hover with a mouse,
  * always on touch). Here they go on the label's empty side instead.
- * --label-w is the label's width; 20px is what grid.css leaves after it. A
- * sorted column adds its arrow. Delete this once packages/ui makes the room.
+ * --label-w is the label's width; after it come the cell's padding and 4px. A
+ * sorted column adds its arrow. e2e/home.spec.ts checks each one against its
+ * label. Delete this once packages/ui makes the room.
  */
 .home
   [data-pretable-header-cell][data-pretable-column-align="end"]
   + [data-pretable-header-overlays] {
-  --label-end: calc(var(--label-w, 32px) + var(--arrow-w, 0px) + 20px);
+  --label-end: calc(
+    var(--label-w, 32px) + var(--arrow-w, 0px) +
+      var(--pretable-cell-padding-x, 16px) + 4px
+  );
   --pretable-header-funnel-slot: calc(-1 * var(--label-end) - 24px);
   --pretable-header-menu-slot: calc(-1 * var(--label-end) - 48px);
 }
@@ -69,4 +76,10 @@
  */
 #column-layout [data-pretable-header-row]::after {
   order: -1;
+}
+
+/* The page's one band pads like the cards around it: 48, 32 on a tablet, 24 on
+   a phone. Section gives it 64 or 48 above and below. */
+.home [data-section="tint"] .bg-accent-tint {
+  padding: var(--site-card-pad);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -27,6 +28,14 @@ const SITE_LINKS = HEADER_LINKS.filter(({ href }) => !href.startsWith("/docs"));
 export function DocsMobileDrawer({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const isHydrated = useHydrated();
+  // The shell outlives the page, so Back and Forward would leave the drawer
+  // open over the page they lead to.
+  const pathname = usePathname();
+  const [openedOn, setOpenedOn] = useState(pathname);
+  if (openedOn !== pathname) {
+    setOpenedOn(pathname);
+    setOpen(false);
+  }
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);

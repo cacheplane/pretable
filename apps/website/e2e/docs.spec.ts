@@ -113,7 +113,7 @@ test("/docs/<slug>.md returns markdown content", async ({ request }) => {
 test("/llms.txt and /llms-full.txt return content", async ({ request }) => {
   const a = await request.get("/llms.txt");
   expect(a.status()).toBe(200);
-  expect(await a.text()).toMatch(/^# Pretable Docs/);
+  expect(await a.text()).toMatch(/^# pretable docs/);
   const b = await request.get("/llms-full.txt");
   expect(b.status()).toBe(200);
   expect((await b.text()).length).toBeGreaterThan(500);

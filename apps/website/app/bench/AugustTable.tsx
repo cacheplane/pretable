@@ -6,13 +6,14 @@ import {
   loadAugustBench,
 } from "./data";
 
-const METRICS: readonly {
+/** One label, one format and one order for these results wherever they show. */
+export const AUGUST_METRICS: readonly {
   heading: string;
   cell: (row: AugustRow) => string;
 }[] = [
   {
-    heading: "Slow frames while scrolling",
-    cell: (r) => formatRange(r.frameMs),
+    heading: "Frame time while scrolling, 95th percentile",
+    cell: (r) => formatRange(r.frameMs, 1),
   },
   {
     heading: "Content jump while scrolling",
@@ -39,14 +40,14 @@ export function AugustTable() {
   const rows = loadAugustBench();
   return (
     <GridTable
-      caption="Lower is better in every row but the last. 3,000 rows, 40 columns, three of them wrapped, one pinned. Chromium on one 10-core machine, 16 August 2026. Slow frames are the 95th percentile, lowest to highest over 14 runs. Sort and filter are the wait for the first changed frame over 7 runs. First render is a median of 7. MUI X ran without the pinned column, which its Community package does not offer."
+      caption="Lower is better in every row but the last. 3,000 rows, 40 columns, three of them wrapped, one pinned. MUI X Community shows at most 100 rows to a page, so its scroll figures cover 100 rows. It also ran without the pinned column, which that package does not offer. Chromium on one 10-core machine, 16 August 2026. Frame time is the lowest to the highest over 14 runs. Sort and filter are the wait for the first changed frame over 7 runs. First render is a median of 7."
       columns={[
         "Measured",
         ...rows.map(({ adapter }) => ADAPTER_LABEL[adapter]),
       ]}
       label="August 2026 results for four grids"
       numeric
-      rows={METRICS.map(({ heading, cell }) => ({
+      rows={AUGUST_METRICS.map(({ heading, cell }) => ({
         id: heading,
         heading,
         cells: rows.map(cell),

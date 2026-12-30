@@ -6,7 +6,7 @@ Every change to pretable.ai is checked against these rules. The visual values ar
 2. **No rows of stat tiles.** A number means something in a sentence or a table row, next to what it measures.
 3. **No identical cards with an icon on top, and no icons in rounded squares.** They look the same on every site and say nothing about this one.
 4. **No dark call-to-action card.** A heading and a sentence with links ask just as clearly.
-5. **No gradients, glows, coloured shadows or glass.** Depth comes from a surface colour or a hairline, so the live grid is the richest thing on the page.
+5. **No gradients, glows, colored shadows or glass.** Depth comes from a surface color or a hairline, so the live grid is the richest thing on the page.
 6. **No uppercase or letter-spaced labels.** Sentence case is easier to read and suits short interface text.
 7. **One accent, used for its listed roles.** Orange marks links, focus, the current item and small signals, and it stops marking anything once it is everywhere.
 8. **Plain copy.** No em-dashes, no "not X, but Y", specific nouns, short statements, and none of the banned words in the guidelines. Readers trust claims they can check.
@@ -21,7 +21,7 @@ Every change to pretable.ai is checked against these rules. The visual values ar
 - uppercase or small-caps text, and positive letter-spacing
 - gradients, shadows, blur and backdrop filters
 - fonts other than the two above
-- the raw accent used as a text colour
+- the raw accent used as a text color
 - em-dashes
 - a text and background pair below WCAG AA
 

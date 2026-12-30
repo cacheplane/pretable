@@ -10,7 +10,12 @@ import type { Row } from "./data";
 const column = createColumnHelper<Row>();
 
 export const columns = [
-  column.accessor("name", { type: "text", header: "Name" }),
+  column.accessor("name", {
+    type: "text",
+    header: "Name",
+    flex: 1,
+    minWidthPx: 160,
+  }),
   column.accessor("city", { type: "text", header: "City" }),
   column.accessor("region", { type: "text", header: "Region" }),
   column.accessor("status", { type: "enum", header: "Status" }),

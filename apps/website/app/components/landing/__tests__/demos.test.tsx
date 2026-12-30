@@ -9,9 +9,15 @@ import { createLocalRowModel } from "@pretable/core";
 import { createBatcher } from "@pretable/stream-adapter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { invoicesAt, LAST_STEP, withDuplicateId } from "../agentRun";
+import {
+  FIRST_STEP,
+  invoicesAt,
+  LAST_STEP,
+  withDuplicateId,
+} from "../agentRun";
 import { AgentWritesDemo } from "../AgentWritesDemo";
 import { CopyButton } from "../CopyButton";
+import { createWorkload } from "../benchWorkload";
 import { StreamingDemo } from "../StreamingDemo";
 import {
   batchedSink,
@@ -50,6 +56,16 @@ describe("the agent run", () => {
     expect(changed.map(({ id }) => id)).toEqual(["INV-2042"]);
     // One step earlier the last invoice is still being read.
     expect(invoicesAt(LAST_STEP - 1).at(-1)!.status).toBe("Reading");
+  });
+
+  it("opens part-filled, with work of every kind on show", () => {
+    expect(invoicesAt(FIRST_STEP).map(({ status }) => status)).toEqual([
+      "Matched",
+      "Reading",
+      "Queued",
+      "Queued",
+      "Queued",
+    ]);
   });
 
   it("keeps the good rows when a batch is rejected, then recovers", async () => {
@@ -128,6 +144,18 @@ describe("the streaming feed", () => {
     const button = screen.getByRole("button", { name: "Stream again" });
     fireEvent.click(button);
     expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  });
+});
+
+describe("the workload on /compare", () => {
+  it("has the benchmark's shape and none of its filler", () => {
+    const { columns, rows } = createWorkload();
+    expect(rows).toHaveLength(3000);
+    expect(columns).toHaveLength(40);
+    expect(columns.filter(({ wrap }) => wrap)).toHaveLength(3);
+    expect(columns.filter(({ pinned }) => pinned)).toHaveLength(1);
+    expect(new Set(columns.map(({ header }) => header)).size).toBe(40);
+    expect(JSON.stringify(rows)).not.toMatch(/token-|text-core|baseline row/);
   });
 });
 

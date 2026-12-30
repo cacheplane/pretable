@@ -14,6 +14,7 @@ import {
 import { cx } from "../../ui/cx";
 import { useInView } from "../../showcase/useInView";
 import { CodeSurface } from "./CodeSurface";
+import { isNavKey, nextTabIndex } from "./rovingTabs";
 import { WEBKIT_TABBABLE } from "./tabbable";
 
 export interface ShellFile {
@@ -38,36 +39,11 @@ export interface ExampleShellProps {
   children?: ReactNode;
 }
 
-const NAV_KEYS = ["ArrowRight", "ArrowLeft", "Home", "End"] as const;
-type NavKey = (typeof NAV_KEYS)[number];
-
-function isNavKey(key: string): key is NavKey {
-  return (NAV_KEYS as readonly string[]).includes(key);
-}
-
-/**
- * Shared APG roving-tabindex arithmetic for both tablists below (view, and
- * file). Left/Right wrap around; Home/End jump to the ends — all four are
- * part of the APG tab pattern, not just Left/Right.
- */
-function nextTabIndex(current: number, count: number, key: NavKey): number {
-  switch (key) {
-    case "ArrowRight":
-      return (current + 1) % count;
-    case "ArrowLeft":
-      return (current - 1 + count) % count;
-    case "Home":
-      return 0;
-    case "End":
-      return count - 1;
-  }
-}
-
 const tabClass = (selected: boolean) =>
   cx(
     "min-h-11 shrink-0 cursor-pointer rounded-pill px-2.5 whitespace-nowrap md:px-4 transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
     selected
-      ? "bg-accent-tint text-ink"
+      ? "docs-tab-selected bg-accent-tint text-ink"
       : "text-muted hover:bg-surface-hover hover:text-ink",
   );
 
@@ -321,7 +297,11 @@ export function ExampleShell({
           >
             {copyLabel("Copy for agent", "agent")}
           </button>
-          <a href={mdHref} tabIndex={WEBKIT_TABBABLE} className={ACTION_CLASS}>
+          <a
+            href={mdHref}
+            tabIndex={WEBKIT_TABBABLE}
+            className={cx(ACTION_CLASS, "min-w-11 justify-center")}
+          >
             .md
           </a>
           <span aria-live="polite" className="sr-only">

@@ -30,7 +30,7 @@ const SCRIPTS: readonly Script[] = [
     supplier: "Cascade Freight",
     amount: 4180,
     status: "Matched",
-    note: "Found purchase order 7719. The quantity, the unit price and the delivery date all agree.",
+    note: "Found purchase order 7719. Quantity, price and delivery date all agree.",
   },
   {
     id: "INV-2042",
@@ -38,14 +38,14 @@ const SCRIPTS: readonly Script[] = [
     amount: 1265.5,
     corrected: 1256.5,
     status: "Matched",
-    note: "The scan reads 1,265.50. The order and the packing slip both say 1,256.50, so I corrected the amount and kept the original file attached.",
+    note: "The scan reads 1,265.50. The order and the packing slip both say 1,256.50, so I corrected the amount.",
   },
   {
     id: "INV-2043",
     supplier: "Juniper Labs",
     amount: 9900,
     status: "Needs you",
-    note: "No purchase order. The supplier is new and the bank details changed last week. Please call them before you approve this.",
+    note: "No purchase order, and the bank details changed last week. Please call them before you approve this.",
   },
   {
     id: "INV-2044",
@@ -59,7 +59,7 @@ const SCRIPTS: readonly Script[] = [
     supplier: "Redmond Signs",
     amount: 2340,
     status: "Needs you",
-    note: "Two orders fit this invoice. Order 7702 matches the amount and order 7731 matches the address.",
+    note: "Order 7702 matches the amount. Order 7731 matches the address.",
   },
 ];
 
@@ -72,6 +72,9 @@ const words = SCRIPTS.map(({ note }) => note.split(" "));
 export const LAST_STEP = Math.max(
   ...words.map((list, index) => index * STAGGER + list.length + 1),
 );
+
+/** Playback opens here: one invoice matched and the second well under way. */
+export const FIRST_STEP = STAGGER + 10;
 
 export function invoicesAt(step: number): Invoice[] {
   return SCRIPTS.map((script, index) => {

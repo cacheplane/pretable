@@ -108,7 +108,7 @@ export function HeadlessTable() {
 
   return (
     <div>
-      <label style={{ display: "block", marginBottom: 8, fontSize: 13 }}>
+      <label style={{ display: "block", marginBottom: 8 }}>
         Filter by team{" "}
         <input
           aria-label="Filter by team"
@@ -133,13 +133,13 @@ export function HeadlessTable() {
           whose role flipped would be the SAME node after reconciliation —
           React would call setAttribute on it — and assistive tech generally
           does not re-map a node it has already exposed. */}
-      <p role="status" style={{ fontSize: 13 }}>
+      <p role="status">
         {snapshot.visibleRowCount} of {snapshot.sourceRowCount} rows
       </p>
       {errorText === "" ? null : (
         <p
           role="alert"
-          style={{ fontSize: 13, color: "var(--pretable-text-error, #b3261e)" }}
+          style={{ color: "var(--pretable-text-error, #b3261e)" }}
         >
           Query failed ({errorText}). The rows below are from the last query
           that committed.
@@ -153,14 +153,24 @@ export function HeadlessTable() {
                 (entry) => entry.columnId === c.id,
               );
               return (
-                <th key={c.id} scope="col">
+                <th
+                  key={c.id}
+                  scope="col"
+                  aria-sort={
+                    sortEntry
+                      ? sortEntry.direction === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : undefined
+                  }
+                >
                   <button type="button" onClick={() => toggleSort(c.id)}>
                     {c.header ?? c.id}
-                    {sortEntry
-                      ? sortEntry.direction === "asc"
-                        ? " ▲"
-                        : " ▼"
-                      : ""}
+                    {sortEntry ? (
+                      <span aria-hidden="true">
+                        {sortEntry.direction === "asc" ? " ▲" : " ▼"}
+                      </span>
+                    ) : null}
                   </button>
                 </th>
               );

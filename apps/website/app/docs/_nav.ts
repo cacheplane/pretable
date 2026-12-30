@@ -10,7 +10,7 @@ export interface DocsNavSection {
 
 export const docsNav: DocsNavSection[] = [
   {
-    title: "Getting Started",
+    title: "Getting started",
     items: [
       { title: "Install + first grid", href: "/docs/getting-started" },
       { title: "Concepts", href: "/docs/getting-started/concepts" },
@@ -29,7 +29,7 @@ export const docsNav: DocsNavSection[] = [
         href: "/docs/grid/pretable-surface",
       },
       { title: "Selection", href: "/docs/grid/selection" },
-      { title: "Quick Filter", href: "/docs/grid/quick-filter" },
+      { title: "Quick filter", href: "/docs/grid/quick-filter" },
       { title: "Find", href: "/docs/grid/find" },
       { title: "Keyboard", href: "/docs/grid/keyboard" },
       { title: "Clipboard", href: "/docs/grid/clipboard" },

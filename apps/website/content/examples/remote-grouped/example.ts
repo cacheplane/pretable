@@ -12,5 +12,5 @@ export default defineExample({
     "grid.module.css",
   ],
   height: 600,
-  compactHeight: 640,
+  compactHeight: 728,
 });

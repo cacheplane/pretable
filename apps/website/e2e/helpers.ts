@@ -12,7 +12,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export async function waitForHomeReady(page: Page): Promise<void> {
   // Generous: hydration is quick locally but slow on a cold preview deploy.
   await expect(
-    page.getByRole("toolbar", { name: "Market stream controls" }),
+    page.getByRole("group", { name: "Market stream controls" }),
   ).toHaveAttribute("data-hydrated", "true", { timeout: 20_000 });
 }
 

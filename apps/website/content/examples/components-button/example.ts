@@ -3,7 +3,7 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Replacing a component",
   description:
-    "The grid's own tool panel and filter dialog, with every Button replaced by the app's: one slot, applied everywhere, branching on site for the one place it treats differently.",
+    "One slot replaces every labeled button in the tool panel and filter dialog. Reset columns gets the danger style by branching on site. The icon buttons are still pretable's.",
   files: [
     "ComponentsGrid.tsx",
     "BrandButton.tsx",
@@ -11,6 +11,6 @@ export default defineExample({
     "columns.ts",
     "data.ts",
   ],
-  height: 372,
-  compactHeight: 468,
+  height: 308,
+  compactHeight: 324,
 });

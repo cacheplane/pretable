@@ -56,7 +56,7 @@ export function RebuildProgressDemo() {
           : `Group ${ORDER_COUNT.toLocaleString()} orders by region`}
       </button>
       <RebuildProgress rowModel={rowModel} />
-      <p style={{ fontSize: 13 }}>
+      <p>
         {snapshot.visibleRowCount.toLocaleString()} rows indexed, showing the
         first {PREVIEW_ROWS}
       </p>

@@ -19,19 +19,20 @@ export interface AgentTask extends Record<string, unknown> {
 }
 
 const TASKS: readonly (readonly [string, string, TaskStatus])[] = [
-  ["Read the failing test", "triage", "Done"],
-  ["Find the commit that broke it", "triage", "Done"],
+  ["Read the test", "triage", "Done"],
+  ["Find the cause", "triage", "Done"],
   ["Draft a fix", "coder", "Done"],
-  ["Run the unit tests", "runner", "Done"],
-  ["Change the public type", "coder", "Needs review"],
-  ["Open a pull request", "coder", "Done"],
+  ["Run the tests", "runner", "Done"],
+  ["Change the API", "coder", "Needs review"],
+  ["Update docs", "writer", "Done"],
+  ["Open the PR", "coder", "Done"],
 ];
 
 /** How many later rows arrive before a task settles. */
 const RUNNING_STEPS = 2;
 
-/** Loops open on a table that already has rows in it. */
-export const TASK_FIRST_STEP = 2;
+/** The loop opens on a table that is mostly full. */
+export const TASK_FIRST_STEP = 4;
 export const TASK_LAST_STEP = TASKS.length - 1 + RUNNING_STEPS;
 
 /** Row `i` arrives at step `i` as running, and settles two steps later. */
@@ -50,20 +51,32 @@ const STATUS_TONE: Record<TaskStatus, PretableStatusTone> = {
   "Needs review": "warning",
 };
 
-export function makeTaskColumns(): PretableColumn<AgentTask>[] {
+/** A phone drops the agent, so the status that changes stays in view. */
+export function makeTaskColumns({
+  phone = false,
+}: { phone?: boolean } = {}): PretableColumn<AgentTask>[] {
   return [
     {
       id: "task",
       header: "Task",
       flex: 1,
-      minWidthPx: 220,
+      minWidthPx: phone ? 96 : 220,
       value: (row) => row.task,
     },
-    { id: "agent", header: "Agent", widthPx: 88, value: (row) => row.agent },
+    ...(phone
+      ? []
+      : [
+          {
+            id: "agent",
+            header: "Agent",
+            widthPx: 88,
+            value: (row: AgentTask) => row.agent,
+          },
+        ]),
     {
       id: "status",
       header: "Status",
-      widthPx: 144,
+      widthPx: phone ? 118 : 142,
       value: (row) => row.status,
       render: ({ row }) => (
         <PretableStatus tone={STATUS_TONE[row.status]}>
@@ -83,7 +96,7 @@ export interface AgentNote extends Record<string, unknown> {
 const NOTES: readonly (readonly [string, string])[] = [
   [
     "Northwind",
-    "Renewal is due in March. Usage doubled after the second team joined, so the current plan runs out of seats before then.",
+    "Renewal is due in March. Usage doubled after a second team joined, so seats will run out first.",
   ],
   [
     "Contoso",
@@ -91,31 +104,37 @@ const NOTES: readonly (readonly [string, string])[] = [
   ],
   [
     "Fabrikam",
-    "The main contact left in October and nobody has replied since. Ask the account owner for a new name before sending the quote, and hold the discount until then.",
+    "The main contact left in October and nobody has replied since. Find a new name before sending the quote.",
+  ],
+  [
+    "Tailspin",
+    "Asked for a longer trial. Usage is steady, so two more weeks is low risk.",
   ],
 ];
 
 const NOTE_WORDS = NOTES.map(([, note]) => note.split(" "));
 
-export const NOTE_FIRST_STEP = NOTE_WORDS[0]!.length;
+/** Before the first word. */
+export const NOTE_BLANK_STEP = -1;
+/** The loop opens with the first two notes written. */
+export const NOTE_FIRST_STEP = NOTE_WORDS.slice(0, 2).flat().length;
 export const NOTE_LAST_STEP = NOTE_WORDS.flat().length - 1;
 
-/** One word per step, one note at a time. A row exists once it has a word. */
+/**
+ * Every account is listed from the start. One word per step fills in its note,
+ * one note at a time.
+ */
 export function notesAt(step: number): AgentNote[] {
   let left = step + 1;
-  return NOTES.flatMap(([account], index) => {
+  return NOTES.map(([account], index) => {
     const words = NOTE_WORDS[index]!;
     const shown = Math.min(words.length, Math.max(0, left));
     left -= shown;
-    return shown === 0
-      ? []
-      : [
-          {
-            id: `note-${index + 1}`,
-            account,
-            note: words.slice(0, shown).join(" "),
-          },
-        ];
+    return {
+      id: `note-${index + 1}`,
+      account,
+      note: words.slice(0, shown).join(" "),
+    };
   });
 }
 

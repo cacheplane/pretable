@@ -33,8 +33,9 @@ export function useStepLoop(
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) =>
-      setOnScreen(entry?.isIntersecting ?? false),
+    // Entries queue in time order, so the last one is where things stand.
+    const observer = new IntersectionObserver((entries) =>
+      setOnScreen(entries.at(-1)?.isIntersecting ?? false),
     );
     observer.observe(el);
     return () => observer.disconnect();

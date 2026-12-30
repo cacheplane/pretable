@@ -43,7 +43,7 @@ export function DensityPicker({
   }, [density]);
 
   return (
-    <div role="radiogroup" aria-label="Row density">
+    <div role="group" aria-label="Row density">
       <button onClick={() => onChange("compact")}>Compact</button>
       <button onClick={() => onChange("standard")}>Standard</button>
       <button onClick={() => onChange("spacious")}>Spacious</button>

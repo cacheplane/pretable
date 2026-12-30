@@ -40,18 +40,14 @@ export function AgentReadable() {
       <div className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
         <div>
           <h2 className="text-h2-home text-balance" id="readable-title">
-            Agents can read it too.
+            Agents can read it too
           </h2>
           <p className="mt-5 max-w-[36ch] text-lede text-pretty text-secondary">
             Paste one prompt into your coding agent. It reads the docs, asks
             three questions and plans the setup with you.
           </p>
           <div className="mt-8">
-            <CopyPromptButton
-              label="Copy the setup prompt"
-              prompt={AGENT_PROMPT}
-              variant="button"
-            />
+            <CopyPromptButton prompt={AGENT_PROMPT} variant="button" />
           </div>
         </div>
         <ul className="grid gap-6">

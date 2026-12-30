@@ -21,18 +21,6 @@ export function KeyboardNavGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Click a cell, then press <kbd>Cmd/Ctrl</kbd>+<kbd>End</kbd> to jump to
-        the last cell in the grid: 140 trades, well past the fold. Watch how
-        little the viewport moves: the revealed row lands at the bottom edge,
-        not centered, and clears both the sticky header and the right-pinned{" "}
-        <strong>Status</strong> column. <strong>ID</strong> is pinned left and{" "}
-        <strong>Status</strong> is pinned right, so <kbd>Home</kbd> /{" "}
-        <kbd>End</kbd> inside a row never scrolls a pinned cell out of view.
-        From the first row, <kbd>↑</kbd> moves onto that column&rsquo;s header.
-        The whole grid is one <kbd>Tab</kbd> stop, so the header is reached with
-        the arrows rather than with <kbd>Tab</kbd>.
-      </p>
       <PretableSurface<Trade>
         ariaLabel="Trade blotter"
         columns={columns}
@@ -56,7 +44,7 @@ export function KeyboardNavGrid() {
           setFocusAddress(`row ${rowId}, column ${columnId}`);
         }}
       />
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+      <p style={{ margin: "8px 0 0" }}>
         Focus: <code>{focusAddress}</code>
       </p>
     </div>

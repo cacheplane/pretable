@@ -8,8 +8,8 @@
 
 :root {
   --docs-code-leading: 1.7;
-  /* The width of running text: about 77 characters a line. Code, tables and examples use the article's
-     full width. */
+  /* The width of running text: about 77 characters a line. Everything else
+     uses the article's full width. */
   --docs-measure: 592px;
 }
 
@@ -37,10 +37,16 @@
   overflow-wrap: break-word;
 }
 
-/* Running text stops at a readable length. The API index and the prose share
-   the rule through the wrapper ApiReference adds. */
-:is(.docs-prose, [data-api-reference])
-  > :is(p, ul, ol, blockquote, .docs-callout) {
+/* Running text stops at a readable length. Panels run to the block edge that
+   code, tables and examples share, and hold their text to the same measure. The
+   API reference shares the rule through the wrapper ApiReference adds. */
+:is(
+    .docs-prose,
+    [data-api-reference],
+    .docs-callout,
+    .docs-prose blockquote:not([class])
+  )
+  > :is(p, ul, ol) {
   max-width: var(--docs-measure);
 }
 
@@ -459,6 +465,52 @@
   }
 }
 
+/* Props: the name over its default, beside the type over its description. */
+@media (min-width: 768px) {
+  .docs-table-props {
+    position: relative;
+    border-top: 1px solid var(--pt-rule);
+
+    :is(table, tbody) {
+      display: block;
+    }
+
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: 256px minmax(0, 1fr);
+      gap: 4px 24px;
+      padding: 16px 0;
+      border-bottom: 1px solid var(--pt-rule);
+    }
+
+    td {
+      padding: 0;
+      border: 0;
+    }
+
+    td:nth-child(3) {
+      color: var(--pt-text-muted);
+    }
+
+    td:nth-child(3)::before {
+      content: attr(data-label) ": ";
+      content: attr(data-label) ": " / "";
+    }
+  }
+
+  .docs-prose .docs-table-props code:not([class]) {
+    overflow-wrap: anywhere;
+  }
+}
+
 /* --- Code ------------------------------------------------------------- */
 
 /* The tab already names the file, so the panel's bar shrinks to its copy
@@ -557,6 +609,44 @@
     line-height: 1.5;
   }
 
+  /* What an example writes around its grid is the site talking, so it is set
+     as a caption. The grid keeps the theme's own type. */
+  .docs-stage
+    :is(p, label, legend, th, td, dt, h3, h4, button, [role="status"]):not(
+      :where(
+        dialog *,
+        [data-pretable-scroll-viewport] *,
+        [data-pretable-summaries] *,
+        [data-pretable-summary-wrapper] *,
+        [data-pretable-tool-layout] *,
+        [data-pretable-remote] *
+      )
+    ):not([data-pretable-button], [class]) {
+    font-family: var(--pt-font-sans);
+  }
+
+  .docs-stage
+    p:not([class]):not(
+      :where(
+        dialog *,
+        [data-pretable-scroll-viewport] *,
+        [data-pretable-summaries] *,
+        [data-pretable-summary-wrapper] *,
+        [data-pretable-tool-layout] *,
+        [data-pretable-remote] *
+      )
+    ) {
+    color: var(--pt-text-muted);
+
+    & :is(strong, code) {
+      color: var(--pt-ink);
+    }
+
+    & code {
+      font-family: var(--pt-font-mono);
+    }
+  }
+
   /* Modal dialogs are centred by the margin the reset removes. */
   .docs-stage dialog {
     margin: auto;
@@ -631,6 +721,24 @@
     &:is(button):hover {
       background-color: var(--pt-surface);
     }
+
+    /* The border is all that marks a field, so it needs 3:1. */
+    &:not(button) {
+      border-color: color-mix(
+        in srgb,
+        var(--pt-text-muted) 75%,
+        var(--pt-page)
+      );
+    }
+
+    @media (pointer: coarse) {
+      min-height: 44px;
+
+      /* iOS zooms the page when a smaller field takes focus. */
+      &:not(button) {
+        font-size: 16px;
+      }
+    }
   }
 
   /* The same for plain buttons an example puts in a tool panel section of its
@@ -657,6 +765,18 @@
       background-color: var(--pt-surface);
     }
   }
+}
+
+/*
+ * With columns pinned on both sides, grid.css draws the header's left seam one
+ * right-pinned group too far along: the ::after box starts after the in-flow
+ * pinned cells, and sticky can only push it further. Ordering it first puts it
+ * back on the pinned edge, and changes nothing with one side pinned. home.css
+ * does the same. Delete both once packages/ui does.
+ */
+.docs-stage
+  :is([data-pretable-header-row], [data-pretable-column-group-row])::after {
+  order: -1;
 }
 
 /* --- Forced colours --------------------------------------------------- */

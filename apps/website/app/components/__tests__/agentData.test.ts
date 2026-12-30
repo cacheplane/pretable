@@ -28,13 +28,22 @@ describe("tasksAt", () => {
 });
 
 describe("notesAt", () => {
+  it("lists every account from the start, most of them blank or done", () => {
+    const opening = notesAt(NOTE_FIRST_STEP);
+    expect(opening.map(({ account }) => account)).toEqual(
+      notesAt(NOTE_LAST_STEP).map(({ account }) => account),
+    );
+    expect(opening.slice(0, 2)).toEqual(notesAt(NOTE_LAST_STEP).slice(0, 2));
+    expect(opening.at(-1)!.note).toBe("");
+  });
+
   it("grows one note by one word per step", () => {
     const before = notesAt(NOTE_FIRST_STEP);
     const after = notesAt(NOTE_FIRST_STEP + 1);
-    expect(after[0]).toEqual(before[0]);
-    expect(after[1]!.note.startsWith(`${before[1]!.note} `)).toBe(true);
-    expect(after[1]!.note.split(" ")).toHaveLength(
-      before[1]!.note.split(" ").length + 1,
+    expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+    expect(after[2]!.note.startsWith(`${before[2]!.note} `)).toBe(true);
+    expect(after[2]!.note.split(" ")).toHaveLength(
+      before[2]!.note.split(" ").length + 1,
     );
   });
 

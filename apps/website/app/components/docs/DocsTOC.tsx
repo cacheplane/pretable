@@ -17,6 +17,9 @@ const SCROLL_KEYS = new Set([
   " ",
 ]);
 
+/** How long the page must rest before a scroll counts as over. */
+const SETTLE_MS = 120;
+
 function hashSlug(): string {
   try {
     return decodeURIComponent(window.location.hash.slice(1));
@@ -31,11 +34,16 @@ function hashSlug(): string {
  * `scroll-padding-top` and so follows `--header-h`.
  *
  * A jump to a section near the end cannot bring its heading up to that line. So
- * the target of a jump stays marked until the reader scrolls.
+ * the target of a jump stays marked until the reader scrolls. Wheel, touch, a
+ * press and the scroll keys say so at once. Anything else that moves the page,
+ * such as find in page or a scrollbar that sends no events, says so by coming
+ * to rest with the heading somewhere other than where the jump left it.
  */
 export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const pinnedRef = useRef<string | null>(null);
+  /** Where the jump left the pinned heading. Null until the page rests. */
+  const restingTopRef = useRef<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -63,10 +71,34 @@ export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
     const schedule = () => {
       frame ||= requestAnimationFrame(update);
     };
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      if (!pinnedRef.current) return;
+      const top = document
+        .getElementById(pinnedRef.current)
+        ?.getBoundingClientRect().top;
+      if (top === undefined) return;
+      if (restingTopRef.current === null) {
+        restingTopRef.current = top;
+      } else if (Math.abs(top - restingTopRef.current) > 2) {
+        pinnedRef.current = null;
+        schedule();
+      }
+    };
+    const awaitSettle = () => {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settle, SETTLE_MS);
+    };
+    const onScroll = () => {
+      schedule();
+      if (pinnedRef.current) awaitSettle();
+    };
     const pinHash = () => {
       const slug = hashSlug();
       pinnedRef.current = headings.some((h) => h.slug === slug) ? slug : null;
+      restingTopRef.current = null;
       schedule();
+      awaitSettle();
     };
     const unpin = (event: Event) => {
       if (event instanceof KeyboardEvent && !SCROLL_KEYS.has(event.key)) return;
@@ -82,7 +114,7 @@ export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
 
     pinHash();
     window.addEventListener("hashchange", pinHash);
-    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", schedule, { passive: true });
     const releases = ["wheel", "touchmove", "pointerdown", "keydown"];
     for (const type of releases) {
@@ -90,8 +122,9 @@ export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
     }
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(settleTimer);
       window.removeEventListener("hashchange", pinHash);
-      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", schedule);
       for (const type of releases) window.removeEventListener(type, unpin);
     };
@@ -118,7 +151,7 @@ export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
               <a
                 aria-current={active ? "location" : undefined}
                 className={cx(
-                  "relative block rounded-input py-1 text-[13px] leading-5 wrap-anywhere no-underline transition-colors duration-150 hover:text-ink",
+                  "relative block rounded-input py-1 text-[13px] leading-5 wrap-anywhere no-underline transition-colors duration-150 hover:text-ink focus-visible:-outline-offset-2",
                   h.depth === 3 ? "pl-7" : "pl-4",
                   active
                     ? "text-ink before:absolute before:top-[11px] before:left-0.5 before:size-1.5 before:rounded-pill before:bg-accent"

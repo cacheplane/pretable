@@ -101,6 +101,31 @@ describe("DocsTOC", () => {
     expect(current()).toEqual(["B"]);
   });
 
+  it("lets go of a followed link when the page comes to rest elsewhere", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("link", { name: "C" }));
+    scrollTo(700);
+    act(() => vi.advanceTimersByTime(200));
+    expect(current()).toEqual(["C"]);
+    // Find in page, or a scrollbar drag: a scroll and no other event.
+    scrollTo(650);
+    act(() => vi.advanceTimersByTime(200));
+    expect(current()).toEqual(["B"]);
+  });
+
+  it("keeps a followed link marked when the page above it changes height", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("link", { name: "C" }));
+    scrollTo(700);
+    act(() => vi.advanceTimersByTime(200));
+    // Scroll anchoring: the page scrolls and the heading stays put.
+    TOPS.c = 1100;
+    scrollTo(800);
+    act(() => vi.advanceTimersByTime(200));
+    TOPS.c = 1000;
+    expect(current()).toEqual(["C"]);
+  });
+
   it("marks the section in the address on load", () => {
     window.location.hash = "#c";
     renderPage();

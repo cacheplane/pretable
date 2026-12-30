@@ -1,15 +1,16 @@
 /**
  * The Cascade ridgeline above the footer, in surface greys. The two chairs on
  * the lift are the only accent. Scales with the window, and crops to the middle
- * peaks on phones, where the full range would be a sliver.
+ * peaks on phones, where the full range would be a sliver. Decoration, so
+ * assistive technology skips it.
  */
 export function Ridgeline() {
   return (
     <svg
-      aria-label="Cascade range silhouette"
+      aria-hidden="true"
       className="block h-auto min-h-24 w-full"
+      focusable="false"
       preserveAspectRatio="xMidYMax slice"
-      role="img"
       viewBox="0 14 1240 136"
     >
       <polygon

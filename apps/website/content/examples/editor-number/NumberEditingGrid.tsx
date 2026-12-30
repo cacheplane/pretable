@@ -15,7 +15,8 @@ const columns: PretableColumn<Row>[] = [
     type: "number",
     step: 0.5,
     editable: true,
-    widthPx: 240,
+    flex: 1,
+    minWidthPx: 240,
   },
 ];
 
@@ -24,11 +25,6 @@ export function NumberEditingGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Double-click the launch-review estimate. ArrowUp/Down steps by 0.5.
-        Enter or Tab saves; Escape cancels. Try abc for an error, or clear the
-        field to save null.
-      </p>
       <PretableSurface
         ariaLabel="Estimate hours editing"
         columns={columns}
@@ -47,7 +43,7 @@ export function NumberEditingGrid() {
       <p
         role="status"
         aria-label="Saved estimate hours"
-        style={{ margin: "12px 0 0", fontSize: 13, overflowWrap: "anywhere" }}
+        style={{ margin: "12px 0 0", overflowWrap: "anywhere" }}
       >
         Saved value: <code>{JSON.stringify(rows[0]?.estimate)}</code>
       </p>

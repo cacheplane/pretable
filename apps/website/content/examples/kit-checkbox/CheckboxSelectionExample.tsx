@@ -15,7 +15,7 @@ export function CheckboxSelectionExample() {
         : "mixed";
 
   return (
-    <div style={{ padding: 20, maxWidth: 360, fontSize: 13 }}>
+    <div style={{ padding: 20, maxWidth: 360 }}>
       <label
         style={{
           display: "flex",

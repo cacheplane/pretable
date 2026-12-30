@@ -3,8 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "The columns section",
   description:
-    "The pane opens on load via defaultActiveSection. Hide, pin, and reorder columns and watch the drawn header follow each commit.",
+    "Uncheck a row to hide its column. Drag a grip, or focus it and press Shift+↑ or Shift+↓, to reorder. The ⋮ menu pins. Reset columns restores the first layout.",
   files: ["ToolPanelGrid.tsx", "columns.ts", "data.ts"],
-  height: 432,
-  compactHeight: 512,
+  height: 368,
+  compactHeight: 408,
 });

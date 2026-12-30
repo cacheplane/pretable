@@ -5,13 +5,13 @@ import type { KeyboardEvent } from "react";
 import { PlaybackButton } from "../showcase/PlaybackButton";
 import { cx } from "../ui/cx";
 import { useHydrated } from "../useHydrated";
-import { useControlState, type RateTier } from "./controlState";
-import { useFrameStats } from "./useFrameStats";
+import { useControlState } from "./controlState";
+import type { MarketTier } from "./replay-engine";
 
-const TIERS: readonly { value: RateTier; label: string }[] = [
-  { value: 10, label: "Calm" },
-  { value: 60, label: "Active" },
-  { value: 250, label: "Volatile" },
+const TIERS: readonly { value: MarketTier; label: string }[] = [
+  { value: "calm", label: "Calm" },
+  { value: "active", label: "Active" },
+  { value: "volatile", label: "Volatile" },
 ];
 
 const STEP: Record<string, number | undefined> = {
@@ -21,11 +21,9 @@ const STEP: Record<string, number | undefined> = {
   ArrowUp: -1,
 };
 
-/** Pause, load tier and live frame numbers for the hero's market replay. */
+/** Pause and activity tier for the hero's market replay. */
 export function LoadControls() {
-  const { ratePerSec, setRatePerSec, isPaused, setIsPaused, isPlaying } =
-    useControlState();
-  const { fps, p95Ms } = useFrameStats();
+  const { tier, setTier, isPaused, setIsPaused } = useControlState();
   const hydrated = useHydrated();
 
   // One tab stop for the group, arrows inside it (the ARIA radio pattern).
@@ -34,7 +32,7 @@ export function LoadControls() {
     if (step === undefined) return;
     event.preventDefault();
     const next = (at + step + TIERS.length) % TIERS.length;
-    setRatePerSec(TIERS[next].value);
+    setTier(TIERS[next].value);
     event.currentTarget.parentElement
       ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
       [next]?.focus();
@@ -45,7 +43,7 @@ export function LoadControls() {
       aria-label="Market stream controls"
       className="flex w-full flex-wrap items-center gap-x-4 gap-y-1"
       data-hydrated={hydrated}
-      role="toolbar"
+      role="group"
     >
       <div className="flex items-center gap-1">
         {/* Pulled out so the glyph lines up with the grid's own text. */}
@@ -61,13 +59,13 @@ export function LoadControls() {
           role="radiogroup"
         >
           {TIERS.map(({ value, label }, index) => {
-            const active = ratePerSec === value;
+            const active = tier === value;
             return (
               <button
                 aria-checked={active}
                 className="group flex h-11 cursor-pointer items-center rounded-pill px-0.5"
                 key={value}
-                onClick={() => setRatePerSec(value)}
+                onClick={() => setTier(value)}
                 onKeyDown={(event) => onTierKey(event, index)}
                 role="radio"
                 tabIndex={active ? 0 : -1}
@@ -75,30 +73,27 @@ export function LoadControls() {
               >
                 <span
                   className={cx(
-                    "inline-flex h-9 items-center rounded-pill border px-2.5 text-caption font-semibold transition-colors duration-150 md:px-4",
+                    "inline-flex h-9 items-center rounded-pill border px-2.5 text-caption transition-colors duration-150 md:px-4",
                     active
-                      ? "border-accent-tint-border bg-accent-tint text-ink"
-                      : "border-transparent text-muted group-hover:bg-surface-hover group-hover:text-ink",
+                      ? "border-accent-tint-border bg-accent-tint font-semibold text-ink"
+                      : "border-transparent font-normal text-secondary group-hover:bg-surface-hover group-hover:text-ink",
                   )}
                 >
-                  {label}
+                  {/* The hidden copy holds the bold width, so nothing shifts. */}
+                  <span
+                    className="inline-grid justify-items-center after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)/'']"
+                    data-label={label}
+                  >
+                    {label}
+                  </span>
                 </span>
               </button>
             );
           })}
         </div>
       </div>
-      <p
-        className="flex min-h-7 items-center gap-x-2 pl-2 text-caption whitespace-nowrap text-muted tabular-nums md:mr-1 md:ml-auto md:gap-x-4 md:pl-0"
-        data-testid="stream-stats"
-      >
-        <span>{isPlaying ? ratePerSec : 0} ticks/s</span>
-        <span>
-          {p95Ms > 0 ? p95Ms.toFixed(1) : "0.0"} ms p95
-          <span className="hidden md:inline"> frame</span>
-        </span>
-        {/* Room for two digits, so a change here moves nothing beside it. */}
-        <span className="min-w-[3em] md:text-right">{fps} fps</span>
+      <p className="text-caption text-muted max-md:hidden md:mr-1 md:ml-auto">
+        Prices move while an analyst agent writes notes.
       </p>
     </div>
   );

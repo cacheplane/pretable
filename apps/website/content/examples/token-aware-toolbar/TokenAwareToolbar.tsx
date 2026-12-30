@@ -16,13 +16,6 @@ export function TokenAwareToolbar() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        The toolbar strip is plain CSS reading <code>var(--pretable-*)</code>{" "}
-        directly, with no Tailwind bridge involved. Flip dark mode (scoped to
-        the wrapper below, same adaptation as the other demos on this page) and
-        the toolbar repaints with the grid, from the same custom properties,
-        because both read the same live values.
-      </p>
       <button
         onClick={() => setDark((v) => !v)}
         style={{ marginBottom: 8 }}

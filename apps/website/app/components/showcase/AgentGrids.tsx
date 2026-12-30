@@ -1,12 +1,15 @@
 "use client";
 
 import { PretableSurface } from "@pretable/react";
-import { type ComponentType, type RefObject, useMemo } from "react";
+import { type ComponentType, type RefObject, useMemo, useRef } from "react";
 
-import { DemoStage } from "../ui/Panel";
+import { useLaidOut } from "../landing/usePlayback";
+import { useStageHeight } from "../landing/useStageHeight";
+import { DemoStage, type DemoStageProps } from "../ui/Panel";
 import {
   makeNoteColumns,
   makeTaskColumns,
+  NOTE_BLANK_STEP,
   NOTE_FIRST_STEP,
   NOTE_LAST_STEP,
   notesAt,
@@ -16,19 +19,25 @@ import {
 } from "./agentData";
 import { GridPlaceholder } from "./GridPlaceholder";
 import { PlaybackButton } from "./PlaybackButton";
-import {
-  MOUNT_AHEAD,
-  SHOWCASE_GRID_HEIGHT,
-  SHOWCASE_STAGE_HEIGHT,
-  STAGE_FOOTER,
-} from "./stage";
+import { MOUNT_AHEAD, SHOWCASE_GRID_HEIGHT, STAGE_FOOTER } from "./stage";
 import { useInView } from "./useInView";
+import { usePhone } from "./usePhone";
 import { type StepLoop, useStepLoop } from "./useStepLoop";
 
 type StageRef = RefObject<HTMLDivElement | null>;
 
+/** Each stage fits the run's last frame, plus its 1px borders. */
+const TASKS_STAGE = { base: 390 };
+const NOTES_STAGE = { base: 474, md: 282, lg: 318 };
+
 /** The stage and its footer hold their size before and after the demo mounts. */
-function LazyDemo({ Demo }: { Demo: ComponentType<{ stageRef: StageRef }> }) {
+function LazyDemo({
+  Demo,
+  stage,
+}: {
+  Demo: ComponentType<{ stageRef: StageRef }>;
+  stage: DemoStageProps["height"];
+}) {
   const [ref, inView] = useInView<HTMLDivElement>(MOUNT_AHEAD);
   return (
     <div className="min-w-0" ref={ref}>
@@ -36,7 +45,7 @@ function LazyDemo({ Demo }: { Demo: ComponentType<{ stageRef: StageRef }> }) {
         <Demo stageRef={ref} />
       ) : (
         <>
-          <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
+          <DemoStage height={stage}>
             <GridPlaceholder />
           </DemoStage>
           <div aria-hidden className={STAGE_FOOTER} />
@@ -73,7 +82,7 @@ function LoopFooter({
 
 /** Rows arrive one at a time, and each one's status changes in place. */
 export function AgentTasksGrid() {
-  return <LazyDemo Demo={TasksDemo} />;
+  return <LazyDemo Demo={TasksDemo} stage={TASKS_STAGE} />;
 }
 
 function TasksDemo({ stageRef }: { stageRef: StageRef }) {
@@ -83,18 +92,23 @@ function TasksDemo({ stageRef }: { stageRef: StageRef }) {
     stepMs: 900,
   });
   const rows = useMemo(() => tasksAt(loop.step), [loop.step]);
-  const columns = useMemo(() => makeTaskColumns(), []);
+  const phone = usePhone() ?? false;
+  const columns = useMemo(() => makeTaskColumns({ phone }), [phone]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const height = useStageHeight(gridRef, SHOWCASE_GRID_HEIGHT);
   return (
     <>
-      <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
-        <PretableSurface
-          ariaLabel="Agent tasks"
-          columns={columns}
-          getRowId={(row) => row.id}
-          rows={rows}
-          toolPanel={false}
-          viewportHeight={SHOWCASE_GRID_HEIGHT}
-        />
+      <DemoStage height={TASKS_STAGE}>
+        <div className="h-full" ref={gridRef}>
+          <PretableSurface
+            ariaLabel="Agent tasks"
+            columns={columns}
+            getRowId={(row) => row.id}
+            rows={rows}
+            toolPanel={false}
+            viewportHeight={height}
+          />
+        </div>
       </DemoStage>
       <LoopFooter
         caption="A scripted run, on a loop."
@@ -107,7 +121,7 @@ function TasksDemo({ stageRef }: { stageRef: StageRef }) {
 
 /** Notes grow word by word, and each row grows with its text. */
 export function AgentNotesGrid() {
-  return <LazyDemo Demo={NotesDemo} />;
+  return <LazyDemo Demo={NotesDemo} stage={NOTES_STAGE} />;
 }
 
 function NotesDemo({ stageRef }: { stageRef: StageRef }) {
@@ -116,19 +130,25 @@ function NotesDemo({ stageRef }: { stageRef: StageRef }) {
     lastStep: NOTE_LAST_STEP,
     stepMs: 130,
   });
-  const rows = useMemo(() => notesAt(loop.step), [loop.step]);
+  const laidOut = useLaidOut();
+  const step = laidOut ? loop.step : NOTE_BLANK_STEP;
+  const rows = useMemo(() => notesAt(step), [step]);
   const columns = useMemo(() => makeNoteColumns(), []);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const height = useStageHeight(gridRef, SHOWCASE_GRID_HEIGHT);
   return (
     <>
-      <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
-        <PretableSurface
-          ariaLabel="Agent notes"
-          columns={columns}
-          getRowId={(row) => row.id}
-          rows={rows}
-          toolPanel={false}
-          viewportHeight={SHOWCASE_GRID_HEIGHT}
-        />
+      <DemoStage height={NOTES_STAGE}>
+        <div className="h-full" ref={gridRef}>
+          <PretableSurface
+            ariaLabel="Agent notes"
+            columns={columns}
+            getRowId={(row) => row.id}
+            rows={rows}
+            toolPanel={false}
+            viewportHeight={height}
+          />
+        </div>
       </DemoStage>
       <LoopFooter
         caption="Scripted notes, word by word."

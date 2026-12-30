@@ -14,7 +14,8 @@ const columns: PretableColumn<Row>[] = [
     header: "Due date",
     type: "date",
     editable: true,
-    widthPx: 240,
+    flex: 1,
+    minWidthPx: 240,
   },
 ];
 
@@ -25,11 +26,6 @@ export function DateEditingGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Double-click the invoice due date. Choose a day, or type YYYY-MM-DD and
-        press Enter or Tab to save. Escape cancels. Try 2026-02-30 for an error,
-        or clear the field to save null.
-      </p>
       <PretableSurface
         ariaLabel="Invoice due date editing"
         columns={columns}
@@ -48,7 +44,7 @@ export function DateEditingGrid() {
       <p
         role="status"
         aria-label="Saved due date"
-        style={{ margin: "12px 0 0", fontSize: 13, overflowWrap: "anywhere" }}
+        style={{ margin: "12px 0 0", overflowWrap: "anywhere" }}
       >
         Saved value: <code>{JSON.stringify(rows[0]?.due)}</code>
       </p>

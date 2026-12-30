@@ -17,6 +17,7 @@ export function DensityToggleGrid() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [paddingX, setPaddingX] = useState("");
   const [rowPx, setRowPx] = useState<number | null>(null);
+  const [ready, setReady] = useState(false);
 
   useLayoutEffect(() => {
     const wrapper = wrapperRef.current;
@@ -52,17 +53,12 @@ export function DensityToggleGrid() {
     read();
 
     return () => observer.disconnect();
-  }, [density]);
+    // `ready` runs this again once the grid has drawn its rows.
+  }, [density, ready]);
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        The buttons set <code>data-density</code> on the wrapper{" "}
-        <code>div</code> below, not on <code>&lt;html&gt;</code>, a docs-site
-        adaptation so switching tiers doesn&apos;t resize every other grid on
-        this page. Both numbers in the caption follow it.
-      </p>
-      <div role="radiogroup" aria-label="Density" style={{ marginBottom: 8 }}>
+      <div role="group" aria-label="Density" style={{ marginBottom: 8 }}>
         {TIERS.map((tier) => (
           <button
             aria-pressed={density === tier}
@@ -85,21 +81,18 @@ export function DensityToggleGrid() {
           columns={columns}
           getRowId={(row) => row.id}
           rows={logLines}
+          onGridReady={() => setReady(true)}
           viewportHeight={VIEWPORT_HEIGHT}
         />
       </div>
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
-        <code>--pretable-cell-padding-x</code> on the wrapper:{" "}
-        <code>{paddingX || "…"}</code>, by plain CSS inheritance, the browser
-        resolving the token where it paints. Rendered row height:{" "}
-        <code>{rowPx ?? "…"}px</code>, from one of three tokens{" "}
+      <p style={{ margin: "8px 0 0" }}>
+        Cell padding: <code>{paddingX || "…"}</code>. The browser resolves it by
+        plain CSS inheritance. Row height: <code>{rowPx ?? "…"}px</code>. It
+        comes from a token{" "}
         <a href="/docs/theming/density#the-engine-bridge">
-          read by the engine in JavaScript
-        </a>
-        , resolved against the grid&apos;s own element rather than{" "}
-        <code>document.documentElement</code>, which is the same question asked
-        a different way. So both move together on every click, here and on your
-        own <code>&lt;html&gt;</code>.
+          the engine reads in JavaScript
+        </a>{" "}
+        from the grid&apos;s own element.
       </p>
     </div>
   );

@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useStepLoop } from "../showcase/useStepLoop";
 
-let setOnScreen: (onScreen: boolean) => void;
+let setOnScreen: (...entries: boolean[]) => void;
 
 function run(reducedMotion: boolean) {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-        setOnScreen = (isIntersecting) => callback([{ isIntersecting }]);
+        setOnScreen = (...entries) =>
+          callback(entries.map((isIntersecting) => ({ isIntersecting })));
       }
       observe() {}
       disconnect() {}
@@ -52,6 +53,16 @@ describe("useStepLoop", () => {
     act(() => setOnScreen(true));
     tick(100);
     act(() => setOnScreen(false));
+    tick(5000);
+    expect(step.current.step).toBe(3);
+  });
+
+  it("goes by the newest crossing when several arrive at once", () => {
+    const step = run(false);
+    act(() => setOnScreen(false, true));
+    tick(100);
+    expect(step.current.step).toBe(3);
+    act(() => setOnScreen(true, false));
     tick(5000);
     expect(step.current.step).toBe(3);
   });

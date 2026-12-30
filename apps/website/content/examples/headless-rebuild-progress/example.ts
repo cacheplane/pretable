@@ -11,4 +11,5 @@ export default defineExample({
     "data.ts",
   ],
   height: 440,
+  compactHeight: 452,
 });

@@ -8,7 +8,8 @@ export function ClosingCta() {
           Give your agent a table
         </h2>
         <p className="mx-auto mt-5 max-w-[46ch] text-lede text-balance text-muted">
-          Install two packages, pass in your rows and start streaming.
+          Install two packages and pass in your rows. Add the stream adapter
+          when they start to stream.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-x-6">
           <TextLink href="/docs/getting-started">Get started</TextLink>

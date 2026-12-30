@@ -26,6 +26,22 @@ export function useReducedMotion(): boolean {
 }
 
 /**
+ * False until two frames after the component mounts. A grid that mounts with
+ * wrapped text in a flex column sizes its rows for the column's minimum width
+ * and keeps them, so a demo mounts without its long text and adds it then.
+ */
+export function useLaidOut(): boolean {
+  const [laidOut, setLaidOut] = useState(false);
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setLaidOut(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return laidOut;
+}
+
+/**
  * True while at least a fifth of the element is on screen. It turns true two
  * frames late, so a grid inside has measured its own width by then.
  */
@@ -36,9 +52,10 @@ export function useOnScreen<T extends Element>(ref: RefObject<T | null>) {
     if (!node || typeof IntersectionObserver === "undefined") return;
     let frame = 0;
     const observer = new IntersectionObserver(
-      ([entry]) => {
+      (entries) => {
+        // A busy page can deliver several crossings at once. The last is now.
         cancelAnimationFrame(frame);
-        if (!entry?.isIntersecting) {
+        if (!entries.at(-1)?.isIntersecting) {
           setOnScreen(false);
           return;
         }
@@ -68,15 +85,18 @@ export interface Playback<T extends Element> {
 }
 
 /**
- * Drives a scripted demo from step 0 to `last`, once, while it is on screen.
+ * Drives a scripted demo from step `first` to `last`, once, while it is on screen.
  * People who ask for reduced motion get the finished state and can still press
  * play.
  */
 export function usePlayback<T extends Element = HTMLDivElement>({
+  first = 0,
   last,
   intervalMs,
   hold = false,
 }: {
+  /** Where playback opens, and where it starts over. */
+  first?: number;
   last: number;
   intervalMs: number;
   /** Stops the clock without changing the play state. */
@@ -87,11 +107,10 @@ export function usePlayback<T extends Element = HTMLDivElement>({
   const onScreen = useOnScreen(ref);
   // Null until the visitor chooses. Until then, motion preference decides.
   const [choice, setChoice] = useState<boolean | null>(null);
-  const [counted, setCounted] = useState(0);
+  const [counted, setCounted] = useState(first);
 
   const still = choice === null && reduced;
-  // The finished text waits for layout. A grid that mounts with wrapped text in
-  // a flex column sizes its rows for the column's minimum width and keeps them.
+  // The finished text waits for layout, for the reason given in useLaidOut.
   const step = still && onScreen ? last : counted;
   const finished = still || step >= last;
   const playing = !finished && (choice ?? !reduced);
@@ -108,12 +127,12 @@ export function usePlayback<T extends Element = HTMLDivElement>({
 
   const toggle = useCallback(() => {
     if (finished) {
-      setCounted(0);
+      setCounted(first);
       setChoice(true);
     } else {
       setChoice(!playing);
     }
-  }, [finished, playing]);
+  }, [finished, first, playing]);
 
   return { ref, step, playing, finished, toggle };
 }

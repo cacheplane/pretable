@@ -19,7 +19,8 @@ const columns: PretableColumn<Row>[] = [
       { value: "done", label: "Done" },
     ],
     editable: true,
-    widthPx: 240,
+    flex: 1,
+    minWidthPx: 240,
   },
 ];
 
@@ -28,11 +29,6 @@ export function EnumEditingGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Double-click the launch-review status and choose In progress to save
-        in_progress. Enter or Tab saves; Escape cancels. Try unknown for an
-        error, or clear the field to save null.
-      </p>
       <PretableSurface
         ariaLabel="Task status editing"
         columns={columns}
@@ -51,7 +47,7 @@ export function EnumEditingGrid() {
       <p
         role="status"
         aria-label="Saved task status"
-        style={{ margin: "12px 0 0", fontSize: 13, overflowWrap: "anywhere" }}
+        style={{ margin: "12px 0 0", overflowWrap: "anywhere" }}
       >
         Saved value: <code>{JSON.stringify(rows[0]?.status)}</code>
       </p>

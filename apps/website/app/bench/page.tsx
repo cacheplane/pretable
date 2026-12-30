@@ -28,6 +28,12 @@ const HYPOTHESES_FILE =
 const STREAMING_FILE =
   "status/milestones/2026-05-09-b2-s5-s7-cross-validation.hypotheses.json";
 
+const HIGH_REPEAT_SCROLL_FILE =
+  "status/milestones/2026-05-09-b2-h1-high-repeat-correction.json";
+
+const HIGH_REPEAT_FILTER_FILE =
+  "status/milestones/2026-05-11-interaction-borderline-high-repeat.json";
+
 interface ScrollAdapterSummary {
   adapterId: string;
   status: string;
@@ -158,9 +164,7 @@ function loadH1Hypothesis(): Hypothesis | undefined {
 }
 
 function loadH1HighRepeatCorrection(): H1HighRepeatCorrectionFile {
-  return readRepoJson<H1HighRepeatCorrectionFile>(
-    "status/milestones/2026-05-09-b2-h1-high-repeat-correction.json",
-  );
+  return readRepoJson<H1HighRepeatCorrectionFile>(HIGH_REPEAT_SCROLL_FILE);
 }
 
 interface InteractionAdapterRow {
@@ -336,12 +340,12 @@ export default function BenchPage() {
         actions={
           <>
             <Button href={`${REPO_URL}/tree/main/apps/bench`} size="lg">
-              See the harness
+              See the benchmark code
             </Button>
             <TextLink href="/compare">Compare the features</TextLink>
           </>
         }
-        lede="pretable beside AG Grid Community, MUI X Data Grid and TanStack Table, on the same rows with the same script. Every number comes from a file in the repository."
+        lede="pretable beside AG Grid Community, MUI X Data Grid and TanStack Table, on the same data with the same script. Every number comes from a file in the repository."
         title="Bench results"
       />
 
@@ -358,7 +362,14 @@ export default function BenchPage() {
               pretable was the only grid to hold one frame time across all 14
               scroll runs. The other three moved between two values, so we print
               the range they covered. A median would only say which value won
-              that day.
+              that day. The screen drew 120 frames a second, so every frame time
+              is a multiple of 8.3&nbsp;ms.
+            </p>
+            <p>
+              <strong>MUI X scrolled a shorter table.</strong> Its Community
+              package shows at most 100 rows to a page and has no setting to
+              turn pages off. The other three scrolled all 3,000 rows. Read its
+              frame time, row height error and content jump with that in mind.
             </p>
             <p>
               <strong>TanStack Table sorts and filters sooner.</strong> It took
@@ -369,11 +380,13 @@ export default function BenchPage() {
             </p>
             <p>
               pretable and AG Grid draw only the columns on screen. The other
-              two drew all 40, which is most of the difference in cells.
+              two drew all 40, which is most of the difference in cells. MUI X
+              does this when row height is automatic. TanStack Virtual can do
+              columns too, and our adapter uses it for rows only.
             </p>
             <p>
-              MUI X, TanStack and pretable have all released new versions since.
-              These numbers describe the versions in the table.
+              All four grids have released new versions since. These numbers
+              describe the versions in the table.
             </p>
           </Prose>
         </div>
@@ -397,7 +410,7 @@ export default function BenchPage() {
             column (<a href={`${REPO_URL}/issues/400`}>#400</a>, fixed in{" "}
             <a href={`${REPO_URL}/pull/415`}>#415</a> after this run). They were
             doing less work than pretable, so read their times with that in
-            mind.
+            mind. MUI X also showed 100 rows to a page here, as in August.
           </p>
         </Prose>
 
@@ -441,8 +454,7 @@ export default function BenchPage() {
               pretable and MUI X were level on frame time. Twenty more runs gave
               pretable {pretableHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)}{" "}
               ms (±&nbsp;{pretableHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)})
-              and MUI X {muiHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)} ms
-              (±&nbsp;
+              and MUI X {muiHighRepeat.mean_scroll_frame_p95_ms} ms (±&nbsp;
               {muiHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}). The table
               shows {pretableRow?.p95Ms.toFixed(1)} ms against{" "}
               {lowest.p95Ms.toFixed(1)} ms, and that gap is inside the noise.
@@ -488,10 +500,9 @@ export default function BenchPage() {
               wrapping and pinning, TanStack was ahead on all three.
             </p>
             <p>
-              Twenty more runs put pretable at 17.10&nbsp;±&nbsp;1.83 ms on
-              sort, 17.51&nbsp;±&nbsp;2.44 ms on filtering by value and
-              16.79&nbsp;±&nbsp;0.31 ms on filtering by text. That is slightly
-              over one 60 Hz frame each time.
+              Twenty more runs put pretable at 17.51&nbsp;±&nbsp;2.44 ms on
+              filtering by value and 16.79&nbsp;±&nbsp;0.31 ms on filtering by
+              text. That is slightly over one 60 Hz frame each time.
             </p>
           </Prose>
         </div>
@@ -501,11 +512,18 @@ export default function BenchPage() {
         <SectionHeading align="left" title="Streaming" />
         <Prose>
           <p>
-            In May 2026 we sent 1,000 and then 25,000 cell updates a second to
-            each grid. pretable and AG Grid both held a 9.2 ms frame at the 95th
-            percentile with no long tasks. We have no evidence that pretable is
-            ahead of AG Grid on raw update speed. The numbers are in{" "}
-            <a href={repoFile(STREAMING_FILE)}>the streaming results file</a>.
+            In May 2026 we sent 1,000 and then 25,000 cell updates a second,
+            three runs at each rate. Over both rates together, pretable and AG
+            Grid each held a 9.2&nbsp;ms frame at the 95th percentile with no
+            long tasks. AG Grid had no frames over budget. pretable had one in a
+            typical run and four in its worst.
+          </p>
+          <p>
+            So pretable is not ahead of AG Grid on raw update speed. The run was
+            set up for all four grids, but{" "}
+            <a href={repoFile(STREAMING_FILE)}>the streaming results file</a>{" "}
+            holds results for pretable and AG Grid only, and we make no claim
+            about the other two.
           </p>
         </Prose>
       </Section>
@@ -515,14 +533,14 @@ export default function BenchPage() {
         <DefinitionRows
           rows={[
             {
-              title: "Same rows, same script",
+              title: "Same data, same script",
               detail:
-                "Every grid gets the same generated rows and the same scripted scroll, sort and filter. The harness drives a real Chromium.",
+                "Every grid gets the same 3,000 generated rows and the same scripted scroll, sort and filter, in a real Chromium. MUI X Community splits them into pages of 100.",
             },
             {
-              title: "Settings anyone would start with",
+              title: "Settings, and one change",
               detail:
-                "AG Grid runs with its Quartz theme and Community modules. MUI X runs its Community DataGrid. TanStack Table runs with TanStack Virtual. Each has sorting and filtering on and, since August, wraps the same three columns.",
+                "AG Grid runs with its Quartz theme and Community modules. MUI X runs its Community DataGrid. TanStack Table runs with TanStack Virtual. Each has sorting and filtering on and, since August, wraps the same three columns. We set AG Grid’s wrapped-cell line height to 1.5 to match the others. Without it, its row height error was 264 px instead of 120.",
             },
             {
               title: "The component you install",
@@ -537,7 +555,7 @@ export default function BenchPage() {
             {
               title: "One machine",
               detail:
-                "All of this ran on one 10-core machine. Expect other times on yours, and run it yourself if a decision depends on it.",
+                "The August runs used one 10-core machine. Expect other times on yours, and run it yourself if a decision depends on it.",
             },
           ]}
         />
@@ -546,7 +564,14 @@ export default function BenchPage() {
       <Section id="run-it">
         <SectionHeading
           align="left"
-          lede="The bench is part of the open source repository."
+          lede={
+            <>
+              This repeats the scroll and first render tests, three runs for
+              each grid. For the rest, add sort, filter-metadata or filter-text
+              to <span className="whitespace-nowrap">--scripts</span>, and raise{" "}
+              <span className="whitespace-nowrap">--repeats</span>.
+            </>
+          }
           title="Run it yourself"
         />
         <div
@@ -572,6 +597,12 @@ export default function BenchPage() {
             },
             { title: "May scrolling", file: scrollFile },
             { title: "May sort and filter", file: interactionFile },
+            { title: "May scrolling, 20 runs", file: HIGH_REPEAT_SCROLL_FILE },
+            {
+              title: "May filtering, 20 runs",
+              file: HIGH_REPEAT_FILTER_FILE,
+            },
+            { title: "May streaming", file: STREAMING_FILE },
             { title: "May hypothesis report", file: HYPOTHESES_FILE },
           ].map(({ title, file }) => ({
             title,

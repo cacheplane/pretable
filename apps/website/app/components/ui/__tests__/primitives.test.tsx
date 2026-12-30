@@ -183,13 +183,15 @@ describe("CopyCommand", () => {
     );
   });
 
-  it("claims nothing when the clipboard refuses", async () => {
+  it("says so when the clipboard refuses, beside the button", async () => {
     stubClipboard(() => Promise.reject(new Error("denied")));
     render(<CopyCommand command="ls" label="Copy list command" />);
     fireEvent.click(screen.getByRole("button", { name: "Copy list command" }));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    const status = screen.getByRole("status");
+    await vi.waitFor(() => expect(status).toHaveTextContent("Copy failed"));
+    expect(status.closest("button")).toBeNull();
+    // Said twice: once to look at, once to hear.
+    expect(screen.getAllByText("Copy failed")).toHaveLength(2);
   });
 });
 

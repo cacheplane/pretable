@@ -49,11 +49,15 @@ export function SiteHeader() {
                   <Link
                     aria-current={active ? "page" : undefined}
                     className={cx(
-                      "inline-flex h-9 items-center rounded-pill px-3.5 text-ui font-medium no-underline transition-colors duration-150",
+                      "inline-flex h-9 flex-col items-center justify-center rounded-pill px-3.5 text-ui no-underline transition-colors duration-150",
+                      // Every label reserves its current-page width, so the
+                      // row stays put from page to page.
+                      "after:invisible after:h-0 after:font-semibold after:content-[attr(data-label)]",
                       active
-                        ? "bg-accent-tint text-ink"
-                        : "text-muted hover:bg-surface hover:text-ink",
+                        ? "bg-accent-tint font-semibold text-ink"
+                        : "font-medium text-muted hover:bg-surface hover:text-ink",
                     )}
+                    data-label={label}
                     href={href}
                   >
                     {label}

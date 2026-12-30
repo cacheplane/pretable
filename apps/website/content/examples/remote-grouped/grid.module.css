@@ -35,6 +35,10 @@
   color: var(--pt-text-primary);
 }
 
+.demo select {
+  border-color: var(--pretable-text-header);
+}
+
 .demo button,
 .demo select {
   cursor: pointer;

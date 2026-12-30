@@ -1,7 +1,6 @@
 /* landing styles. Owned by the landing build. Use tokens from tokens.css only. */
 
-/* Shiki writes its own background inline and puts a tab stop on the <pre>. The
-   panel owns both. */
+/* Shiki writes its own background inline. The panel owns it. */
 .landing-code pre {
   margin: 0;
   width: max-content;

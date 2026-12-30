@@ -1,12 +1,29 @@
 import type { Metadata } from "next";
 
+import { OG_IMAGE_URL, SITE_NAME } from "../lib/seo/page";
 import { Button, Container, TextLink } from "./components/ui";
 
+const TITLE = "Page not found | pretable";
+const DESCRIPTION = "There is no page at this address.";
+
 export const metadata: Metadata = {
-  title: "Page not found | pretable",
-  description: "There is no page at this address.",
-  // The root layout's points at the home page.
+  title: TITLE,
+  description: DESCRIPTION,
+  // Each of these replaces the root layout's, which describe the home page. A
+  // missing page has no address of its own, so there is no canonical or og:url.
   alternates: { canonical: null },
+  openGraph: {
+    title: TITLE,
+    description: DESCRIPTION,
+    siteName: SITE_NAME,
+    images: [{ url: OG_IMAGE_URL, width: 1200, height: 630, alt: SITE_NAME }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [OG_IMAGE_URL],
+  },
 };
 
 export default function NotFound() {

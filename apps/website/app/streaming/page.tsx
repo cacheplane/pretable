@@ -38,7 +38,7 @@ export default async function StreamingPage() {
             </TextLink>
           </>
         }
-        lede="Rows arrive, text grows and numbers tick. The cell you selected stays selected, and the grid updates at most once per frame."
+        lede="Rows arrive, text grows and numbers tick. The cell you selected stays selected, and the stream adapter batches updates to one per frame."
         title="Stream rows and text into a React grid"
       >
         <StreamingDemo />
@@ -46,6 +46,7 @@ export default async function StreamingPage() {
 
       <Section>
         <SectionHeading
+          align="left"
           lede="The adapter reads any async iterable: a model, a fetch body or your own generator."
           title="Two shapes of stream"
         />
@@ -162,10 +163,12 @@ export default async function StreamingPage() {
           <h2 className="max-w-[18ch] text-h2">How much it can take</h2>
           <div className="max-w-[60ch] space-y-4 text-secondary">
             <p>
-              We sent 25,000 cell updates a second to a 3,000-row table for
-              three seconds. The slow frames, at the 95th percentile, took 9.2
-              ms and no task ran long. AG Grid Community did the same in that
-              May 2026 test, so we claim no lead on raw speed.
+              In May 2026 we sent 1,000 and then 25,000 cell updates a second to
+              a 3,000-row table, for three seconds each time. Over both rates
+              together, pretable and AG Grid Community each held 9.2&nbsp;ms
+              frames at the 95th percentile with no long tasks. AG Grid had no
+              frames over budget and pretable had one in a typical run, so we
+              claim no lead on raw speed.
             </p>
             <p>
               What pretable adds is the path from a stream to the grid: the

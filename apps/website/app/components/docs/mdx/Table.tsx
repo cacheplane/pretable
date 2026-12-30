@@ -25,13 +25,16 @@ function textOf(node: ReactNode): string {
 const rowsOf = (section: Parent | undefined): Parent[] =>
   section ? elementsOf(section.props.children) : [];
 
+const PROP_COLUMNS = "Prop,Type,Default,Description";
+
 /**
  * A Markdown table in a scroll region.
  *
  * On a phone, a table of three or more columns stacks: each row becomes a block
  * and each value sits beside its column's heading, which every body cell
  * carries as `data-label`. API reference pages stack every table. See
- * `.docs-table-stack` in docs-content.css. Stacking sets `display` on table
+ * `.docs-table-stack` in docs-content.css. A table of props, whose types are too
+ * long for a column, sets each row on two lines at every width. Stacking sets `display` on table
  * elements, and browsers drop table semantics when that happens, so the roles
  * are written out.
  */
@@ -44,7 +47,11 @@ export function Table({ children }: { children?: ReactNode }) {
 
   return (
     <ScrollRegion
-      className={cx("docs-table", labels.length > 2 && "docs-table-stack")}
+      className={cx(
+        "docs-table",
+        labels.length > 2 && "docs-table-stack",
+        labels.join() === PROP_COLUMNS && "docs-table-props",
+      )}
       label={`Table: ${labels.filter(Boolean).join(", ")}`}
     >
       <table role="table">
@@ -61,7 +68,14 @@ export function Table({ children }: { children?: ReactNode }) {
                     cell,
                     cell.type === "th"
                       ? { role: "columnheader", scope: "col" }
-                      : { role: "cell", "data-label": labels[column] },
+                      : {
+                          // The first column names its row.
+                          role:
+                            column === 0 && textOf(cell.props.children).trim()
+                              ? "rowheader"
+                              : "cell",
+                          "data-label": labels[column],
+                        },
                   ),
                 ),
               ),

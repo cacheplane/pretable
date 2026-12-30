@@ -8,15 +8,14 @@ import {
   type ReactNode,
 } from "react";
 
-/** Market activity tier. Gates tick density in the replay engine, not playback speed. */
-export type RateTier = 10 | 60 | 250;
+import type { MarketTier } from "./replay-engine";
 
 export interface HeroGridControlState {
-  ratePerSec: RateTier;
-  setRatePerSec: (rate: RateTier) => void;
+  tier: MarketTier;
+  setTier: (tier: MarketTier) => void;
   isPaused: boolean;
   setIsPaused: (paused: boolean) => void;
-  /** False while the grid is scrolled well out of view, so it stops working. */
+  /** False while the grid is scrolled out of view, so it stops working. */
   isOnScreen: boolean;
   setIsOnScreen: (onScreen: boolean) => void;
   isPlaying: boolean;
@@ -25,21 +24,21 @@ export interface HeroGridControlState {
 const ControlStateContext = createContext<HeroGridControlState | null>(null);
 
 export function ControlStateProvider({ children }: { children: ReactNode }) {
-  const [ratePerSec, setRatePerSec] = useState<RateTier>(60);
+  const [tier, setTier] = useState<MarketTier>("active");
   const [isPaused, setIsPaused] = useState(false);
   const [isOnScreen, setIsOnScreen] = useState(true);
 
   const value = useMemo<HeroGridControlState>(
     () => ({
-      ratePerSec,
-      setRatePerSec,
+      tier,
+      setTier,
       isPaused,
       setIsPaused,
       isOnScreen,
       setIsOnScreen,
       isPlaying: !isPaused && isOnScreen,
     }),
-    [ratePerSec, isPaused, isOnScreen],
+    [tier, isPaused, isOnScreen],
   );
 
   return (

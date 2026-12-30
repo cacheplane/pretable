@@ -24,15 +24,6 @@ export function DensityHeightsDemo() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        These buttons set <code>data-density</code> on the boxed wrapper below,
-        not on <code>&lt;html&gt;</code>, a docs-site adaptation so this demo
-        does not re-theme the rest of the page. &quot;Boxed wrapper&quot; is the{" "}
-        <code>useDensityHeights</code> recipe above given that element;
-        &quot;Page root&quot; is the identical hook given <code>null</code>, so
-        it reads the document root and stays constant no matter which button is
-        pressed.
-      </p>
       <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         {DENSITIES.map((option) => (
           <button
@@ -64,12 +55,12 @@ export function DensityHeightsDemo() {
           </thead>
           <tbody>
             <tr>
-              <td>Boxed wrapper (data-density=&quot;{density}&quot;)</td>
+              <td>Boxed wrapper</td>
               <td style={{ textAlign: "right" }}>{scoped.rowHeight}px</td>
               <td style={{ textAlign: "right" }}>{scoped.headerHeight}px</td>
             </tr>
             <tr>
-              <td>Page root (unaffected)</td>
+              <td>Page root</td>
               <td style={{ textAlign: "right" }}>{page.rowHeight}px</td>
               <td style={{ textAlign: "right" }}>{page.headerHeight}px</td>
             </tr>

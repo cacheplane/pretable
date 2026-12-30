@@ -23,15 +23,15 @@ import {
 import { useInView } from "./useInView";
 import { prefersReducedMotion } from "./useStepLoop";
 
-/**
- * The fault itself. The rest of the message is advice for a console, and long
- * enough to cover the grid on a phone.
- */
+/** The fault itself. The rest of the message is advice for a console. */
 const firstSentence = (message: string) =>
   message.replace(/^\[pretable\] /, "").replace(/\. .*$/s, ".");
 
 /** Holds two wrapped lines on a phone, so the live controls fit in its place. */
 const CONTROLS = cx(STAGE_FOOTER, "max-md:min-h-23");
+/** Under the controls, and never over the rows. Room for the longest message. */
+const MESSAGE =
+  "mt-1 min-h-16 text-caption text-pretty text-muted max-[374px]:min-h-21 md:min-h-11";
 
 export function RejectedWritesGrid(props: {
   tickMs?: number;
@@ -51,6 +51,7 @@ export function RejectedWritesGrid(props: {
             <GridPlaceholder />
           </DemoStage>
           <div aria-hidden className={CONTROLS} />
+          <div aria-hidden className={MESSAGE} />
         </>
       )}
     </div>
@@ -133,7 +134,6 @@ function RejectedWritesGridLive({
   }, [diverged, healMs, refetch]);
 
   const corrupt = () => {
-    if (diverged) return;
     corruptArmed.current = true;
     if (paused) sendPage(); // No tick is coming to carry it.
   };
@@ -152,25 +152,6 @@ function RejectedWritesGridLive({
           viewportHeight={SHOWCASE_GRID_HEIGHT}
           onRejectedWriteChange={setRejected}
         />
-        {/* Over the grid, so a rejection moves nothing on the page. */}
-        {rejected?.rows ? (
-          <div
-            className="absolute inset-x-2 bottom-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-menu border border-rule-strong bg-page p-3"
-            data-testid="rw-banner"
-            role="status"
-          >
-            <p className="min-w-0 flex-1 basis-52 text-caption">
-              <code className="font-mono font-semibold text-warn">
-                {rejected.rows.code}
-              </code>{" "}
-              {firstSentence(rejected.rows.message)} The grid kept tick{" "}
-              {gridTick}.
-            </p>
-            <Button data-testid="rw-refetch" onClick={refetch}>
-              Refetch positions
-            </Button>
-          </div>
-        ) : null}
       </DemoStage>
       <div className={CONTROLS}>
         <div className="flex min-w-0 items-center">
@@ -204,14 +185,26 @@ function RejectedWritesGridLive({
             </strong>
           </p>
         </div>
+        {/* One button, two jobs, so a rejection moves nothing. */}
         <Button
-          data-testid="rw-corrupt"
-          disabled={diverged}
-          onClick={corrupt}
-          variant="outline"
+          data-testid={diverged ? "rw-refetch" : "rw-corrupt"}
+          onClick={diverged ? refetch : corrupt}
+          variant={diverged ? "primary" : "outline"}
         >
-          Corrupt the next page
+          {diverged ? "Refetch positions" : "Corrupt the next page"}
         </Button>
+      </div>
+      <div className={MESSAGE} role="status">
+        {rejected?.rows ? (
+          <p className="text-secondary" data-testid="rw-banner">
+            <strong className="font-semibold text-danger">Page refused:</strong>{" "}
+            <code className="font-mono">{rejected.rows.code}</code>.{" "}
+            {firstSentence(rejected.rows.message)} The grid kept tick {gridTick}
+            .
+          </p>
+        ) : (
+          <p>Corrupting a page gives two of its rows the same id.</p>
+        )}
       </div>
     </>
   );

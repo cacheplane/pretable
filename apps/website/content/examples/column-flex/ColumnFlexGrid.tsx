@@ -17,10 +17,6 @@ export function ColumnFlexGrid() {
         rows={tickets}
         viewportHeight={VIEWPORT_HEIGHT}
       />
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
-        Key and Status are fixed; Summary and Owner share the rest 2:1, and
-        Owner never goes under 110px.
-      </p>
     </div>
   );
 }

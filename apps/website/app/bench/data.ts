@@ -124,6 +124,12 @@ export function loadAugustBench(): AugustRow[] {
   });
 }
 
-export function formatRange([low, high]: readonly [number, number]): string {
-  return low === high ? `${low} ms` : `${low} to ${high} ms`;
+/** `digits` keeps one precision along a row: 16.7 beside 25.0. */
+export function formatRange(
+  [low, high]: readonly [number, number],
+  digits?: number,
+): string {
+  const text = (ms: number) =>
+    digits === undefined ? String(ms) : ms.toFixed(digits);
+  return low === high ? `${text(low)} ms` : `${text(low)} to ${text(high)} ms`;
 }

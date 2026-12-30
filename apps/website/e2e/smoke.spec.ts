@@ -275,7 +275,7 @@ test("the logo leads from docs back to the home page", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TAGLINE);
 });
 
-test("hero shows the live portfolio: ticks/s, streaming analyst text, no row drift", async ({
+test("hero shows the live portfolio: activity tiers, streaming analyst text, no row drift", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -285,11 +285,15 @@ test("hero shows the live portfolio: ticks/s, streaming analyst text, no row dri
     page.getByRole("grid", { name: /portfolio positions/i }),
   ).toBeVisible({ timeout: 10_000 });
 
-  // Control bar advertises the market stream in ticks/s.
-  await expect(page.getByText(/ticks\/s/i).first()).toBeVisible();
+  // The control bar offers the three tiers.
+  for (const tier of ["Calm", "Active", "Volatile"]) {
+    await expect(page.getByRole("radio", { name: tier })).toBeVisible();
+  }
 
-  // The AI Analyst column streams wrapped commentary in: a known phrase appears.
-  await expect(page.getByText(/single-name guardrail/i)).toBeVisible({
+  // The book opens with some notes written, so the column is never blank...
+  await expect(page.getByText(/single-name guardrail/i)).toBeVisible();
+  // ...and the AI Analyst column streams wrapped commentary in after that.
+  await expect(page.getByText(/no case for adding/i)).toBeVisible({
     timeout: 12_000,
   });
 
