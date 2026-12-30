@@ -3,6 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Grid-level cell and header renderers",
   description:
-    "A support-ticket grid where renderBodyCell and renderHeaderCell on PretableSurface itself pick the presentation per column, the pattern a design-system wrapper reaches for instead of per-column render hooks.",
+    "The surface's own renderBodyCell draws Priority and Status, in place of a render hook on each column. It suits a wrapper component that owns the look of every column.",
   files: ["TicketGrid.tsx", "columns.ts", "data.ts"],
+  height: 288,
+  compactHeight: 328,
 });

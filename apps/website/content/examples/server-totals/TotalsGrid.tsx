@@ -98,11 +98,9 @@ export function TotalsGrid() {
           padding: 0,
         }}
       >
-        <legend style={{ fontSize: 13, padding: 0 }}>
-          The count the server claims
-        </legend>
+        <legend style={{ padding: 0 }}>The count the server claims</legend>
         {KINDS.map((kind) => (
-          <label key={kind} style={{ fontSize: 13 }}>
+          <label key={kind}>
             <input
               checked={totalKind === kind}
               name="server-totals-kind"
@@ -114,14 +112,13 @@ export function TotalsGrid() {
           </label>
         ))}
       </fieldset>
-      <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
+      <p role="status" style={{ margin: "0 0 8px" }}>
         Reported:{" "}
-        <code data-testid="reported-total">{JSON.stringify(total)}</code> — an
+        <code data-testid="reported-total">{JSON.stringify(total)}</code>. An
         export of this grid would be scoped{" "}
         <code data-testid="export-scope">{scope}</code>, and the grid announces{" "}
         <code>aria-rowcount</code>{" "}
-        <code data-testid="aria-rowcount">{ariaRowCount ?? "…"}</code>. The same
-        480 records every time: only the claim about them changed.
+        <code data-testid="aria-rowcount">{ariaRowCount ?? "…"}</code>.
       </p>
       <div ref={gridRef}>
         <PretableSurface<Order>

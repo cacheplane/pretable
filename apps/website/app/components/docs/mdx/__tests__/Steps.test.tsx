@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Step, Steps } from "../Steps";
@@ -11,9 +11,13 @@ describe("Steps", () => {
         <Step title="Second">B body</Step>
       </Steps>,
     );
-    expect(screen.getByText("First")).toBeInTheDocument();
-    expect(screen.getByText("Second")).toBeInTheDocument();
-    expect(screen.getByText("1")).toBeInTheDocument();
-    expect(screen.getByText("2")).toBeInTheDocument();
+    // One list item per step, in order. The painted number is hidden: the list
+    // already conveys position.
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "1FirstA body",
+      "2SecondB body",
+    ]);
+    expect(screen.getByText("1")).toHaveAttribute("aria-hidden", "true");
   });
 });

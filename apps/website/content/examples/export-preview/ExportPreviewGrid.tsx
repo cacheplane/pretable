@@ -32,11 +32,6 @@ export function ExportPreviewGrid() {
 
   return (
     <div style={{ minWidth: 0 }}>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Preview captures the current grid output, including formatted totals.
-        Regenerate it after changing export settings, then download that exact
-        file.
-      </p>
       <fieldset style={{ margin: "0 0 12px", minWidth: 0 }}>
         <legend>Export columns</legend>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
@@ -130,7 +125,7 @@ export function ExportPreviewGrid() {
         toolPanel={false}
         viewportHeight={210}
       />
-      <p role="status" style={{ margin: "12px 0", fontSize: 13 }}>
+      <p role="status" style={{ margin: "12px 0" }}>
         {columnIds.length === 0
           ? "Select at least one column to preview."
           : preview

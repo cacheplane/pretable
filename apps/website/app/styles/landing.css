@@ -1,0 +1,12 @@
+/* landing styles. Owned by the landing build. Use tokens from tokens.css only. */
+
+/* Shiki writes its own background inline. The panel owns it. */
+.landing-code pre {
+  margin: 0;
+  width: max-content;
+  background: transparent !important;
+}
+.landing-code :focus-visible {
+  outline-color: var(--pt-code-fg);
+  outline-offset: -4px;
+}

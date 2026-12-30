@@ -3,7 +3,7 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Saved view actions",
   description:
-    "Apply a saved view with a ghost button, then reset it with a link button. Disabled states prevent repeating the current action.",
+    "Apply the saved view, then reset it. Each button is disabled while its action would change nothing.",
   files: ["SavedViewActions.tsx"],
-  height: 200,
+  height: 168,
 });

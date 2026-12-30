@@ -6,7 +6,7 @@ nav: Grid
 
 Pretable formats numeric cells with the platform's native `Intl.NumberFormat`:
 put `numberFormat` on a column and pass the app's `locale` to the surface. The
-regional sales grid below runs three of them side by side — money on Revenue,
+regional sales grid below runs three of them side by side, with money on Revenue,
 accounting on Refunds, and a raw percent on Margin:
 
 <Example id="number-formatting" />
@@ -20,7 +20,7 @@ clipboard serializer.
 ## Native options, not format codes
 
 `numberFormat` accepts `Intl.NumberFormatOptions`, so the grid uses the same
-option names and locale data as the rest of your app — there is no separate
+option names and locale data as the rest of your app, so there is no separate
 format-code DSL to learn or translate. The grid above declares it exactly this
 way:
 
@@ -73,7 +73,7 @@ const columns = [
 editing, clipboard hints, and the default end alignment, but display remains
 the raw value until you add `numberFormat` or `format`. The Margin column in
 the grid above is a raw `Intl.NumberFormatOptions` object rather than one of
-the currency presets — no preset is required to opt in:
+the currency presets; no preset is required to opt in:
 
 ```tsx
 const columns: PretableColumn<Order>[] = [
@@ -129,7 +129,7 @@ render and hydration.
 
 A numeric group aggregate inherits its column's `numberFormat` for final
 display and built-in clipboard output. In the grid above, grouping by region
-folds Revenue, Refunds, and Margin into per-region aggregate rows — none of
+folds Revenue, Refunds, and Margin into per-region aggregate rows; none of
 the three declares a `formatAggregate` callback, yet each aggregate reads in
 the same money, accounting, or percent presentation as its data cells,
 because inheriting `numberFormat` is what happens by default.

@@ -129,19 +129,24 @@ test.describe("a header popover and the scrolling page", () => {
     // The whole point: still open.
     await expect(popover).toHaveCount(1);
 
+    // `scrollY` changes at once, but the scroll event that moves the popover
+    // fires with the next frame, so wait for the gap to come back.
+    await expect
+      .poll(async () => {
+        const now = await measure(page);
+        return Math.abs(now.popoverTop! - now.funnelBottom! - gap);
+      })
+      .toBeLessThan(TOLERANCE);
+
     const after = await measure(page);
 
     // Confirm the anchor genuinely moved in the viewport before reading
     // anything into the popover having followed it. Without this, a page that
-    // failed to scroll would make the gap assertion below pass trivially.
+    // failed to scroll would make the gap assertion above pass trivially.
     expect(after.scrollY - before.scrollY).toBeGreaterThan(TOLERANCE);
     expect(before.funnelBottom! - after.funnelBottom!).toBeGreaterThan(
       TOLERANCE,
     );
-
-    expect(
-      Math.abs(after.popoverTop! - after.funnelBottom! - gap),
-    ).toBeLessThan(TOLERANCE);
   });
 
   test("a popover opened while the page is still moving survives", async ({

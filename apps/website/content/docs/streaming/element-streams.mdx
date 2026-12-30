@@ -25,7 +25,7 @@ The structural `RowModelLike` contract accepts atomic `{ add, update, remove }` 
 ## React recipe
 
 The grid above owns its `rowModel` with `useMemo`, opens the connection inside
-`useEffect`, and disposes both the connection and the row model on unmount —
+`useEffect`, and disposes both the connection and the row model on unmount;
 see its `ChatGrid.tsx` in the Code tab. It passes `prompt` through to a
 `responseEventsToChatRows` async generator, since Responses API streams yield
 lifecycle and text-delta events, not rows: the generator accumulates text
@@ -34,7 +34,7 @@ only when a `response.completed` event arrives (`response-events-to-chat-rows.ts
 same tab).
 
 Two required props are easy to drop when hand-rolling this: `PretableSurface`
-needs both `ariaLabel` and `viewportHeight`, as the grid above passes them —
+needs both `ariaLabel` and `viewportHeight`, as the grid above passes them;
 neither is optional.
 
 ## SSE recipe

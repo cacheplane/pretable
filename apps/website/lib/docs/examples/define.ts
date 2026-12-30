@@ -16,6 +16,11 @@ export interface ExampleMeta {
   readonly files: readonly string[];
   /** Shared height of the Preview and Code panes, in px. */
   readonly height?: number;
+  /**
+   * The same, in px, below 768px, where a demo's caption takes more lines. Set
+   * it when the Preview would otherwise scroll on a phone.
+   */
+  readonly compactHeight?: number;
 }
 
 export interface LoadedFile {

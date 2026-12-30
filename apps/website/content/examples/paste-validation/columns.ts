@@ -10,7 +10,8 @@ export const columns: PretableColumn<InventoryItem>[] = [
     editable: false,
     sortable: false,
     filterable: false,
-    widthPx: 150,
+    flex: 1,
+    minWidthPx: 150,
   },
   {
     id: "quantity",

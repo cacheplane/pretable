@@ -7,10 +7,7 @@ export function PinViewButton() {
   const [pinned, setPinned] = useState(false);
 
   return (
-    <div style={{ padding: 20, fontSize: 13 }}>
-      <p style={{ margin: "0 0 16px" }}>
-        Pin “Open orders” for quick access. Use Enter or Space on the button.
-      </p>
+    <div style={{ padding: 20 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <PretableIconButton
           aria-label="Pin view"

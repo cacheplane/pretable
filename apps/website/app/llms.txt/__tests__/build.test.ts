@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { exampleRegistry } from "../../../lib/docs/examples/registry.generated";
 import { exampleCatalogLine } from "../../../lib/docs/examples/serialize";
+import { SITE_DESCRIPTION, TAGLINE } from "../../../lib/positioning";
 import { docsNav } from "../../docs/_nav";
 import { buildLlmsTxt } from "../build";
 
@@ -27,10 +28,18 @@ const NAV = [
 describe("buildLlmsTxt", () => {
   it("groups by nav and lists pages", async () => {
     const txt = await buildLlmsTxt(ROOT, NAV);
-    expect(txt).toMatch(/^# Pretable Docs/);
+    expect(txt).toMatch(/^# pretable docs/);
     expect(txt).toMatch(/## Alpha/);
     expect(txt).toMatch(/- \[Alpha\]\(\/docs\/alpha\.md\): Alpha overview/);
     expect(txt).toMatch(/- \[One\]\(\/docs\/alpha\/one\.md\): First page/);
+  });
+
+  it("opens with the site's positioning and links every landing page", async () => {
+    const txt = await buildLlmsTxt(ROOT, NAV);
+    expect(txt).toContain(`> ${TAGLINE}. ${SITE_DESCRIPTION}`);
+    for (const path of ["/agents", "/streaming", "/compare", "/bench"]) {
+      expect(txt).toContain(`](${path}): `);
+    }
   });
 
   it("includes an Examples heading", async () => {

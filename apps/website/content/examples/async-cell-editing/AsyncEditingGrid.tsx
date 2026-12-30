@@ -19,17 +19,11 @@ const delay = (ms: number) =>
 export function AsyncEditingGrid() {
   const [rows, setRows] = useState<StockItem[]>(stockItems);
   const [status, setStatus] = useState(
-    "Idle — commits take about 800ms, so you can watch a cell save.",
+    "Idle. Commits take about 800ms, so you can watch a cell save.",
   );
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Edit <strong>Quantity</strong> to a negative number to see the rejection
-        path: the field sits in <code>saving</code> for ~800ms, then{" "}
-        <code>onRowChange</code> rejects it — an inline error appears, the
-        editor stays open, and <kbd>Enter</kbd> retries.
-      </p>
       <PretableSurface
         ariaLabel="Stock items"
         columns={columns}
@@ -55,7 +49,7 @@ export function AsyncEditingGrid() {
           setStatus(`Saved ${columnId} on ${rowId}`);
         }}
       />
-      <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+      <p style={{ margin: "8px 0 0" }}>
         <code>{status}</code>
       </p>
     </div>

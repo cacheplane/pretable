@@ -106,7 +106,7 @@ test("Tab reaches every example control in reading order, Code view", async ({
   await expect(codeTab).toHaveAttribute("aria-selected", "true");
   expect(await activeStop(page)).toMatchObject({ label: "tab:Code" });
 
-  const stops = await walk(page, 7);
+  const stops = await walk(page, 8);
 
   // Reading order, which is also DOM order: the header row runs
   // `[Preview][Code] … [N lines][Expand] … [Copy file][Copy for agent][.md]`
@@ -119,7 +119,15 @@ test("Tab reaches every example control in reading order, Code view", async ({
   // (unselected tabs are `tabindex="-1"`, arrow keys move between them), and
   // giving those tabs `tabindex="0"` would have put all five in the tab order
   // and defeated the pattern.
-  expect(stops.map((s) => s.label)).toEqual([
+  //
+  // The heading after the example links to itself. Safari leaves plain links
+  // out of the Tab order by default, so that stop exists in Chromium only and
+  // is dropped here before comparing.
+  const controls = stops
+    .map((s) => s.label)
+    .filter((label) => label !== "link:Quick start")
+    .slice(0, 7);
+  expect(controls).toEqual([
     "button:Expand",
     "button:Copy file",
     "button:Copy for agent",

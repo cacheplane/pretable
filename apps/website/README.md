@@ -1,109 +1,34 @@
 # @pretable/app-website
 
-The pretable marketing landing page. Grid-as-hero layout: a full-viewport live streaming grid is the first thing visitors see, with marketing content in a slide-up drawer beneath it. Two route trees: `/` (landing) and `/docs/*` (MDX-driven documentation surface).
+The source of [pretable.ai](https://pretable.ai): the home page, the landing pages (`/agents`, `/streaming`, `/compare`, `/bench`, `/brand`) and the docs at `/docs/*`.
 
-This README is **living documentation** of the visual system as it exists today. It supersedes the proposal at `docs/superpowers/specs/2026-04-21-pretable-visual-system-design.md`.
+## Design system
 
-## Tokens
+The look of the site is specified in [`docs/brand/guidelines.md`](../../docs/brand/guidelines.md) and [`docs/brand/design-rules.md`](../../docs/brand/design-rules.md), and rendered at `/brand`.
 
-The website's color and typography tokens live locally in `app/styles/cool-slate-tokens.css` (`--pt-*` namespace). They were originally housed in a now-deleted `@pretable/ui` package; that package name is reserved for the upcoming public theming package (see `docs/superpowers/specs/2026-05-01-pretable-theming-architecture-design.md`), which writes a different `--pretable-*` namespace. The two namespaces are intentionally distinct and don't collide.
+- **Tokens** are in `app/styles/tokens.css`. `app/globals.css` maps them to Tailwind utilities. They are separate from the grid's own `--pretable-*` tokens, except that `globals.css` points the grid's two font tokens at the site's fonts.
+- **Primitives** are in `app/components/ui`, exported from its `index.ts`.
+- **Header, mobile navigation and footer** are in `app/components/chrome`, mounted by the root layout on every route except `/fixtures/*`.
+- **Standing copy** (tagline, description, footer line) is in `lib/positioning.ts`.
+- **Fonts** are Hanken Grotesk and JetBrains Mono, self-hosted through `@fontsource-variable/*`.
+- `lib/brand/__tests__/design-rules.test.ts` enforces the checkable rules.
 
-`app/globals.css` imports the tokens (excerpt):
+## Pages
 
-```css
-@import "./styles/cool-slate-tokens.css";
-@import "./styles/marketing-components.css";
-```
+- **Home** (`app/page.tsx`): an ordinary scrolling page. Its sections are in `app/components/home`, in page order. The hero grid is `app/components/HeroGrid.tsx` with its parts in `app/components/heroGrid`; the other live grids are in `app/components/showcase` and mount when they come near the viewport.
+- **Landing pages** (`app/agents`, `app/streaming`, `app/compare`, `app/bench`, `app/brand`): shared blocks are in `app/components/landing`.
+- **Docs** (`app/docs`): MDX from `content/docs`, framed by `app/components/docs`. The sidebar order is `app/docs/_nav.ts`. The docs shell brings its own menu and search below 1024px, so the site header leaves both out on docs routes.
+- **Fixtures** (`app/fixtures`): bare pages for the e2e specs. They ship, unlinked and noindex.
 
-(See `app/globals.css` for the full top-of-file import block — fonts, then the tokens above, then Tailwind.)
-
-The Tailwind theme block in `globals.css` exposes them as `--color-*` shortcuts (e.g., `bg-bg-page`, `text-text-primary`, `text-accent`). For the canonical token list and values, read `app/styles/cool-slate-tokens.css`. Don't restate values here — pointer-only.
-
-Token groups in active use on the website:
-
-| Group       | Tokens                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------- |
-| Backgrounds | `--pt-bg-page`, `--pt-bg-card`, `--pt-bg-raised`                                        |
-| Text        | `--pt-text-primary`, `--pt-text-secondary`, `--pt-text-muted`, `--pt-text-dim`          |
-| Accent      | `--pt-accent`, `--pt-accent-deep`, `--pt-accent-soft`                                   |
-| Rules       | `--pt-rule`, `--pt-rule-soft`                                                           |
-| Severity    | `--pt-sev-info`, `--pt-sev-warn`, `--pt-sev-err`, `--pt-sev-ok`                         |
-| Grid        | `--pt-grid-bg`, `--pt-grid-raised`, `--pt-grid-rule`, `--pt-grid-text`, `--pt-grid-dim` |
-
-## Type stack
-
-Three variable fonts, all loaded via `@fontsource-variable/*`:
-
-- **Fraunces Variable** — display / serif (hero, section headlines). Canonical: `--pt-font-serif`. Tailwind alias: `font-display`.
-- **Inter Variable** — sans body. Canonical: `--pt-font-sans`. Tailwind alias: `font-sans`.
-- **JetBrains Mono Variable** — code, eyebrow labels, grid cells. Canonical: `--pt-font-mono`. Tailwind alias: `font-mono`.
-
-## Palette
-
-Light mode by default. The **Alpenglow palette** is defined in `app/styles/cool-slate-tokens.css`:
-
-| Role           | Token            | Value      |
-| -------------- | ---------------- | ---------- |
-| Page bg        | `--pt-bg-page`   | warm cream |
-| Accent         | `--pt-accent`    | dusk peach |
-| Cool highlight | `--pt-cool`      | cobalt     |
-| Drawer bg      | `--pt-drawer-bg` | dark slate |
-
-## Page layout
-
-**Cold landing on `/`:** `<HomeStreamHeader>` (36px top control bar with brand + live counter + pause + 4-tier speed slider) + `<HeroGrid>` (full-bleed live streaming demo, 1k events/sec default) + `<DrawerHandle>` (peek bar pinned to bottom).
-
-**Drawer takeover:** click handle → CSS transforms `.drawer-shell` from `translateY(100%)` to `translateY(0)` with iOS-spring easing. Drawer fills viewport. Inside: `<NavBar mode="drawer">` (brand + section anchors + Docs/GitHub + "Show the grid ↓" close button) → `<ReceiptsBand>` → `<ComparisonTable>` → `<HowItWorks>` → `<CodeExample>` → `<FeatureGrid>` → `<CtaSection>` → `<MountainFooter>`.
-
-**`/docs` route:** uses `<NavBar mode="site">` (no close button). Independent surface.
-
-**Light mode default; Alpenglow palette.**
-
-**DOM-first SEO:** all drawer content rendered server-side at `/`. JS only adds `data-drawer="open|closed"` to `<html>`.
-
-**Reduced motion:** drawer transition disabled (instant snap); hero shows static 50-row snapshot.
-
-**No viewport gate:** drawer always takes over (was 768px-gated in prior round; that gate is dropped — fullscreen takeover works at every width).
-
-**Trail markers** (`<TrailMarker>` variants green/blue/black/double-black) used in ComparisonTable + FeatureGrid as ski-difficulty cognitive signals.
-
-**MountainFooter** (Cascade silhouette + chairlift, "Built in Bend, OR.") renders only inside the drawer footer.
-
-**Grid controls:** pause/resume button, 4 speed tiers (Light 250 / Production 1k / Heavy 5k / Extreme 25k), live counter (events/sec, p95 ms, fps).
-
-**Auto-pause on drawer open:** grid pauses while drawer is visible (saves cycles + lets user inspect a frozen frame).
-
-## Trail markers
-
-`<TrailMarker>` is used in `ComparisonTable` and `FeatureGrid` as ski-difficulty metaphors. Four variants:
-
-| Variant        | Symbol       | Meaning       |
-| -------------- | ------------ | ------------- |
-| `green`        | circle       | easiest       |
-| `blue`         | square       | intermediate  |
-| `black`        | diamond      | expert        |
-| `double-black` | two diamonds | most advanced |
-
-## Narrative scaffolding
-
-### `<ScrollReveal>` (client component)
-
-`app/components/ScrollReveal.tsx` — IntersectionObserver one-shot pattern. When a wrapped section first crosses 20% visibility, it animates from `opacity: 0; translateY(24px)` → `opacity: 1; translateY(0)` over 700ms with `ease-out`. After the first reveal, the observer disconnects — sections never re-animate on scroll-back. Respects `prefers-reduced-motion: reduce` (drops the translate, keeps opacity).
-
-## Adding a new section
-
-1. Create `app/components/Foo.tsx` as a server component (default). Use `"use client"` only if the section needs hooks or browser APIs.
-2. Import tokens via Tailwind class names (`text-text-primary`, `bg-bg-card`, etc.) — no inline color hex values.
-3. Render in `app/page.tsx` inside `<Drawer>`. Wrap it in `<ScrollReveal>` unless it should be visible immediately on drawer open.
-4. Add a smoke test at `__tests__/components/Foo.test.tsx` using the existing pattern (render + one assertion).
+A new page needs an entry in `lib/seo/routes.ts`, which feeds the sitemap, and a descriptor in `lib/seo/landing.ts`, which feeds its metadata and `llms.txt`.
 
 ## Testing
 
-`apps/website/__tests__/` holds Vitest smoke tests only — one per top-level component plus the home page. Each test renders the component and asserts something stable (a heading exists, a wrapper renders, the code block is present). No interaction tests, no snapshots, no visual regression. The goal is to catch import-level breakage in CI, not to assert visual correctness.
+`apps/website/__tests__/` and the `__tests__` folders beside the code hold the Vitest suites. There are no snapshots and no visual regression tests.
 
 Run locally: `pnpm --filter @pretable/app-website test`.
 
-`apps/website/e2e/` holds Playwright **production smoke** specs. They run against the deployed origin (`BASE_URL`, defaults to `https://pretable.vercel.app`) and assert the hero grid (`[data-pretable-scroll-viewport]`), the drawer handle (`[data-testid="drawer-handle"]`), the mountain footer tagline, and the `/docs` route. The spec is excluded from Vitest discovery via `vitest.config.ts`.
+`apps/website/e2e/` holds Playwright **production smoke** specs. They run against the deployed origin (`BASE_URL`, defaults to `https://pretable.vercel.app`) and cover the home page, the landing pages, the docs and the fixtures in Chromium and WebKit. The specs are excluded from Vitest discovery via `vitest.config.ts`.
 
 Run locally against prod: `pnpm --filter @pretable/app-website smoke`.
 

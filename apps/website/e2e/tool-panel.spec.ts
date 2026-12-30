@@ -1191,6 +1191,8 @@ test("pane resize: dragging the seam narrows the pane and the grid genuinely ref
   const statusHeader = page.locator(
     '[data-pretable-header-cell][data-pretable-column-id="status"]',
   );
+  // The pane is visible one frame before the grid gives up the width for it.
+  await waitForStablePosition(statusHeader);
   const statusBefore = (await statusHeader.boundingBox())!;
 
   // Precondition for the reflow assertion: the grid is horizontally

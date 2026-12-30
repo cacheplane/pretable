@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { COMMENTARY } from "../commentary";
-import { ROSTER, startingPositions } from "../roster";
+import { previousClose, ROSTER, startingPositions } from "../roster";
 import type { PositionRow } from "../types";
 
 /** Deterministic seeded PRNG (mulberry32). */
@@ -21,13 +21,7 @@ const SEED = 0xc0ffee;
 const DURATION_S = 24; // virtual seconds of market activity per loop
 const TICK_HZ = 8; // price updates per second across the book
 
-interface Phase1Event {
-  type:
-    "response.created" | "response.output_text.delta" | "response.completed";
-  t: number;
-  delta?: string;
-}
-interface Phase2Event {
+interface RecordedEvent {
   t: number;
   type: "tick" | "commentary" | "flag";
   patches: Array<Partial<PositionRow> & { id: string }>;
@@ -35,44 +29,17 @@ interface Phase2Event {
 
 export function generatePortfolioRecording(): string {
   const rand = mulberry32(SEED);
-  const lines: string[] = [];
-
-  // ---- Phase 1: stream the roster as chunked JSON deltas ----
   const rows = startingPositions();
-  const json = JSON.stringify(rows);
-  let t = 0;
-  lines.push(
-    JSON.stringify({ type: "response.created", t } satisfies Phase1Event),
-  );
-  let cursor = 0;
-  while (cursor < json.length) {
-    const size = 8 + Math.floor(rand() * 23);
-    const delta = json.slice(cursor, cursor + size);
-    cursor += size;
-    t += 8 + Math.floor(rand() * 16);
-    lines.push(
-      JSON.stringify({
-        type: "response.output_text.delta",
-        t,
-        delta,
-      } satisfies Phase1Event),
-    );
-  }
-  t += 8 + Math.floor(rand() * 16);
-  lines.push(
-    JSON.stringify({ type: "response.completed", t } satisfies Phase1Event),
-  );
 
-  // ---- Phase 2: market ticks + analyst commentary (time in seconds) ----
-  const events: Phase2Event[] = [];
-  const open = rows.map((r) => r.last); // opening prices for day-P&L math
+  const events: RecordedEvent[] = [];
+  const close = ROSTER.map(previousClose); // day P&L is measured from here
   const price = rows.map((r) => r.last);
 
   // Ticks: every 1/TICK_HZ seconds, jiggle one or two names via a small random walk.
   const dt = 1 / TICK_HZ;
   for (let s = dt; s <= DURATION_S; s += dt) {
     const picks = 1 + Math.floor(rand() * 2);
-    const patches: Phase2Event["patches"] = [];
+    const patches: RecordedEvent["patches"] = [];
     for (let p = 0; p < picks; p++) {
       const i = Math.floor(rand() * rows.length);
       const vol = ROSTER[i].vol;
@@ -80,15 +47,17 @@ export function generatePortfolioRecording(): string {
       price[i] = Math.max(0.5, price[i] * (1 + drift));
       const last = Number(price[i].toFixed(2));
       const mktValue = Math.round(last * rows[i].qty);
-      const dayPnl = Math.round((last - open[i]) * rows[i].qty);
-      const dayPnlPct = Number((((last - open[i]) / open[i]) * 100).toFixed(2));
+      const dayPnl = Math.round((last - close[i]) * rows[i].qty);
+      const dayPnlPct = Number(
+        (((last - close[i]) / close[i]) * 100).toFixed(2),
+      );
       patches.push({ id: rows[i].id, last, mktValue, dayPnl, dayPnlPct });
     }
     events.push({ t: Number(s.toFixed(3)), type: "tick", patches });
   }
 
-  // Commentary: stagger each scripted holding; stream its chunks ~1.2s apart.
-  COMMENTARY.forEach((script, idx) => {
+  // The notes the book does not open with, staggered, a sentence every 1.2s.
+  COMMENTARY.filter(({ opening }) => !opening).forEach((script, idx) => {
     const start = 2 + idx * 1.5; // staggered entrance
     let acc = "";
     script.chunks.forEach((chunk, ci) => {
@@ -108,8 +77,7 @@ export function generatePortfolioRecording(): string {
   });
 
   events.sort((a, b) => a.t - b.t);
-  for (const ev of events) lines.push(JSON.stringify(ev));
-  return lines.join("\n") + "\n";
+  return events.map((event) => JSON.stringify(event)).join("\n") + "\n";
 }
 
 // CLI entrypoint — writes portfolio.jsonl + portfolio.ts
@@ -129,6 +97,6 @@ if (
     `export const PORTFOLIO_RECORDING = ${JSON.stringify(text)};\n`;
   writeFileSync(tsOut, tsBody);
   console.log(
-    `wrote ${out} — ${text.length} bytes, ${text.split("\n").length - 1} lines`,
+    `wrote ${out}: ${text.length} bytes, ${text.split("\n").length - 1} lines`,
   );
 }

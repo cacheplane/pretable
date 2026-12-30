@@ -70,16 +70,14 @@ export function DataStateGrid() {
           aria-label="Search orders by customer"
           onChange={(event) => setQuery(event.target.value)}
           placeholder='Try "calder", or "fail" to see the error phase'
-          style={{ flex: 1, fontSize: 13 }}
+          style={{ flex: 1 }}
           value={query}
         />
         <button type="submit">Search</button>
       </form>
-      <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
+      <p role="status" style={{ margin: "0 0 8px" }}>
         Phase: <code>{dataState.phase}</code>
-        {dataState.phase === "error" ? ` — ${dataState.message}` : ""}. Rows
-        stay clickable and sortable throughout — try the column header, even
-        during an error.
+        {dataState.phase === "error" ? ` (${dataState.message})` : ""}.
       </p>
       <PretableSurface<Order>
         ariaLabel="Order search results"

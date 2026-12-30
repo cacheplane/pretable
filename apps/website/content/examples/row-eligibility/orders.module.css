@@ -5,7 +5,7 @@
   --pretable-group-indent: 16px;
   background: var(--pretable-bg-grid);
   border: 1px solid var(--pretable-rule-header);
-  border-radius: 14px;
+  border-radius: 16px;
   color: var(--pretable-text-cell);
   font: 12px/1.4 var(--pretable-font-sans);
   font-variant-numeric: tabular-nums;
@@ -35,12 +35,10 @@
 .title strong {
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.02em;
 }
 
-.title svg,
-.hold button {
-  color: var(--pretable-accent);
+.title svg {
+  color: var(--pt-accent-strong, var(--pretable-accent));
 }
 
 .title span,
@@ -57,13 +55,20 @@
   padding-inline: 11px;
   font: 500 12px/1.3 var(--pretable-font-sans);
   border: 1px solid var(--pretable-rule-strong);
-  border-radius: 7px;
+  border-radius: var(--pt-radius-pill, 999px);
   background: var(--pretable-bg-grid);
+}
+
+.orders
+  :where(.toolbar, .hold, [data-pretable-checks-actions])
+  button:where(:enabled:not([aria-disabled="true"])) {
+  color: var(--pretable-text-cell);
   cursor: pointer;
 }
 
-.toolbar button:hover,
-.hold button:hover {
+.orders
+  :where(.toolbar, .hold, [data-pretable-checks-actions])
+  button:where(:enabled:not([aria-disabled="true"])):hover {
   background: var(--pretable-bg-hover);
 }
 
@@ -77,7 +82,7 @@
   padding: 3px;
   gap: 2px;
   background: var(--pretable-bg-header);
-  border-radius: 9px;
+  border-radius: var(--pt-radius-pill, 999px);
 }
 
 .filters button {
@@ -91,7 +96,7 @@
   background: var(--pretable-bg-grid);
   border-color: var(--pretable-rule-header);
   color: var(--pretable-text-cell);
-  box-shadow: 0 1px 3px #0000000d;
+  font-weight: 600;
 }
 
 .orders [data-pretable-scroll-viewport] {
@@ -113,10 +118,7 @@
 }
 
 .orders [data-pretable-group-row][aria-level="1"] [data-pretable-cell] {
-  background-image: linear-gradient(
-    var(--pretable-selection-bg),
-    var(--pretable-selection-bg)
-  );
+  background-color: var(--pretable-bg-header);
 }
 
 .orders [data-pretable-group-leaf] {
@@ -128,7 +130,7 @@
 
 .orders [data-pretable-check-reason] {
   margin-inline-start: auto;
-  color: light-dark(#83510e, #f1c47c);
+  color: var(--pretable-warning);
   font-size: 12px;
   font-weight: 500;
 }
@@ -177,15 +179,15 @@
 }
 
 .orders [data-pretable-checks-detail] {
-  background: var(--pretable-selection-bg);
+  background: var(--pretable-bg-header);
   padding: 8px;
-  border-radius: 7px;
+  border-radius: var(--pt-radius-input, 8px);
 }
 
 .hold {
   border-block-start: 1px solid var(--pretable-rule-header);
   background: var(--pretable-bg-group-row);
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 16px 16px;
   font-weight: 500;
 }
 
@@ -275,7 +277,8 @@
 
 @media (pointer: coarse) {
   .toolbar button,
-  .hold button {
+  .hold button,
+  .orders [data-pretable-checks-actions] button {
     min-block-size: 44px;
   }
 }

@@ -1,10 +1,10 @@
 ---
 title: Install + first grid
 description: "Install @pretable/react and render your first three-column grid in five minutes."
-nav: Getting Started
+nav: Getting started
 ---
 
-This is `@pretable/react` and `@pretable/ui` rendering a three-column, five-row grid — a drop-in `<Pretable>` component, an array of rows, and two stylesheet imports:
+This is `@pretable/react` and `@pretable/ui` rendering a three-column, five-row grid, with a drop-in `<Pretable>` component, an array of rows, and two stylesheet imports:
 
 <Example id="first-grid" />
 
@@ -12,7 +12,7 @@ That's the full surface for a static grid. Two packages, one component, no confi
 
 ## Install the packages
 
-`npm i @pretable/react @pretable/ui` — the `react` package is the engine, `ui` ships the themes.
+`npm i @pretable/react @pretable/ui`: the `react` package is the engine, `ui` ships the themes.
 
 Requires matching React and ReactDOM 18 or 19 releases supplied by your
 application. React 18.0.0 is the supported floor; React 17 and earlier are
@@ -27,7 +27,7 @@ Import the default theme and the grid skin once at your app's entry point, the s
 @import "@pretable/ui/grid.css";
 ```
 
-The theme file declares all `--pretable-*` tokens at `:root`; `grid.css` is the selector-based skin that targets the engine's `[data-pretable-*]` data attributes. Three themes ship today — `pretable.css` (the house theme and the default, light + dark), `excel.css` (gray, dense, technical, light-only), and `material.css` (Material 3, light + dark). The last two are compatibility skins for apps that already look like one of those; see [Pick a theme](/docs/theming/pick-a-theme). Toggle dark mode by setting `data-theme="dark"` on `<html>`. If you only need the engine, skip both imports and the grid renders unstyled — functional but no visual chrome, the state the grid above would be in without them.
+The theme file declares all `--pretable-*` tokens at `:root`; `grid.css` is the selector-based skin that targets the engine's `[data-pretable-*]` data attributes. Three themes ship today: `pretable.css` (the house theme and the default, light + dark), `excel.css` (gray, dense, technical, light-only), and `material.css` (Material 3, light + dark). The last two are compatibility skins for apps that already look like one of those; see [Pick a theme](/docs/theming/pick-a-theme). Toggle dark mode by setting `data-theme="dark"` on `<html>`. If you only need the engine, skip both imports and the grid renders unstyled: functional but no visual chrome, the state the grid above would be in without them.
 
 <Callout type="tip">
   Tailwind v4 users can additionally import `@pretable/ui/tailwind.css` to get `bg-pt-*`/`text-pt-*` utility shortcuts that alias the `--pretable-*` tokens. Density (compact / standard / spacious) is runtime-switchable by toggling `data-density="..."` on `<html>`.
@@ -38,8 +38,8 @@ Pretable publishes ESM and CommonJS entry points with ES2018 syntax. See the
 for older-bundler boundaries, required runtime APIs, and supported public import
 paths.
 
-Sort, filter, selection, and streaming rows are layered on top of what you just saw — see [/docs/streaming](/docs/streaming) for the streaming-adapter API while a guide for the rest is being written.
+Sort, filter, selection, and streaming rows are layered on top of what you just saw; see [sorting](/docs/grid/sorting), [filtering](/docs/grid/filtering), [selection](/docs/grid/selection) and [streaming](/docs/streaming).
 
 ## What's next
 
-API reference and recipes are in flight. For now, browse the [public exports](https://github.com/cacheplane/pretable/blob/main/packages/react/src/index.ts) and [/docs/streaming](/docs/streaming) for the streaming-adapter API.
+The [Grid](/docs/grid/api-reference), [Headless](/docs/headless/api-reference) and [Streaming](/docs/streaming/api-reference) API references summarize the public contracts. For every export of `@pretable/react`, read its [source index](https://github.com/cacheplane/pretable/blob/main/packages/react/src/index.ts).

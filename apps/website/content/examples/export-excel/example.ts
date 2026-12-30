@@ -5,5 +5,6 @@ export default defineExample({
   description:
     "Download the order table or switch to Pivot to compare counts and average amounts by quarter.",
   files: ["ExcelOrders.tsx", "access.ts", "orders.ts", "orders.module.css"],
-  height: 424,
+  height: 444,
+  compactHeight: 496,
 });

@@ -7,7 +7,12 @@ import { PretableSurface } from "@pretable/react";
 type Delivery = { id: string; team: string; hours: number };
 const column = createColumnHelper<Delivery>();
 const columns = [
-  column.accessor("team", { type: "text", header: "Team", widthPx: 230 }),
+  column.accessor("team", {
+    type: "text",
+    header: "Team",
+    flex: 1,
+    minWidthPx: 230,
+  }),
   column.accessor("hours", {
     type: "number",
     header: "Planned hours",
@@ -31,11 +36,6 @@ export function SummaryRowsGrid() {
   });
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Filter Team using its header funnel. Matching hours change; all input
-        hours stay at 64. Group by Team and collapse a group: both totals stay
-        the same. Summary rows remain below the scrollable data.
-      </p>
       <PretableSurface
         ariaLabel="Delivery plan with matching and all input hours"
         columns={columns}

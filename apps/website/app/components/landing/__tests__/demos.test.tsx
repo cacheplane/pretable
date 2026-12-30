@@ -1,0 +1,174 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { createLocalRowModel } from "@pretable/core";
+import { createBatcher } from "@pretable/stream-adapter";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  FIRST_STEP,
+  invoicesAt,
+  LAST_STEP,
+  withDuplicateId,
+} from "../agentRun";
+import { AgentWritesDemo } from "../AgentWritesDemo";
+import { CopyButton } from "../CopyButton";
+import { createWorkload } from "../benchWorkload";
+import { StreamingDemo } from "../StreamingDemo";
+import {
+  batchedSink,
+  createFeed,
+  FINDING_COLUMNS,
+  type Finding,
+  finishedRows,
+  openingRows,
+} from "../streamFeed";
+
+function mockReducedMotion(matches: boolean) {
+  vi.stubGlobal("matchMedia", () => ({
+    matches,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+}
+
+beforeEach(() => mockReducedMotion(false));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("the agent run", () => {
+  it("starts empty, ends finished and corrects one amount", () => {
+    const start = invoicesAt(0);
+    const end = invoicesAt(LAST_STEP);
+    expect(
+      start.every(({ status, note }) => status === "Queued" && !note),
+    ).toBe(true);
+    expect(
+      end.every(({ status }) => status === "Matched" || status === "Needs you"),
+    ).toBe(true);
+    const changed = end.filter((row, i) => row.amount !== start[i]!.amount);
+    expect(changed.map(({ id }) => id)).toEqual(["INV-2042"]);
+    // One step earlier the last invoice is still being read.
+    expect(invoicesAt(LAST_STEP - 1).at(-1)!.status).toBe("Reading");
+  });
+
+  it("opens part-filled, with work of every kind on show", () => {
+    expect(invoicesAt(FIRST_STEP).map(({ status }) => status)).toEqual([
+      "Matched",
+      "Reading",
+      "Queued",
+      "Queued",
+      "Queued",
+    ]);
+  });
+
+  it("keeps the good rows when a batch is rejected, then recovers", async () => {
+    render(<AgentWritesDemo />);
+    const status = screen.getByTestId("agent-writes-status");
+    expect(status.textContent).not.toContain("rejected");
+    expect(withDuplicateId(invoicesAt(0))[1]!.id).toBe("INV-2041");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send a bad batch" }));
+    await vi.waitFor(() =>
+      expect(status.textContent).toContain("duplicate-row-id"),
+    );
+    expect(screen.getByRole("grid")).toBeTruthy();
+    expect(screen.queryByText("Overwritten by a bad batch.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fix the batch" }));
+    await vi.waitFor(() =>
+      expect(status.textContent).not.toContain("rejected"),
+    );
+  });
+
+  it("shows the finished run to people who ask for less motion", () => {
+    mockReducedMotion(true);
+    render(<AgentWritesDemo />);
+    expect(screen.getByRole("button", { name: "Run again" })).toBeTruthy();
+  });
+});
+
+describe("the streaming feed", () => {
+  it("ends with the same rows the still state shows", () => {
+    const rows = new Map(openingRows().map((row) => [row.id, row]));
+    const feed = createFeed();
+    const sink = {
+      add: (added: readonly Finding[]) =>
+        added.forEach((row) => rows.set(row.id, row)),
+      update: (patches: readonly { id: string; changes: Partial<Finding> }[]) =>
+        patches.forEach(({ id, changes }) =>
+          rows.set(id, { ...rows.get(id)!, ...changes }),
+        ),
+    };
+    let rounds = 0;
+    while (feed.next(sink)) {
+      rounds += 1;
+      if (rounds > 10_000) throw new Error("The feed never ends.");
+    }
+    const text = (list: readonly Finding[]) =>
+      list.map(({ id, finding, tokens }) => ({ id, finding, tokens }));
+    expect(text([...rows.values()])).toEqual(text(finishedRows()));
+  });
+
+  it("reaches the row model whole when many rounds share one frame", () => {
+    const model = createLocalRowModel({
+      rows: openingRows(),
+      columns: FINDING_COLUMNS,
+      getRowId: (row) => row.id,
+    });
+    const batcher = createBatcher<Finding, string>(model);
+    const feed = createFeed();
+    const sink = batchedSink(batcher);
+    // No frame passes here, so an add and its row's patches share a batch.
+    while (feed.next(sink));
+    batcher.flush();
+
+    const { snapshot } = model.getState();
+    const texts = snapshot
+      .range(0, snapshot.visibleRowCount)
+      .map((entry) => (entry.kind === "data" ? entry.row.finding : null));
+    expect(texts).toEqual(finishedRows().map(({ finding }) => finding));
+    batcher.dispose();
+    model.dispose();
+  });
+
+  it("offers to play from the finished state under reduced motion", () => {
+    mockReducedMotion(true);
+    render(<StreamingDemo />);
+    const button = screen.getByRole("button", { name: "Stream again" });
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  });
+});
+
+describe("the workload on /compare", () => {
+  it("has the benchmark's shape and none of its filler", () => {
+    const { columns, rows } = createWorkload();
+    expect(rows).toHaveLength(3000);
+    expect(columns).toHaveLength(40);
+    expect(columns.filter(({ wrap }) => wrap)).toHaveLength(3);
+    expect(columns.filter(({ pinned }) => pinned)).toHaveLength(1);
+    expect(new Set(columns.map(({ header }) => header)).size).toBe(40);
+    expect(JSON.stringify(rows)).not.toMatch(/token-|text-core|baseline row/);
+  });
+});
+
+describe("CopyButton", () => {
+  it.each([
+    ["Copied", () => Promise.resolve()],
+    ["Copy failed", () => Promise.reject(new Error("denied"))],
+  ])("announces %s", async (message, writeText) => {
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    render(<CopyButton label="Copy prompt" text="hello" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
+    });
+    expect(screen.getByRole("status").textContent).toBe(message);
+  });
+});

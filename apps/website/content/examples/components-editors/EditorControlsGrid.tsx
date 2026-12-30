@@ -33,7 +33,14 @@ const columns: PretableColumn<Item>[] = [
     editable: true,
     widthPx: 150,
   },
-  { id: "notes", header: "Notes", editable: true, wrap: true, widthPx: 270 },
+  {
+    id: "notes",
+    header: "Notes",
+    editable: true,
+    wrap: true,
+    flex: 1,
+    minWidthPx: 270,
+  },
 ];
 
 export function EditorControlsGrid() {
@@ -44,14 +51,6 @@ export function EditorControlsGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Double-click a cell or select it and press <kbd>F2</kbd>. Try the
-        Quantity stepper, then enter <strong>-1</strong> and press{" "}
-        <kbd>Enter</kbd> to see a rejected save. Correct the value and press{" "}
-        <kbd>Enter</kbd> again. In Notes, <kbd>Enter</kbd> adds a line;{" "}
-        <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Enter</kbd> saves.{" "}
-        <kbd>Escape</kbd> cancels.
-      </p>
       <PretableSurface
         ariaLabel="Inventory with custom editors"
         rows={rows}
@@ -82,7 +81,7 @@ export function EditorControlsGrid() {
           setStatus(`Saved ${columnId}.`);
         }}
       />
-      <p role="status" style={{ margin: "8px 0 0", fontSize: 13 }}>
+      <p role="status" style={{ margin: "8px 0 0" }}>
         {status}
       </p>
     </div>

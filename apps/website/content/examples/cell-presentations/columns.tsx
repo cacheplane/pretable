@@ -13,7 +13,8 @@ export const columns: PretableColumn<Position>[] = [
   {
     id: "symbol",
     header: "Position",
-    widthPx: 170,
+    flex: 1,
+    minWidthPx: 170,
     render: ({ row }) => (
       <PretableEntity primary={row.symbol} secondary={row.name} />
     ),
@@ -44,7 +45,7 @@ export const columns: PretableColumn<Position>[] = [
   {
     id: "flag",
     header: "Flag",
-    widthPx: 90,
+    widthPx: 100,
     render: ({ row }) => (
       <PretableBadge tone={row.flag === "risk" ? "negative" : "warning"}>
         {row.flag}

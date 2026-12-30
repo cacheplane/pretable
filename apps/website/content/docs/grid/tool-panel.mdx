@@ -4,9 +4,9 @@ description: "The rail of section tabs at the grid's right edge: column visibili
 nav: Grid
 ---
 
-The tool panel is a rail of section tabs docked at the grid's right edge; selecting a tab opens a full-height pane beside it. It is **on by default** — every `<PretableSurface>` and `<Pretable>` renders the rail with no section open — because column control is table-stakes UI a reader expects to find on the grid itself, not something each application should have to rebuild. The rail consumes width from the surface's own box rather than adding to it, so enabling (or opening) it never reflows the surrounding layout.
+The tool panel is a rail of section tabs docked at the grid's right edge; selecting a tab opens a full-height pane beside it. It is **on by default** (every `<PretableSurface>` and `<Pretable>` renders the rail with no section open) because column control is table-stakes UI a reader expects to find on the grid itself, not something each application should have to rebuild. The rail consumes width from the surface's own box rather than adding to it, so enabling (or opening) it never reflows the surrounding layout.
 
-The table includes **Columns**, **Filters** and **Grouping** by default. An authorized local report adds [Pivot settings](#pivot-settings). [Custom sections](#custom-sections) covers adding panes, hiding built-ins and reordering tabs. In the grid below, `defaultActiveSection` opens the columns pane on load — uncheck a row to hide its column, drag a grip to reorder, use the row's ⋮ menu to pin:
+The table includes **Columns**, **Filters** and **Grouping** by default. An authorized local report adds [Pivot settings](#pivot-settings). [Custom sections](#custom-sections) covers adding panes, hiding built-ins and reordering tabs. In the grid below, `defaultActiveSection` opens the columns pane on load. Uncheck a row to hide its column, drag a grip to reorder, use the row's ⋮ menu to pin:
 
 <Example id="tool-panel" />
 
@@ -23,7 +23,7 @@ The table includes **Columns**, **Filters** and **Grouping** by default. An auth
 />
 ```
 
-The `<Pretable>` preset forwards `toolPanel` verbatim, so the same two lines of intent work there — the preset is default-on for the same reason the surface is:
+The `<Pretable>` preset forwards `toolPanel` verbatim, so the same two lines of intent work there; the preset is default-on for the same reason the surface is:
 
 ```tsx
 <Pretable
@@ -36,96 +36,96 @@ The `<Pretable>` preset forwards `toolPanel` verbatim, so the same two lines of 
 
 ## Configuration
 
-Passing an object keeps the panel on, chooses which sections the rail carries, and controls which one is open. `ToolPanelSectionId` is the union of shipped section ids — `"columns"`, `"filters"`, `"grouping"` and `"pivot"`. The three active-section fields take the wider `PretableToolPanelSectionId` — the built-in literals plus any [custom section](#custom-sections)'s id — so a consumer-authored pane is nameable everywhere a built-in is.
+Passing an object keeps the panel on, chooses which sections the rail carries, and controls which one is open. `ToolPanelSectionId` is the union of shipped section ids: `"columns"`, `"filters"`, `"grouping"` and `"pivot"`. The three active-section fields take the wider `PretableToolPanelSectionId` (the built-in literals plus any [custom section](#custom-sections)'s id), so a consumer-authored pane is nameable everywhere a built-in is.
 
-| Option                  | Type                                                          | Required | Description                                                                                                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sections`              | `readonly (ToolPanelSectionId \| PretableToolPanelSection)[]` | no       | The complete rail, in order: built-ins by id, [custom sections](#custom-sections) as descriptors, freely interleaved. Omit for the default sections or pass `[]` to turn the panel off.                                   |
-| `defaultActiveSection`  | `PretableToolPanelSectionId \| null`                          | no       | The section open on mount when the surface owns the state. Defaults to `null` — rail visible, nothing open.                                                                                                               |
-| `activeSection`         | `PretableToolPanelSectionId \| null`                          | no       | Present (including `null`, meaning "open nothing") makes the open section fully controlled: tab clicks then only report through `onActiveSectionChange`.                                                                  |
-| `onActiveSectionChange` | `(section: PretableToolPanelSectionId \| null) => void`       | no       | Reports every open/close, controlled or not — the same assert-and-report split as `state` and `onSelectionChange`.                                                                                                        |
-| `defaultPaneWidthPx`    | `number`                                                      | no       | Seeds the pane's width, in px, for the uncontrolled form. Absent, the pane keeps its **stylesheet** width until the user first resizes it — see [Resizing the pane](#resizing-the-pane) for why that distinction matters. |
-| `paneWidthPx`           | `number \| null`                                              | no       | Present (including `null`, meaning "the stylesheet width") makes the pane's width fully controlled: the resize handle then only reports through `onPaneWidthChange`. A number outside the pane's bounds renders clamped.  |
-| `onPaneWidthChange`     | `(widthPx: number \| null) => void`                           | no       | Reports every pane-width change, already clamped: live during a drag, per keystroke on the handle, and `null` when a reset returns the pane to its stylesheet width.                                                      |
+| Option                  | Type                                                          | Required | Description                                                                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sections`              | `readonly (ToolPanelSectionId \| PretableToolPanelSection)[]` | no       | The complete rail, in order: built-ins by id, [custom sections](#custom-sections) as descriptors, freely interleaved. Omit for the default sections or pass `[]` to turn the panel off.                                  |
+| `defaultActiveSection`  | `PretableToolPanelSectionId \| null`                          | no       | The section open on mount when the surface owns the state. Defaults to `null`: rail visible, nothing open.                                                                                                               |
+| `activeSection`         | `PretableToolPanelSectionId \| null`                          | no       | Present (including `null`, meaning "open nothing") makes the open section fully controlled: tab clicks then only report through `onActiveSectionChange`.                                                                 |
+| `onActiveSectionChange` | `(section: PretableToolPanelSectionId \| null) => void`       | no       | Reports every open/close, controlled or not: the same assert-and-report split as `state` and `onSelectionChange`.                                                                                                        |
+| `defaultPaneWidthPx`    | `number`                                                      | no       | Seeds the pane's width, in px, for the uncontrolled form. Absent, the pane keeps its **stylesheet** width until the user first resizes it. See [Resizing the pane](#resizing-the-pane) for why that distinction matters. |
+| `paneWidthPx`           | `number \| null`                                              | no       | Present (including `null`, meaning "the stylesheet width") makes the pane's width fully controlled: the resize handle then only reports through `onPaneWidthChange`. A number outside the pane's bounds renders clamped. |
+| `onPaneWidthChange`     | `(widthPx: number \| null) => void`                           | no       | Reports every pane-width change, already clamped: live during a drag, per keystroke on the handle, and `null` when a reset returns the pane to its stylesheet width.                                                     |
 
-The rail's accessible name and the built-in section tab labels are messages like any other grid string: override `toolPanelLabel`, `toolPanelColumnsLabel`, `toolPanelFiltersLabel` and `toolPanelGroupingLabel` on the `messages` prop to localize them. A [custom section](#custom-sections)'s label is not a message — it is the descriptor's own plain string, localized where the rest of your application is.
+The rail's accessible name and the built-in section tab labels are messages like any other grid string: override `toolPanelLabel`, `toolPanelColumnsLabel`, `toolPanelFiltersLabel` and `toolPanelGroupingLabel` on the `messages` prop to localize them. A [custom section](#custom-sections)'s label is not a message; it is the descriptor's own plain string, localized where the rest of your application is.
 
 ## Resizing the pane
 
-The pane's grid-side edge is a resize handle — a slim strip on the pane/grid seam, `data-pretable-pane-resize` in the DOM. Drag it and the pane resizes **live**: the width applies continuously while the pointer moves, the grid reflows beside it, and release commits. `Escape` mid-drag cancels, restoring the width the drag started at. Double-click resets to the default — `defaultPaneWidthPx` when you gave one, otherwise the stylesheet width. On touch screens the strip's hit area widens to 24px, the same coarse-pointer treatment the header's column-resize strip gets.
+The pane's grid-side edge is a resize handle: a slim strip on the pane/grid seam, `data-pretable-pane-resize` in the DOM. Drag it and the pane resizes **live**: the width applies continuously while the pointer moves, the grid reflows beside it, and release commits. `Escape` mid-drag cancels, restoring the width the drag started at. Double-click resets to the default: `defaultPaneWidthPx` when you gave one, otherwise the stylesheet width. On touch screens the strip's hit area widens to 24px, the same coarse-pointer treatment the header's column-resize strip gets.
 
-The handle is a full keyboard citizen, and it is the pane's **first Tab stop** — whichever section is open, `Tab` from the open rail tab's `Shift+Tab` path or forward into the pane meets it before the section's own controls. It is a `role="separator"` with `aria-orientation="vertical"` and live `aria-valuenow`/`aria-valuemin`/`aria-valuemax`, so a screen reader hears the width and its bounds as they change. `←`/`→` adjust by 16px steps — direction-aware, so "grow the pane" is the arrow that drags the seam that way in the current writing direction, mirroring the header column-resize's RTL treatment; `Home`/`End` jump to the minimum and maximum; `Enter` resets, exactly as double-click does. The handle's accessible name is the `toolPanelResizeLabel` message — override it on the `messages` prop to localize it.
+The handle is a full keyboard citizen, and it is the pane's **first Tab stop**: whichever section is open, `Tab` from the open rail tab's `Shift+Tab` path or forward into the pane meets it before the section's own controls. It is a `role="separator"` with `aria-orientation="vertical"` and live `aria-valuenow`/`aria-valuemin`/`aria-valuemax`, so a screen reader hears the width and its bounds as they change. `←`/`→` adjust by 16px steps, direction-aware, so "grow the pane" is the arrow that drags the seam that way in the current writing direction, mirroring the header column-resize's RTL treatment; `Home`/`End` jump to the minimum and maximum; `Enter` resets, exactly as double-click does. The handle's accessible name is the `toolPanelResizeLabel` message; override it on the `messages` prop to localize it.
 
-**Bounds are enforced everywhere.** The floor is 186px — measured so the filters section's narrowest usable row still renders every operator label unclipped — and the ceiling is dynamic: the surface's width minus the rail and a working minimum for the grid area, so the pane can never squeeze the grid out of its own box. Drags and keystrokes clamp as they go, and so do incoming props: a controlled `paneWidthPx` (or a `defaultPaneWidthPx`) outside bounds renders clamped, and the clamped value is reported back once through `onPaneWidthChange` so a persisted layout converges on what is actually drawn.
+**Bounds are enforced everywhere.** The floor is 186px (measured so the filters section's narrowest usable row still renders every operator label unclipped), and the ceiling is dynamic: the surface's width minus the rail and a working minimum for the grid area, so the pane can never squeeze the grid out of its own box. Drags and keystrokes clamp as they go, and so do incoming props: a controlled `paneWidthPx` (or a `defaultPaneWidthPx`) outside bounds renders clamped, and the clamped value is reported back once through `onPaneWidthChange` so a persisted layout converges on what is actually drawn.
 
-**The stylesheet width, and when an inline style takes over.** The pane's default width is a plain stylesheet rule at zero specificity, and it is deliberately consumer-overridable — `[data-pretable-tool-pane] { inline-size: 320px; }` in your own css is a supported way to pick a house width. An untouched, uncontrolled pane writes **no inline style at all**, so that override keeps working exactly as it always has. The first drag or keystroke on the handle — or any width prop — switches the pane to an inline `inline-size`, which outranks every stylesheet rule; a reset with no `defaultPaneWidthPx` clears the inline style again, handing the width back to the stylesheet (and reports `null`, which is what that state is called in `onPaneWidthChange` and `paneWidthPx` alike).
+**The stylesheet width, and when an inline style takes over.** The pane's default width is a plain stylesheet rule at zero specificity, and it is deliberately consumer-overridable: `[data-pretable-tool-pane] { inline-size: 320px; }` in your own css is a supported way to pick a house width. An untouched, uncontrolled pane writes **no inline style at all**, so that override keeps working exactly as it always has. The first drag or keystroke on the handle (or any width prop) switches the pane to an inline `inline-size`, which outranks every stylesheet rule; a reset with no `defaultPaneWidthPx` clears the inline style again, handing the width back to the stylesheet (and reports `null`, which is what that state is called in `onPaneWidthChange` and `paneWidthPx` alike).
 
-The width trio follows the surface's controlled/uncontrolled convention — the same assert-and-report contract as `activeSection` above: uncontrolled with an optional seed, or fully controlled with every change reported already clamped. There is no built-in persistence; a consumer who wants the width remembered holds it in the controlled form.
+The width trio follows the surface's controlled/uncontrolled convention, the same assert-and-report contract as `activeSection` above: uncontrolled with an optional seed, or fully controlled with every change reported already clamped. There is no built-in persistence; a consumer who wants the width remembered holds it in the controlled form.
 
 ## The columns section
 
-The pane lists every data column in **drawn order** — the order the engine actually renders, grouped into Pinned left, unpinned, and Pinned right subgroups. Each row carries:
+The pane lists every data column in **drawn order**: the order the engine actually renders, grouped into Pinned left, unpinned, and Pinned right subgroups. Each row carries:
 
-- **A visibility checkbox.** Unchecking hides the column from the grid. Hidden columns stay listed, dimmed, exactly where they were — a hidden column keeps its place in the order and its pin, so re-showing it puts it back where it came from rather than appending it somewhere surprising.
+- **A visibility checkbox.** Unchecking hides the column from the grid. Hidden columns stay listed, dimmed, exactly where they were; a hidden column keeps its place in the order and its pin, so re-showing it puts it back where it came from rather than appending it somewhere surprising.
 - **A drag grip.** Dragging a row reorders the column; dragging past a subgroup boundary re-pins it (into Pinned left, Pinned right, or back to unpinned). The commit happens on drop, never mid-drag, and `Escape` mid-drag cancels without committing.
 - **A ⋮ menu** with Pin left, Pin right, Unpin, and an **Auto width** toggle. The menu is also the only way to pin into an _empty_ pinned group: with no rows in a subgroup there is no boundary to drag or arrow across, so the menu is the affordance that creates the first member.
 - **Search** filters the list by column label; **Reset columns** restores the order, pinning, visibility, _and_ auto-width state the grid mounted with.
 
-**Auto width is a mode bit, not a content fit.** Checked, it means "let the grid manage this column's width": the column draws at the renderer's default, or takes a flex share when the column declares `flex` — nothing measures cell content. Columns that declare no `widthPx` start in auto mode; sizing a column yourself — dragging its header resize strip, or calling `setColumnWidth` — turns it off, and the toggle reflects that the next time the menu opens. Turning the toggle back on hands the width back to the grid. The same mode bit is scriptable as `grid.setColumnAutoWidth(columnId, auto)` on the handle, and `grid.setAllColumnsAutoWidth(auto)` moves every column at once. Turning auto **off** freezes the column at the engine's stored width — for a column you never resized that is the same number the grid was already drawing (the renderer's default and the engine's stored default are one shared constant), so the freeze is visually a no-op, not a jump. The toggle's label is the `toolPanelAutoWidthLabel` message.
+**Auto width is a mode bit, not a content fit.** Checked, it means "let the grid manage this column's width": the column draws at the renderer's default, or takes a flex share when the column declares `flex`; nothing measures cell content. Columns that declare no `widthPx` start in auto mode; sizing a column yourself (dragging its header resize strip, or calling `setColumnWidth`) turns it off, and the toggle reflects that the next time the menu opens. Turning the toggle back on hands the width back to the grid. The same mode bit is scriptable as `grid.setColumnAutoWidth(columnId, auto)` on the handle, and `grid.setAllColumnsAutoWidth(auto)` moves every column at once. Turning auto **off** freezes the column at the engine's stored width. For a column you never resized that is the same number the grid was already drawing (the renderer's default and the engine's stored default are one shared constant), so the freeze is visually a no-op, not a jump. The toggle's label is the `toolPanelAutoWidthLabel` message.
 
-Everything the panel commits writes straight into the engine, so the grid it changes is the same layout header gestures change. That has one consequence worth knowing before you control layout state: a controlled `state.columnOrder` or `state.columnPinned` remains the authority, and it re-imposes the prop's layout over the panel's commits whenever the write-back effect re-runs — any state change reaching the surface is enough. Leave those slices uncontrolled when the panel should own them.
+Everything the panel commits writes straight into the engine, so the grid it changes is the same layout header gestures change. That has one consequence worth knowing before you control layout state: a controlled `state.columnOrder` or `state.columnPinned` remains the authority, and it re-imposes the prop's layout over the panel's commits whenever the write-back effect re-runs; any state change reaching the surface is enough. Leave those slices uncontrolled when the panel should own them.
 
 ## The filters section
 
-The Filters pane is a builder over the query's **filter tree** — the same `filters` the header funnel writes, and the same nesting a [server-side implementation](/docs/server-data) has to translate. Where the funnel edits one column in isolation, the pane shows the whole tree at once, and it is the only chrome that can nest one.
+The Filters pane is a builder over the query's **filter tree**: the same `filters` the header funnel writes, and the same nesting a [server-side implementation](/docs/server-data) has to translate. Where the funnel edits one column in isolation, the pane shows the whole tree at once, and it is the only chrome that can nest one.
 
-Add a filter, switch its column to **Sector** and give it a value, and watch the count under the grid drop; open that column's header funnel and find the row you just built already sitting in it; then add a group and flip its **and** to **or** — a filter built _inside_ the group stays the pane's, because a funnel only ever addresses a top-level row:
+Add a filter, switch its column to **Sector** and give it a value, and watch the count under the grid drop; open that column's header funnel and find the row you just built already sitting in it; then add a group and flip its **and** to **or**. A filter built _inside_ the group stays the pane's, because a funnel only ever addresses a top-level row:
 
 <Example id="tool-panel-filters" />
 
 ### Rows, runs, and the join
 
-The pane renders one **row** per leaf of the tree: a column picker, an operator picker, and whatever value control the operator's shape calls for — one field, a min/max pair, a checklist, or nothing at all for `isEmpty` and `isNotEmpty`. Those are the same [operators](/docs/grid/filtering#operators) the funnel offers, resolved the same way from the column's `type` and its `filterOperators`. `+ filter` appends a row, `+ group` appends a nested list with its own add pair, and each row's ✕ removes it.
+The pane renders one **row** per leaf of the tree: a column picker, an operator picker, and whatever value control the operator's shape calls for (one field, a min/max pair, a checklist, or nothing at all for `isEmpty` and `isNotEmpty`). Those are the same [operators](/docs/grid/filtering#operators) the funnel offers, resolved the same way from the column's `type` and its `filterOperators`. `+ filter` appends a row, `+ group` appends a nested list with its own add pair, and each row's ✕ removes it.
 
-A list of siblings carries exactly **one** connective. The first row reads `Where`; every row after it carries the list's join, and pressing it flips the connective **for the whole list**, not for that one row. That is the tree's shape rather than a simplification of it — a group _is_ its operator (`PretableFilterNodeFor`'s group arm is `{ op, children }`), so there is nowhere for a per-row connective to live. `A and B or C` is not a tree, and a control that appeared to build one would be writing a query the engine then has to interpret some other way.
+A list of siblings carries exactly **one** connective. The first row reads `Where`; every row after it carries the list's join, and pressing it flips the connective **for the whole list**, not for that one row. That is the tree's shape rather than a simplification of it: a group _is_ its operator (`PretableFilterNodeFor`'s group arm is `{ op, children }`), so there is nowhere for a per-row connective to live. `A and B or C` is not a tree, and a control that appeared to build one would be writing a query the engine then has to interpret some other way.
 
-The **root list is an implicit AND**, and its join renders as plain text with no button: the query's `filters` is an array rather than a group, so there is no `op` on it to flip. Nesting is therefore the whole grammar — to express an OR, add a group and flip the join inside it.
+The **root list is an implicit AND**, and its join renders as plain text with no button: the query's `filters` is an array rather than a group, so there is no `op` on it to flip. Nesting is therefore the whole grammar: to express an OR, add a group and flip the join inside it.
 
 ### An empty group matches every row
 
 A group with no children evaluates **true**, under `and` and `or` alike. That is deliberate, and it is what makes the builder usable at all: you add a group before you have anything to put in it, and a group that evaluated false while empty would blank the grid for exactly as long as it took you to fill it.
 
-The same rule covers a row you have started but not finished. Until a row has a value the engine can act on, it holds its position in the tree **as an empty group** — so a half-typed row constrains nothing, and neither does one you walk away from. That has a visible consequence worth knowing: abandon a row and it is still there next time the pane opens, but as an empty group — a bare rail with an add pair, because the tree kept the position while the unfinished draft did not survive. Remove it with its ✕.
+The same rule covers a row you have started but not finished. Until a row has a value the engine can act on, it holds its position in the tree **as an empty group**, so a half-typed row constrains nothing, and neither does one you walk away from. That has a visible consequence worth knowing: abandon a row and it is still there next time the pane opens, but as an empty group, a bare rail with an add pair, because the tree kept the position while the unfinished draft did not survive. Remove it with its ✕.
 
 ### What commits, and when
 
-Everything the pane commits goes straight into the engine's query — there is no apply button, and the grid re-filters as you build.
+Everything the pane commits goes straight into the engine's query; there is no apply button, and the grid re-filters as you build.
 
 - **An operand is debounced ~200 ms**, the same dwell the funnel menu uses. A value that committed on every keystroke would rebuild the row model once per character, which on a large grid is a cost you can feel. The dwell is keyed on the operand _slot_, not on how the value is entered, so a date picked from a `date` field waits exactly as a typed one does.
 - **Every discrete change applies immediately**: the column, the operator, an enum checkbox, the join button, adding a row or a group, removing one. Nothing about those is mid-thought, so nothing waits.
-- **Nesting is bounded at 64 levels below the root.** That is the engine's own bound — a deeper tree makes `setQuery` reject the query rather than filter with it — so at the bound both add buttons refuse, and each renders the reason as text it points at. A disabled button is not focusable, so a tooltip alone would reach nobody.
-- **`+ filter` is refused when there is no column to filter on** — every column opted out with `filterable: false`, or no columns at all — in the same way and for the same reason: a control that cannot act says so.
+- **Nesting is bounded at 64 levels below the root.** That is the engine's own bound (a deeper tree makes `setQuery` reject the query rather than filter with it), so at the bound both add buttons refuse, and each renders the reason as text it points at. A disabled button is not focusable, so a tooltip alone would reach nobody.
+- **`+ filter` is refused when there is no column to filter on** (every column opted out with `filterable: false`, or no columns at all), in the same way and for the same reason: a control that cannot act says so.
 
 ### One tree, two chromes
 
 The funnel and the pane edit one model, so a filter written in either turns up in the other. Two asymmetries follow from what a funnel can address:
 
-- A funnel writes and edits its column's **top-level leaf** — a row sitting directly in the root list. It has no address for a leaf nested inside a group, so a filter you build inside a group stays the pane's to edit.
+- A funnel writes and edits its column's **top-level leaf**, a row sitting directly in the root list. It has no address for a leaf nested inside a group, so a filter you build inside a group stays the pane's to edit.
 - A funnel **lights** when its column appears **anywhere** in the tree, nested or not. The tint answers "is this column constrained", which is true either way; the menu it opens is still the top-level leaf.
 
-Which columns each chrome offers differs too, in the one direction the pane can afford to be more generous. `filterable: false` removes a column from both. But a **hidden** column still appears in the pane's picker — marked as hidden in the picker's accessible name, not by dimming alone, which would be a [WCAG 1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html) failure — and so does a column that grouping has drawn out of the header. Neither has a header left to hang a funnel on, and filtering by a column you have hidden or grouped by is a real thing to want.
+Which columns each chrome offers differs too, in the one direction the pane can afford to be more generous. `filterable: false` removes a column from both. But a **hidden** column still appears in the pane's picker (marked as hidden in the picker's accessible name, not by dimming alone, which would be a [WCAG 1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html) failure), and so does a column that grouping has drawn out of the header. Neither has a header left to hang a funnel on, and filtering by a column you have hidden or grouped by is a real thing to want.
 
-A grouped column carries its own marker — the `toolPanelColumnGroupedMarker` message, default "grouped" — and it appears **only while the column is not drawn**: grouped, with [Hide grouped columns](#hide-grouped-columns) on. The marker's job is to explain why a column you can filter by is absent from the header, and a grouped column that is still drawn needs no explanation. The two markers are distinct — "grouped" is not "hidden" — and where both apply, hidden wins.
+A grouped column carries its own marker (the `toolPanelColumnGroupedMarker` message, default "grouped"), and it appears **only while the column is not drawn**: grouped, with [Hide grouped columns](#hide-grouped-columns) on. The marker's job is to explain why a column you can filter by is absent from the header, and a grouped column that is still drawn needs no explanation. The two markers are distinct ("grouped" is not "hidden"), and where both apply, hidden wins.
 
 ### DOM hooks and strings
 
 The parts expose stable hooks, the same way the [funnel menu](/docs/grid/filtering#the-built-in-menu) does: `data-pretable-filter-row` on a row, with `data-pretable-filter-row-column`, `-operator`, `-value`, and `-remove` on its controls; `data-pretable-filter-row-set` on an enum row's checklist wrapper, with `data-pretable-filter-row-choice` on each of its boxes, each of those also carrying its own value as `data-pretable-option-value`; `data-pretable-filter-join` on the connective (a `<button>` where the join can change, a `<span>` where it cannot); `data-pretable-filter-add` on the two add buttons; `data-pretable-filter-rail` on a nested group's rail; `data-pretable-filter-column-hidden` on a row whose column is hidden; `data-pretable-filter-column-grouped` on a row whose column is grouped away (grouped and not drawn); and `data-pretable-filter-empty` on the "no filters" message.
 
-Every string the pane renders comes from the `messages` prop — the `toolPanelFilter*` labels for a row's controls and its join, plus `toolPanelAddFilterLabel`, `toolPanelAddGroupLabel`, `toolPanelRemoveFilterLabel`, `toolPanelNoFiltersMessage`, `toolPanelNoFilterValuesMessage`, and the two refusal sentences (`toolPanelFilterDepthRefusal` and `toolPanelNoFilterColumnsRefusal`) — with one exception. The **operator names** in the operator picker are not messages. They are shared verbatim with the header funnel, which is not on the messages layer yet, and localizing them here alone would show one grid's operators in two languages at once. Until the funnel joins, that list is English.
+Every string the pane renders comes from the `messages` prop: the `toolPanelFilter*` labels for a row's controls and its join, plus `toolPanelAddFilterLabel`, `toolPanelAddGroupLabel`, `toolPanelRemoveFilterLabel`, `toolPanelNoFiltersMessage`, `toolPanelNoFilterValuesMessage`, and the two refusal sentences (`toolPanelFilterDepthRefusal` and `toolPanelNoFilterColumnsRefusal`), with one exception. The **operator names** in the operator picker are not messages. They are shared verbatim with the header funnel, which is not on the messages layer yet, and localizing them here alone would show one grid's operators in two languages at once. Until the funnel joins, that list is English.
 
 ## The grouping section
 
-The Grouping pane manages [row grouping](/docs/grid/grouping) end to end: which columns group the rows, whether the groups are open, whether a grouped column keeps its place in the body, and what each column's group rows aggregate. Four blocks, top to bottom — group-by, expansion, the hide-grouped switch, aggregates — ordered by how often each is reached for.
+The Grouping pane manages [row grouping](/docs/grid/grouping) end to end: which columns group the rows, whether the groups are open, whether a grouped column keeps its place in the body, and what each column's group rows aggregate. Four blocks, top to bottom (group-by, expansion, the hide-grouped switch, aggregates), ordered by how often each is reached for.
 
 Add **Sector** as a second level from **+ Add group**, drag a grip to reorder the two, and watch the strip above the header follow; then change **Market value**'s aggregate from `Default (Sum)` to `None` and watch its group cells blank:
 
@@ -133,31 +133,31 @@ Add **Sector** as a second level from **+ Add group**, drag a grip to reorder th
 
 ### Group by
 
-The list renders one row per grouping level, in level order — grip, label, ✕ — the columns section's row anatomy on a different model. **+ Add group** opens a menu of every data column not already grouped (there is no opt-in flag; any data column can group), ✕ removes a level, and dragging a grip reorders — the commit happens on drop, never mid-drag, and `Escape` mid-drag cancels without committing. With nothing grouped the list says so and the rest of the pane waits.
+The list renders one row per grouping level, in level order (grip, label, ✕), the columns section's row anatomy on a different model. **+ Add group** opens a menu of every data column not already grouped (there is no opt-in flag; any data column can group), ✕ removes a level, and dragging a grip reorders. The commit happens on drop, never mid-drag, and `Escape` mid-drag cancels without committing. With nothing grouped the list says so and the rest of the pane waits.
 
-The list is a **pure projection of the query's `rowGroups`** — the same model the [drag-to-group strip](/docs/grid/grouping) writes, and the strip stays: strip and pane are two projections of one model, so a level added in either appears in both, and neither keeps a copy that could disagree. A grouped column the columns section has hidden still shows in the list, unmarked — grouping by a hidden column is legal and in effect, and the strip does not mark it either.
+The list is a **pure projection of the query's `rowGroups`**, the same model the [drag-to-group strip](/docs/grid/grouping) writes, and the strip stays: strip and pane are two projections of one model, so a level added in either appears in both, and neither keeps a copy that could disagree. A grouped column the columns section has hidden still shows in the list, unmarked: grouping by a hidden column is legal and in effect, and the strip does not mark it either.
 
 ### Expand all, collapse all
 
-Two buttons, calling the row model's own expand-all and collapse-all. Both are **disabled while nothing is grouped** — they act on groups, and with none they are noise — with the standard disabled treatment rather than disappearing, so the pane's shape does not jump as grouping comes and goes.
+Two buttons, calling the row model's own expand-all and collapse-all. Both are **disabled while nothing is grouped** (they act on groups, and with none they are noise), with the standard disabled treatment rather than disappearing, so the pane's shape does not jump as grouping comes and goes.
 
 ### Hide grouped columns
 
-A labelled switch over the engine's `hideGroupedColumns` — on by default, matching the grid: a grouped column's values are already in the group rows, so drawing its body column too usually just repeats them. Flip it off to keep grouped columns in the body.
+A labeled switch over the engine's `hideGroupedColumns`, on by default, matching the grid: a grouped column's values are already in the group rows, so drawing its body column too usually just repeats them. Flip it off to keep grouped columns in the body.
 
-One thing to know before you also pass the surface's `hideGroupedColumns` prop: the prop seeds this state at mount **and keeps writing changed values back after mount**. A consumer who keeps driving the prop declaratively retains ownership — the pane and the prop are a two-writer situation the grid does not arbitrate; a consumer who leaves the prop alone after mount cedes the state to the switch.
+One thing to know before you also pass the surface's `hideGroupedColumns` prop: the prop seeds this state at mount **and keeps writing changed values back after mount**. A consumer who keeps driving the prop declaratively retains ownership: the pane and the prop are a two-writer situation the grid does not arbitrate; a consumer who leaves the prop alone after mount cedes the state to the switch.
 
 ### Aggregates
 
 One picker per data column, listing:
 
-- **`Default (…)`** — no override: the column follows whatever its prop declares, and the parenthetical shows what that is — `Default (Sum)` for `aggregate: "sum"`, `Default (None)` for no declaration, `Default (Custom)` for a declared custom aggregator. Choosing it clears any override.
-- **`None`** — an override meaning "show no aggregate": the row model strips the column's declared `aggregate` before the query compiles, so the group cell renders empty. This is a value, not a clear — which is why it and `Default (…)` both exist.
-- **The type-valid builtins** — `Sum`, `Average`, `Min`, `Max`, `Count` for `number` columns; `Min`, `Max`, and `Count` for `date` columns; `Count` alone for every other type, mirroring [what the engine accepts](/docs/grid/grouping#aggregates-and-native-formatting). Choosing one writes an engine override.
+- **`Default (…)`**: no override. The column follows whatever its prop declares, and the parenthetical shows what that is: `Default (Sum)` for `aggregate: "sum"`, `Default (None)` for no declaration, `Default (Custom)` for a declared custom aggregator. Choosing it clears any override.
+- **`None`**: an override meaning "show no aggregate". The row model strips the column's declared `aggregate` before the query compiles, so the group cell renders empty. This is a value, not a clear, which is why it and `Default (…)` both exist.
+- **The type-valid builtins**: `Sum`, `Average`, `Min`, `Max`, `Count` for `number` columns; `Min`, `Max`, and `Count` for `date` columns; `Count` alone for every other type, mirroring [what the engine accepts](/docs/grid/grouping#aggregates-and-native-formatting). Choosing one writes an engine override.
 
-`Default (…)` is an explicit option so that "no override" and "overridden to the same value" never look alike: a column showing `Default (Sum)` follows its prop, and one showing `Sum` has been pinned there — change the prop and only the first follows. Overrides are per-column configuration, not per-grouping: they persist while nothing is grouped (the block stays visible then, so a configured override stays reachable) and re-apply when grouping returns.
+`Default (…)` is an explicit option so that "no override" and "overridden to the same value" never look alike: a column showing `Default (Sum)` follows its prop, and one showing `Sum` has been pinned there; change the prop and only the first follows. Overrides are per-column configuration, not per-grouping: they persist while nothing is grouped (the block stays visible then, so a configured override stays reachable) and re-apply when grouping returns.
 
-The block renders **in rows mode only**. In explicit-model mode the caller owns their row model and the surface never re-requests its derivations, so an aggregate write would be recorded in engine state and have no effect on what a group row shows — a visible-but-inert picker being the worst outcome, the block is absent there rather than disabled. State an aggregate on the model's own columns instead.
+The block renders **in rows mode only**. In explicit-model mode the caller owns their row model and the surface never re-requests its derivations, so an aggregate write would be recorded in engine state and have no effect on what a group row shows. A visible-but-inert picker being the worst outcome, the block is absent there rather than disabled. State an aggregate on the model's own columns instead.
 
 ### The grouping section's DOM hooks and strings
 
@@ -179,7 +179,7 @@ Going back to **Table** discards the draft. Choose **Pivot** again to use the la
 
 ## Custom sections
 
-`toolPanel.sections` is the **complete roster**: present, it states the whole rail in order — built-ins referenced by id, custom sections as `PretableToolPanelSection` descriptors, freely interleaved. One shape subsumes appending a pane, hiding a built-in, reordering the tabs, and slotting your section between two shipped ones:
+`toolPanel.sections` is the **complete roster**: present, it states the whole rail in order, with built-ins referenced by id, custom sections as `PretableToolPanelSection` descriptors, freely interleaved. One shape subsumes appending a pane, hiding a built-in, reordering the tabs, and slotting your section between two shipped ones:
 
 ```tsx
 <PretableSurface
@@ -194,26 +194,26 @@ Going back to **Table** discards the draft. Choose **Pivot** again to use the la
 />
 ```
 
-Omitting `sections` includes every available built-in. A built-in referenced by id keeps every behavior it has today — its messages, its config coupling — the roster only selects and orders. And `sections: []` is legal and means "no sections": rail hidden, pane closed, the panel effectively off — equivalent to `toolPanel={false}`, but reachable from a dynamic roster without switching prop shapes.
+Omitting `sections` includes every available built-in. A built-in referenced by id keeps every behavior it has today (its messages, its config coupling); the roster only selects and orders. And `sections: []` is legal and means "no sections": rail hidden, pane closed, the panel effectively off. It is equivalent to `toolPanel={false}`, but reachable from a dynamic roster without switching prop shapes.
 
-An **invalid roster throws at render**, with a `[pretable] toolPanel.sections:` message naming the id and the rule: a duplicate id, an empty or whitespace id, an unknown built-in reference, or a custom descriptor reusing a built-in id. These are programming errors present from the first render, and a silently dropped tab would be the harder bug to find. The built-in-collision error also states that **replacing a built-in section is not supported** — reusing `"columns"` as a custom descriptor's id is a collision, not an override.
+An **invalid roster throws at render**, with a `[pretable] toolPanel.sections:` message naming the id and the rule: a duplicate id, an empty or whitespace id, an unknown built-in reference, or a custom descriptor reusing a built-in id. These are programming errors present from the first render, and a silently dropped tab would be the harder bug to find. The built-in-collision error also states that **replacing a built-in section is not supported**: reusing `"columns"` as a custom descriptor's id is a collision, not an override.
 
-An `activeSection` naming an id the roster does not carry is the one lenient case: the rail renders alone and nothing opens, without throwing — a controlled consumer may set the id a frame before the roster carries it.
+An `activeSection` naming an id the roster does not carry is the one lenient case: the rail renders alone and nothing opens, without throwing; a controlled consumer may set the id a frame before the roster carries it.
 
-In the grid below, the rail carries Columns, a custom **Actions** section, then Filters — press its buttons to scroll the grid or export it through the handle `onGridReady` delivers:
+In the grid below, the rail carries Columns, a custom **Actions** section, then Filters. Press its buttons to scroll the grid or export it through the handle `onGridReady` delivers:
 
 <Example id="tool-panel-custom-section" />
 
 ### The descriptor
 
-| Field    | Type                                    | Required | Description                                                                                                                                                                                                                                                                                           |
-| -------- | --------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`     | `string`                                | yes      | Non-empty, no whitespace — it is interpolated into DOM ids (the tab's id, the pane's `aria-labelledby`), where whitespace is forbidden. Reserve `"columns"`, `"filters"` and `"grouping"` for built-ins. Reserve `"pivot"` when enabling Pivot settings. Carried verbatim on `data-pretable-section`. |
-| `icon`   | `ComponentType<{ className?: string }>` | yes      | The rail tab's icon component.                                                                                                                                                                                                                                                                        |
-| `label`  | `string`                                | yes      | The rail tooltip and the tab's accessible name.                                                                                                                                                                                                                                                       |
-| `render` | `() => ReactNode`                       | yes      | The pane's content. Takes no arguments — see below for how a section reaches the grid.                                                                                                                                                                                                                |
+| Field    | Type                                    | Required | Description                                                                                                                                                                                                                                                                                          |
+| -------- | --------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`     | `string`                                | yes      | Non-empty, no whitespace: it is interpolated into DOM ids (the tab's id, the pane's `aria-labelledby`), where whitespace is forbidden. Reserve `"columns"`, `"filters"` and `"grouping"` for built-ins. Reserve `"pivot"` when enabling Pivot settings. Carried verbatim on `data-pretable-section`. |
+| `icon`   | `ComponentType<{ className?: string }>` | yes      | The rail tab's icon component.                                                                                                                                                                                                                                                                       |
+| `label`  | `string`                                | yes      | The rail tooltip and the tab's accessible name.                                                                                                                                                                                                                                                      |
+| `render` | `() => ReactNode`                       | yes      | The pane's content. Takes no arguments; see below for how a section reaches the grid.                                                                                                                                                                                                                |
 
-`label` is a **plain string, not a message key** — deliberately. A custom section is consumer-owned UI, and you localize it where you localize the rest of your application; routing one label through the grid's `messages` prop would split your strings across two localization systems for no gain. The messages layer stays the built-ins'.
+`label` is a **plain string, not a message key**, deliberately. A custom section is consumer-owned UI, and you localize it where you localize the rest of your application; routing one label through the grid's `messages` prop would split your strings across two localization systems for no gain. The messages layer stays the built-ins'.
 
 `render` takes no arguments; everything the pane needs, it closes over. A section that needs the grid itself holds the handle via the surface's existing `onGridReady` prop:
 
@@ -228,7 +228,7 @@ const notesSection: PretableToolPanelSection = {
   id: "notes",
   icon: NotesIcon,
   label: "Notes",
-  // The render closure reads the ref when the button is pressed —
+  // The render closure reads the ref when the button is pressed;
   // by then `onGridReady` has long since filled it.
   render: () => (
     <button onClick={() => grid.current?.exportCsv()} type="button">
@@ -248,26 +248,26 @@ const notesSection: PretableToolPanelSection = {
 />;
 ```
 
-A `sections` array built inline re-creates itself every render, which rebuilds the internal descriptor array — a little work and nothing else: React reconciles the pane's child by position and type, so a re-rendered section is not a remounted one, and its own component state survives. Hold the roster stable (a module constant, or a memo) to skip even that.
+A `sections` array built inline re-creates itself every render, which rebuilds the internal descriptor array. That is a little work and nothing else: React reconciles the pane's child by position and type, so a re-rendered section is not a remounted one, and its own component state survives. Hold the roster stable (a module constant, or a memo) to skip even that.
 
 ### What the shell gives, and what a section owes
 
-A custom pane inherits the shell's accessibility contract with no work on your part: the pane is a `role="tabpanel"` labelled by its tab, `Escape` inside it returns focus to the rail tab, the pane unmounts when closed, and the rail stays one Tab stop however many sections you add.
+A custom pane inherits the shell's accessibility contract with no work on your part: the pane is a `role="tabpanel"` labeled by its tab, `Escape` inside it returns focus to the rail tab, the pane unmounts when closed, and the rail stays one Tab stop however many sections you add.
 
-What the shell **cannot** enforce is the conduct of the content you render into it. Two rules are not optional, and this grid's own history is the argument — the project once shipped a grid that was keyboard-unreachable and a focus trap at once, a WCAG level-A failure on both counts, and it was found by a hard gate rather than a person. Do not rebuild that bug inside a pane:
+What the shell **cannot** enforce is the conduct of the content you render into it. Two rules are not optional, and this grid's own history is the argument: the project once shipped a grid that was keyboard-unreachable and a focus trap at once, a WCAG level-A failure on both counts, and it was found by a hard gate rather than a person. Do not rebuild that bug inside a pane:
 
 <Callout type="warning">
   A custom section MUST keep the panel's keyboard contract. **Every interactive
-  control in the pane must be reachable by `Tab`, in DOM order** — no positive
+  control in the pane must be reachable by `Tab`, in DOM order**: no positive
   `tabindex`, no controls reachable only by pointer. And the pane must **never
   trap focus**: forward `Tab` from the pane's last control must leave the panel
   and continue into the page. A pane that swallows `Tab` makes the whole grid a
   cage for a keyboard user, which is a [WCAG 2.1.2 (No Keyboard
   Trap)](https://www.w3.org/WAI/WCAG22/Understanding/no-keyboard-trap.html)
-  failure — level A, the floor.
+  failure: level A, the floor.
 </Callout>
 
-Ordinary form controls in ordinary DOM order satisfy both rules with no further effort — the shell's own e2e suite walks a consumer-authored pane exactly this way to prove the contract holds.
+Ordinary form controls in ordinary DOM order satisfy both rules with no further effort; the shell's own e2e suite walks a consumer-authored pane exactly this way to prove the contract holds.
 
 On a [server-rendered grid](/docs/grid#knowing-when-a-server-rendered-grid-is-interactive), a custom section's tab is painted but inert until React hydrates, like every other grid control: gate on `data-pretable-hydrated="true"` before driving it from a test.
 
@@ -275,31 +275,31 @@ On a [server-rendered grid](/docs/grid#knowing-when-a-server-rendered-grid-is-in
 
 The rail is one Tab stop, however many sections it grows.
 
-| Key                                                | Action                                                                                                                                                                                                              |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Tab`                                              | Reach the rail (one stop). From the open rail tab, `Shift+Tab` enters the pane at its **last** control — the pane precedes the rail in tab order.                                                                   |
-| `↑` / `↓` (rail)                                   | Move between section tabs. Focus only — nothing opens.                                                                                                                                                              |
-| `Enter` / `Space` (rail)                           | Open the focused section; on the already-open section, close it.                                                                                                                                                    |
-| `Escape` (anywhere in the pane)                    | Dismiss the innermost open thing first — a mid-drag reorder is cancelled (see above), an open ⋮ menu closes back to its kebab; with nothing open, focus returns to the rail tab.                                    |
-| `Shift+↑` / `Shift+↓` (on a grip)                  | Move the column — or, in the grouping pane, the grouping level — one position. Crossing a columns-section subgroup boundary re-pins; at the list's ends nothing moves. Focus follows the row, so the chord repeats. |
-| `←` / `→`, `Home` / `End`, `Enter` (resize handle) | Step the pane's width by 16px, jump to its bounds, reset to the default. The handle is the pane's first Tab stop, whichever section is open — the full story is under [Resizing the pane](#resizing-the-pane).      |
+| Key                                                | Action                                                                                                                                                                                                            |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Tab`                                              | Reach the rail (one stop). From the open rail tab, `Shift+Tab` enters the pane at its **last** control; the pane precedes the rail in tab order.                                                                  |
+| `↑` / `↓` (rail)                                   | Move between section tabs. Focus only; nothing opens.                                                                                                                                                             |
+| `Enter` / `Space` (rail)                           | Open the focused section; on the already-open section, close it.                                                                                                                                                  |
+| `Escape` (anywhere in the pane)                    | Dismiss the innermost open thing first: a mid-drag reorder is canceled (see above), an open ⋮ menu closes back to its kebab; with nothing open, focus returns to the rail tab.                                    |
+| `Shift+↑` / `Shift+↓` (on a grip)                  | Move the column (or, in the grouping pane, the grouping level) one position. Crossing a columns-section subgroup boundary re-pins; at the list's ends nothing moves. Focus follows the row, so the chord repeats. |
+| `←` / `→`, `Home` / `End`, `Enter` (resize handle) | Step the pane's width by 16px, jump to its bounds, reset to the default. The handle is the pane's first Tab stop, whichever section is open; the full story is under [Resizing the pane](#resizing-the-pane).     |
 
-Each row's grip is its own Tab stop, so the chord is reachable without a pointer. The two panes' grips carry different accessible names — "Reorder {column}" in the columns section, "Reorder grouping by {column}" in the grouping section — because both can be in the panel at once. Pinning into an empty pinned group is the one operation the chord cannot express — that is the columns row's ⋮ menu.
+Each row's grip is its own Tab stop, so the chord is reachable without a pointer. The two panes' grips carry different accessible names ("Reorder {column}" in the columns section, "Reorder grouping by {column}" in the grouping section) because both can be in the panel at once. Pinning into an empty pinned group is the one operation the chord cannot express; that is the columns row's ⋮ menu.
 
-The grouping pane's remaining controls are ordinary form controls — the expansion buttons and the switch. One aggregate picker per row is a [select-only combobox](/docs/grid/components#select), not a native `<select>`, and it keeps that component's own keyboard: arrows open and move, `Home` / `End` jump to the ends, typing jumps by prefix, `Enter` / `Space` commits, `Escape` closes it. Its **+ Add group** menu is a plainer, separate control — a focus-roving menu, not a combobox: `↑` / `↓` move between items, `Enter` activates the focused one (native button activation, not a keyboard handler), and `Escape` closes it back to the button. There is no `Home` / `End` and no typeahead in this menu.
+The grouping pane's remaining controls are ordinary form controls: the expansion buttons and the switch. One aggregate picker per row is a [select-only combobox](/docs/grid/components#select), not a native `<select>`, and it keeps that component's own keyboard: arrows open and move, `Home` / `End` jump to the ends, typing jumps by prefix, `Enter` / `Space` commits, `Escape` closes it. Its **+ Add group** menu is a plainer, separate control (a focus-roving menu, not a combobox): `↑` / `↓` move between items, `Enter` activates the focused one (native button activation, not a keyboard handler), and `Escape` closes it back to the button. There is no `Home` / `End` and no typeahead in this menu.
 
-The filters pane needs no chords of its own: its controls are ordinary form controls, walked in the order the tree reads — column, operator, value, remove, then the run's add pair, and the same again inside each group. Two things are not stops there. The **join** is focusable only where it can actually change anything: on the second and later rows of a nested run it is a button, and everywhere else — every run's first row, and every row of the root run, whose implicit AND has nothing to flip — it is plain text. And the plain buttons may be skipped by the browser: WebKit leaves a `<button>` out of the Tab order unless macOS's "Tab moves between all controls" is on, which is a platform preference rather than something a grid can set.
+The filters pane needs no chords of its own: its controls are ordinary form controls, walked in the order the tree reads (column, operator, value, remove, then the run's add pair, and the same again inside each group). Two things are not stops there. The **join** is focusable only where it can actually change anything: on the second and later rows of a nested run it is a button, and everywhere else (every run's first row, and every row of the root run, whose implicit AND has nothing to flip) it is plain text. And the plain buttons may be skipped by the browser: WebKit leaves a `<button>` out of the Tab order unless macOS's "Tab moves between all controls" is on, which is a platform preference rather than something a grid can set.
 
-The rail tab is a stop in every browser, and it is the last one inside the panel. Whichever section is open, one more forward `Tab` from there leaves the grid entirely — the panel is not a trap.
+The rail tab is a stop in every browser, and it is the last one inside the panel. Whichever section is open, one more forward `Tab` from there leaves the grid entirely; the panel is not a trap.
 
 ## What's ahead
 
-The rail is built to hold more sections, and `ToolPanelSectionId` names exactly the ones that ship — [custom sections](#custom-sections) are how you add your own today, and a new built-in would join that closed union. Replacing a built-in section by reusing its id is deliberately not supported; if it ever is, it will be designed, not implied.
+The rail is built to hold more sections, and `ToolPanelSectionId` names exactly the ones that ship; [custom sections](#custom-sections) are how you add your own today, and a new built-in would join that closed union. Replacing a built-in section by reusing its id is deliberately not supported; if it ever is, it will be designed, not implied.
 
 ## Where to go next
 
-- [Column layout](/docs/grid/column-layout) — the header-gesture and controlled-state side of order, pinning, and widths.
-- [Filtering](/docs/grid/filtering) — the header funnel, the operator families, and the controlled query the filters section writes into.
-- [Grouping](/docs/grid/grouping) — the row-grouping model itself: the query's `rowGroups`, aggregates, expansion, and the drag-to-group strip.
-- [Keyboard](/docs/grid/keyboard) — the grid's own navigation model the panel sits beside.
-- [`<PretableSurface>`](/docs/grid/pretable-surface) — every configuration surface in one place.
+- [Column layout](/docs/grid/column-layout): the header-gesture and controlled-state side of order, pinning, and widths.
+- [Filtering](/docs/grid/filtering): the header funnel, the operator families, and the controlled query the filters section writes into.
+- [Grouping](/docs/grid/grouping): the row-grouping model itself (the query's `rowGroups`, aggregates, expansion, and the drag-to-group strip).
+- [Keyboard](/docs/grid/keyboard): the grid's own navigation model the panel sits beside.
+- [`<PretableSurface>`](/docs/grid/pretable-surface): every configuration surface in one place.

@@ -3,6 +3,7 @@ import rehypePrettyCode from "rehype-pretty-code";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 
+import { CODE_THEME } from "../../../lib/docs/code-theme";
 import { docsMdxComponents } from "../../components/docs/MdxRenderer";
 
 /**
@@ -67,10 +68,7 @@ export default async function CodeGroupFixturePage() {
     options: {
       mdxOptions: {
         remarkPlugins: [remarkGfm],
-        rehypePlugins: [
-          rehypeSlug,
-          [rehypePrettyCode, { theme: "github-light" }],
-        ],
+        rehypePlugins: [rehypeSlug, [rehypePrettyCode, { theme: CODE_THEME }]],
       },
     },
     components: docsMdxComponents,

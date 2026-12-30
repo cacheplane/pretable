@@ -6,18 +6,6 @@ import { PretableSurface, type PretableSelectionFor } from "@pretable/react";
 import { columnsForWidth, getRowId, orders, type columns } from "./orders";
 import styles from "./orders.module.css";
 
-const fiveAmounts: PretableSelectionFor<typeof columns> = {
-  anchor: { rowId: "0001", columnId: "amount" },
-  ranges: [
-    {
-      startRowId: "0001",
-      endRowId: "0005",
-      startColumnId: "amount",
-      endColumnId: "amount",
-    },
-  ],
-};
-
 // [!focus:start]
 // Approve each field explicitly, independently of selection statistics.
 const searchable = ["id", "date", "region", "quarter", "amount"] as const;
@@ -32,6 +20,18 @@ function findOrders(displayed: typeof columns) {
   } as const;
 }
 // [!focus:end]
+
+const fiveAmounts: PretableSelectionFor<typeof columns> = {
+  anchor: { rowId: "0001", columnId: "amount" },
+  ranges: [
+    {
+      startRowId: "0001",
+      endRowId: "0005",
+      startColumnId: "amount",
+      endColumnId: "amount",
+    },
+  ],
+};
 
 export function OrdersGrid() {
   const [selection, setSelection] = useState(fiveAmounts);

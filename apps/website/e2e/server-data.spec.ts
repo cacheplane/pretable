@@ -177,7 +177,7 @@ test("a failed request keeps the rows it already had, and the header still sorts
   // Any query containing "fail" is a deterministic 500 from the fixture, so
   // the error phase is reachable without waiting on real network flake.
   await page.getByLabel("Search orders by customer").fill("fail");
-  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
 
   await expect(page.locator(PHASE)).toHaveAttribute(
     "data-pretable-data-phase",

@@ -6,7 +6,7 @@ nav: Headless engine
 
 A headless renderer starts with `createLocalRowModel`. Add `createGrid` only when your renderer needs UI state. The grid below is exactly that: 75 services rendered from a plain `<table>`, with `createLocalRowModel` driving sort and filter and `createGrid` driving row selection.
 
-`setQuery` does not settle synchronously in the general case — the model rebuilds cooperatively, yielding between slices so a large query cannot block the frame, and publishes progress and failures through `status`. Sort-only and filter-only changes on ungrouped data are the exception, including typing into the filter here: each re-orders or re-selects rows the model has already indexed, so it settles synchronously with no `rebuilding` phase. Grouped and mixed changes still rebuild cooperatively — see [Snapshot & subscribe](/docs/headless/state-model) for a demo. Two things are still worth doing, and the example does both: **select** what you subscribe to, so a cooperative rebuild elsewhere doesn't re-render you on every slice, and **read `status`**, so a failed rebuild doesn't leave stale rows on screen with nothing to say so.
+`setQuery` does not settle synchronously in the general case: the model rebuilds cooperatively, yielding between slices so a large query cannot block the frame, and publishes progress and failures through `status`. Sort-only and filter-only changes on ungrouped data are the exception, including typing into the filter here: each re-orders or re-selects rows the model has already indexed, so it settles synchronously with no `rebuilding` phase. Grouped and mixed changes still rebuild cooperatively; see [Snapshot & subscribe](/docs/headless/state-model) for a demo. Two things are still worth doing, and the example does both: **select** what you subscribe to, so a cooperative rebuild elsewhere doesn't re-render you on every slice, and **read `status`**, so a failed rebuild doesn't leave stale rows on screen with nothing to say so.
 
 <Example id="headless-custom-renderer" />
 
@@ -14,7 +14,7 @@ The rest of this page walks through how that table is built, piece by piece.
 
 ## Create typed columns and a row model
 
-The example above declares its columns exactly this way — `columns.ts` calls `createColumnHelper<Service>()` once, then `column.accessor(...)` per field:
+The example above declares its columns exactly this way; `columns.ts` calls `createColumnHelper<Service>()` once, then `column.accessor(...)` per field:
 
 ```ts title="columns.ts"
 import { createColumnHelper, createLocalRowModel } from "@pretable/core";
@@ -37,7 +37,7 @@ const columns = [
 const rowModel = createLocalRowModel({ rows, columns });
 ```
 
-The helper preserves each column's ID and value type. `createLocalRowModel` infers the row, row ID, and complete column tuple — nothing above is manually typed.
+The helper preserves each column's ID and value type. `createLocalRowModel` infers the row, row ID, and complete column tuple; nothing above is manually typed.
 
 ## Subscribe
 
@@ -52,7 +52,7 @@ const state = useSyncExternalStore(
 const snapshot = state.snapshot;
 ```
 
-`getState()` is referentially stable until the committed snapshot or observable status changes. The example goes one step further and selects `.snapshot` directly rather than the whole state — see [Snapshot & subscribe](/docs/headless/state-model) for why that's what keeps a rebuild from re-rendering the table on every slice.
+`getState()` is referentially stable until the committed snapshot or observable status changes. The example goes one step further and selects `.snapshot` directly rather than the whole state; see [Snapshot & subscribe](/docs/headless/state-model) for why that's what keeps a rebuild from re-rendering the table on every slice.
 
 ## Render an indexed range
 
@@ -80,7 +80,7 @@ const end = Math.min(snapshot.visibleRowCount, 100);
 
 ## Add UI state when needed
 
-Row selection in the example — click a row, and `aria-selected` follows — is `createGrid` plus `grid.toggleRowSelection`. Focus works the same way:
+Row selection in the example (click a row, and `aria-selected` follows) is `createGrid` plus `grid.toggleRowSelection`. Focus works the same way:
 
 ```ts
 import { createGrid } from "@pretable/core";

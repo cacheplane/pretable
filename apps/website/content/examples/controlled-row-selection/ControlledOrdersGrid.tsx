@@ -74,10 +74,6 @@ export function ControlledOrdersGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Check orders to act on them together. Mark shipped updates their status
-        and clears the checkboxes. Selecting cells leaves the checked set alone.
-      </p>
       <div
         style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}
       >
@@ -103,7 +99,7 @@ export function ControlledOrdersGrid() {
       <p
         role="status"
         aria-label="Order selection"
-        style={{ margin: "8px 0 0", fontSize: 13 }}
+        style={{ margin: "8px 0 0" }}
       >
         {selectedCount} of {orders.length} orders selected
       </p>

@@ -11,6 +11,12 @@ const column = createColumnHelper<MessageRow>();
 
 export const columns = [
   column.accessor("role", { type: "enum", header: "Role" }),
-  column.accessor("content", { type: "text", header: "Content" }),
+  column.accessor("content", {
+    type: "text",
+    header: "Content",
+    flex: 1,
+    minWidthPx: 260,
+    wrap: true,
+  }),
   column.accessor("tokens", { type: "number", header: "Tokens" }),
 ] as const;

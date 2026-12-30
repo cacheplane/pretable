@@ -1335,6 +1335,10 @@ const PRETABLE_COLUMN: readonly TypeRef[] = [
  * `grid/pretable-surface.mdx` are the pages that owe the complete list, and
  * those are the ones bound `complete: true`.
  */
+const PRETABLE_SHARED_PROPS: readonly TypeRef[] = [
+  { pkg: "react", name: "PretableSurfaceSharedProps" },
+];
+
 const SLICE_OF = (type: string, owner: string): string =>
   `Documents one slice of ${type} in narrative context; ${owner} owns the complete list.`;
 
@@ -1344,6 +1348,24 @@ const SLICE_OF = (type: string, owner: string): string =>
  * cannot slip in unbound and a deleted one cannot leave a stale entry.
  */
 const TABLES: Record<string, TableBinding> = {
+  // The two halves of `PretableSurfaceSharedProps`, split by whether
+  // `<Pretable>` takes the prop too. They share one completeness ledger, so a
+  // prop added to the surface needs a row in one of them. Which half it belongs
+  // in is checked by "the shared props table lists what both grids take".
+  "grid/api-reference.mdx#Shared props": {
+    types: PRETABLE_SHARED_PROPS,
+    complete: true,
+  },
+  "grid/api-reference.mdx#Surface props": {
+    types: PRETABLE_SHARED_PROPS,
+    complete: true,
+  },
+  "grid/api-reference.mdx#Rows mode props": {
+    types: [{ pkg: "react", name: "PretableBaseProps" }],
+    complete: false,
+    partialReason:
+      "Lists only the props `PretableBaseProps` declares itself. The rest are the shared props, in the table above it.",
+  },
   "grid/components.mdx#Textarea": {
     types: [{ pkg: "react", name: "PretableTextareaProps" }],
     complete: true,
@@ -1575,6 +1597,9 @@ const MEMBER_TABLE_OPTIONALITY: Record<string, true | string> = {
  * entry fails too.
  */
 const MEMBER_TABLE_TYPES: Record<string, true | string> = {
+  "grid/api-reference.mdx#Shared props": true,
+  "grid/api-reference.mdx#Surface props": true,
+  "grid/api-reference.mdx#Rows mode props": true,
   "grid/components.mdx#Textarea": true,
   "grid/components.mdx#Overlay scope": true,
   "grid/export.mdx#Options": true,
@@ -3660,6 +3685,34 @@ describe("docs API surface matches the generated API reports", () => {
           "it just read nothing.",
       ).toBeGreaterThan(0);
     }
+  });
+
+  test("the shared props table lists what both grids take, and the others do not", () => {
+    const { members } = report("react");
+    const names = (type: string) =>
+      new Set(members.get(type)?.map((member) => member.name));
+    const surface = names("PretableSurfaceSharedProps");
+    const pretable = names("PretableBaseProps");
+    const documented = (heading: string) => {
+      const key = `grid/api-reference.mdx#${heading}`;
+      const table = ALL_TABLES.find((candidate) => candidate.key === key);
+
+      expect(table, key).toBeDefined();
+
+      return table!.rows
+        .flatMap((row) => documentedNames(row[0] as string).names)
+        .sort();
+    };
+
+    expect(documented("Shared props")).toEqual(
+      [...surface].filter((name) => pretable.has(name)).sort(),
+    );
+    expect(documented("Surface props")).toEqual(
+      [...surface].filter((name) => !pretable.has(name)).sort(),
+    );
+    expect(documented("Rows mode props")).toEqual(
+      [...pretable].filter((name) => !surface.has(name)).sort(),
+    );
   });
 
   test("a bound member table's Type column matches the declared type", () => {

@@ -16,14 +16,15 @@ function flattenText(node: ReactNode): string {
 export function Prompt({ children }: { children: ReactNode }) {
   const text = flattenText(children).trim();
   return (
-    <aside className="my-6 rounded-md border border-rule border-l-2 border-l-accent bg-accent/8 p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-dim">
-          Prompt
-        </span>
+    <aside
+      aria-label="Prompt"
+      className="my-6 rounded-docs-card bg-surface p-4 md:p-6"
+    >
+      <div className="mb-2 flex min-h-11 items-center justify-between gap-4">
+        <p className="text-ui font-semibold text-ink">Prompt</p>
         <CopyPromptButton text={text} />
       </div>
-      <div className="whitespace-pre-wrap font-mono text-[13px] leading-[1.55] text-text-secondary">
+      <div className="whitespace-pre-wrap font-mono text-code text-secondary wrap-anywhere">
         {children}
       </div>
     </aside>

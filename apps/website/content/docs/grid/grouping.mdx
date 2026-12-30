@@ -50,7 +50,7 @@ export function OrdersGrid({ rows }: { rows: readonly Order[] }) {
 }
 ```
 
-Open a column menu and choose **Group by this column**, or drag its header into the panel — the same panel shown in the example above, already grouped by desk. Active levels appear as ordered chips. Drag a chip to reorder levels; its remove button, Delete, or Backspace ungroups it. Arrow Left and Arrow Right reorder a focused chip.
+Open a column menu and choose **Group by this column**, or drag its header into the panel, the same panel shown in the example above, already grouped by desk. Active levels appear as ordered chips. Drag a chip to reorder levels; its remove button, Delete, or Backspace ungroups it. Arrow Left and Arrow Right reorder a focused chip.
 
 The surface has `role="grid"` while ungrouped and `role="treegrid"` while grouped. The active chip strip is a `listbox`, and column actions use a `menu`. The panel consumes space inside `viewportHeight`, so enabling it does not change the surrounding bezel or page layout.
 
@@ -112,7 +112,7 @@ const rowModel = createLocalRowModel({
 
 `snapshot.rowAt(index)` and `snapshot.range(start, end)` return a discriminated `"data" | "group"` union. Group entries expose the typed group path, `childCount`, depth, and finalized aggregates. A collapsed group simply omits its descendants from the index; the snapshot never materializes a nested tree or a complete derived-row array.
 
-While grouping is active, the surface derives one tree column for the group label, twisty, and child count. Configure it with `groupColumn`; it is presentation state, not a member of the model's typed column tuple — so it is drawn, but never [copied, exported, or pasted into](/docs/grid/clipboard#group-rows). A copied group row carries its label in the leftmost column of the range instead.
+While grouping is active, the surface derives one tree column for the group label, twisty, and child count. Configure it with `groupColumn`; it is presentation state, not a member of the model's typed column tuple, so it is drawn, but never [copied, exported, or pasted into](/docs/grid/clipboard#group-rows). A copied group row carries its label in the leftmost column of the range instead.
 
 ### Check records in a group
 
@@ -127,7 +127,7 @@ Canonical date columns support `"min"`, `"max"`, and `"count"`; other values
 support `"count"`. Date extrema ignore invalid/empty values and return a
 canonical string or `null`, while every `count` remains numeric.
 `formatAggregate` receives the correlated output separately from the leaf-row
-`format` callback — the panel example above already uses it on **Shares** and
+`format` callback; the panel example above already uses it on **Shares** and
 **Market value**.
 
 When `formatAggregate` is absent, a numeric aggregate inherits the column's `numberFormat` for display and built-in clipboard output:
@@ -173,7 +173,7 @@ const weightedAverage: PretableAggregator<
 };
 ```
 
-Wired into a real column, that reducer is the only way to get a shares-weighted average onto a group row — the built-in `"avg"` preset can't do it, because it has no way to read a second field for weight. The example below puts both on the same grid so the two numbers visibly diverge, which is the actual proof the reducer works rather than a claim about it:
+Wired into a real column, that reducer is the only way to get a shares-weighted average onto a group row: the built-in `"avg"` preset can't do it, because it has no way to read a second field for weight. The example below puts both on the same grid so the two numbers visibly diverge, which is the actual proof the reducer works rather than a claim about it:
 
 <Example id="weighted-average-aggregator" />
 
@@ -181,9 +181,9 @@ Aggregates fold descendant leaf rows, never child aggregate values. By default t
 
 ## Expansion
 
-**Groups start expanded.** Grouping is an interactive act as much as a configuration one — a user drags a column into the group panel while reading their rows — and collapsing on drop would hide the data they were just looking at. Pass `initialExpansion` to choose a different policy; `{ kind: "through-depth", depth: 0 }` opens only the top level, which is the one to reach for when the grouped population is too large to draw at once.
+**Groups start expanded.** Grouping is an interactive act as much as a configuration one (a user drags a column into the group panel while reading their rows), and collapsing on drop would hide the data they were just looking at. Pass `initialExpansion` to choose a different policy; `{ kind: "through-depth", depth: 0 }` opens only the top level, which is the one to reach for when the grouped population is too large to draw at once.
 
-Below, the grid is grouped two levels deep (desk, then sector) but constructed with `{ kind: "through-depth", depth: 0 }`, so only the desk level starts open — click a twisty, or arrow onto a group row and press Arrow Right, to expand a sector and see the difference from the always-expanded grids above:
+Below, the grid is grouped two levels deep (desk, then sector) but constructed with `{ kind: "through-depth", depth: 0 }`, so only the desk level starts open. Click a twisty, or arrow onto a group row and press Arrow Right, to expand a sector and see the difference from the always-expanded grids above:
 
 <Example id="group-expansion-control" />
 
@@ -232,7 +232,7 @@ With focus on a group row, Arrow Left collapses an expanded group and Arrow Righ
 
 Sort entries order leaf rows within each group. A grouping entry's `direction` orders sibling group keys at that level. Because grouping, filters, and sort are one query, a controlled surface publishes them together through `onQueryChange` and an explicit model replaces them atomically with `rowModel.setQuery(...)`.
 
-Pretable does not currently expose tree-data input. To compare measures by row and column, use a [local pivot](/docs/grid/pretable-surface#local-pivots-and-drill-through). Whole-input totals are available through the opt-in `summaries` prop below. Grouping always derives a hierarchy from the active query and the column aggregators — as declared on the columns, or overridden per column from the [tool panel's grouping section](/docs/grid/tool-panel#the-grouping-section), which also manages the group-by levels, expansion, and the hide-grouped switch.
+Pretable does not currently expose tree-data input. To compare measures by row and column, use a [local pivot](/docs/grid/pretable-surface#local-pivots-and-drill-through). Whole-input totals are available through the opt-in `summaries` prop below. Grouping always derives a hierarchy from the active query and the column aggregators, as declared on the columns, or overridden per column from the [tool panel's grouping section](/docs/grid/tool-panel#the-grouping-section), which also manages the group-by levels, expansion, and the hide-grouped switch.
 
 ## Grand totals and summary rows
 
@@ -345,9 +345,9 @@ makes late release harmless.
 
 ## See also
 
-- [Filtering](/docs/grid/filtering) — filter operators and aggregate population.
-- [Sorting](/docs/grid/sorting) — leaf ordering and group-level direction.
-- [Number formatting](/docs/grid/number-formatting) — locale-aware leaf and aggregate values.
-- [Date formatting](/docs/grid/date-formatting) — canonical dates, date extrema, and locale-aware presentation.
-- [`<PretableSurface>`](/docs/grid/pretable-surface) — complete surface props.
-- [Grid API reference](/docs/grid/api-reference) — query, expansion, and aggregate types.
+- [Filtering](/docs/grid/filtering): filter operators and aggregate population.
+- [Sorting](/docs/grid/sorting): leaf ordering and group-level direction.
+- [Number formatting](/docs/grid/number-formatting): locale-aware leaf and aggregate values.
+- [Date formatting](/docs/grid/date-formatting): canonical dates, date extrema, and locale-aware presentation.
+- [`<PretableSurface>`](/docs/grid/pretable-surface): complete surface props.
+- [Grid API reference](/docs/grid/api-reference): query, expansion, and aggregate types.

@@ -3,7 +3,7 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Pin a view",
   description:
-    "Toggle a view’s pinned state with an icon-only button. The accessible name stays the same while aria-pressed and a visible status report the change.",
+    "Pin “Open orders” with a click, Enter or Space. The accessible name stays the same while aria-pressed and the status line report the change.",
   files: ["PinViewButton.tsx"],
-  height: 200,
+  height: 168,
 });

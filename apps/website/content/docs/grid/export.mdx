@@ -6,7 +6,7 @@ nav: Grid
 
 `serializeCsv` turns a row-model snapshot into a CSV file and `defaultSaveFile`
 delivers it to the user's disk. The button below calls exactly that pairing on a
-real grid — click it and a real `products.csv` downloads:
+real grid; click it and a real `products.csv` downloads:
 
 <Example id="export-csv" />
 
@@ -49,7 +49,7 @@ honestly. It returns `"all"` only where the grid can prove the loaded records
 are the whole matching population. Filtering that the engine did itself
 qualifies: with no `processing` prop, or with `processing.filter` set to
 anything other than `"external"`, the rows in the model are that population.
-Under external filtering it takes evidence — `resultMeta.total` must be `exact`
+Under external filtering it takes evidence: `resultMeta.total` must be `exact`
 and count no more records than the grid has loaded. Everything else is
 `"loaded"`.
 
@@ -58,10 +58,10 @@ filter knows a matching count the grid cannot re-derive from the rows it was
 handed, so an export over those rows is a window onto the result rather than
 the result, and an estimated total proves nothing either way. A `"loaded"`
 scope is exactly what puts the `unloaded-rows` omission below into the returned
-file, so hardcoding `"all"` does not make the export complete — it only stops
+file, so hardcoding `"all"` does not make the export complete; it only stops
 it saying that it isn't. See [matching totals](/docs/server-data/totals).
 
-From a `<PretableSurface>`, the same thing is one call on the grid handle —
+From a `<PretableSurface>`, the same thing is one call on the grid handle;
 this is exactly how the button above is wired:
 
 ```tsx
@@ -101,12 +101,12 @@ so the column types match. Supply your own export button and call `exportCsv`
 on the handle from `onGridReady`.
 
 With `onlySelected`, the local exporter uses the checked rows. In the default
-checkbox mode without an active Quick Filter, **an empty selection exports
+checkbox mode without an active quick filter, **an empty selection exports
 everything**. To name the exact rows, pass `rowIds`. Passing both options throws.
 
 Three props configure local exports. `csvOptions` sets defaults that a
 per-call option overrides, `onExport` replaces the serialization step and can
-return `null` to cancel, and `saveFile` replaces delivery — upload it, hand it
+return `null` to cancel, and `saveFile` replaces delivery: upload it, hand it
 to a worker, or call `defaultSaveFile(file, { name })` to keep the download and
 choose the name.
 
@@ -146,7 +146,7 @@ stub rows on a branch whose own comment says so, with no counter and no log.
 MUI's lazy-loading path emits one blank row per skeleton, so the row count looks
 right while the data is gone. Neither tells the person who clicked the button.
 
-`serializeCsv` returns `omissions` — a list of reasons the file is short, each
+`serializeCsv` returns `omissions`, a list of reasons the file is short, each
 carrying its own evidence.
 
 | `kind`             | Also carries             | Means                                        |
@@ -157,7 +157,7 @@ carrying its own evidence.
 `complete` is derived from `omissions.length === 0`, never set independently, so
 it cannot drift from the reasons. A boolean alone was the wrong shape: "is this
 complete" is an open question, and a flag has to be updated every time a new way
-to be incomplete is discovered. A union does not — a new reason is a new
+to be incomplete is discovered. A union does not: a new reason is a new
 variant, so an exhaustive `switch` becomes a compile error rather than a silently
 wrong `true`.
 
@@ -182,7 +182,7 @@ value.) Everything else is judged on the string it produced.
 That distinction is the whole design. Gating on `column.type` looks equivalent
 and is not: a row is `Record<string, unknown>`, so a string from an API sits
 happily in a column declared `number`, and its formula ships unescaped. Gating
-on the leading character instead has the opposite failure — it corrupts negative
+on the leading character instead has the opposite failure: it corrupts negative
 numbers, which is a shipped bug in Jira (`-1000` exported as `'-1000` across
 9.9.0–9.12.2) and is live in MUI X today.
 
@@ -194,7 +194,7 @@ serializeCsv({
 ```
 
 Escaping does cost something, and it is worth knowing before you leave it on.
-Inside a `text` column the trigger set catches ordinary data — `+1 555 010 0100`,
+Inside a `text` column the trigger set catches ordinary data: `+1 555 010 0100`,
 `@brianlove`, `-5 to -3` all gain a leading apostrophe. Excel hides it; pandas,
 Postgres `COPY` and `csv.reader` do not. Pass `false` for a machine-consumed
 export, or narrow the predicate as above.
@@ -223,11 +223,11 @@ preview text is exactly the downloaded text, without an invisible BOM.
 | `includeGroupRows`     | `boolean`                                   | no       | Emit group header rows, default `true`. The label goes in the file's first column; the derived group column is never exported. |
 | `includeAggregateRows` | `boolean`                                   | no       | Emit group aggregate values, default `true`.                                                                                   |
 | `columnIds`            | `readonly string[]`                         | no       | Column subset **and** order. An unknown id throws rather than narrowing the file in silence.                                   |
-| `rowIds`               | `ReadonlySet<TRowId>`                       | no       | Restrict to these data rows — how selection-only export is expressed.                                                          |
+| `rowIds`               | `ReadonlySet<TRowId>`                       | no       | Restrict to these data rows, which is how selection-only export is expressed.                                                  |
 
 `TRowId` is your grid's row-id type, not the `string | number` union. That is
 deliberate: typed against the union, a `Set<number>` on a string-id grid
-type-checked, matched nothing, and produced a header-only file — a mistyped id
+type-checked, matched nothing, and produced a header-only file: a mistyped id
 silently emptying the export, on a page whose whole subject is refusing to drop
 rows quietly.
 
@@ -236,8 +236,8 @@ rows quietly.
 The output is RFC 4180: `CRLF` line endings, minimal quoting, and inner quotes
 doubled. Quoting is minimal rather than universal because quoting every field
 destroys the one in-band convention CSV has for distinguishing `NULL` from an
-empty string — Postgres writes `NULL` as a bare empty field and an empty string
-as `""` — and it buys nothing against formula injection, which quoting has never
+empty string (Postgres writes `NULL` as a bare empty field and an empty string
+as `""`), and it buys nothing against formula injection, which quoting has never
 prevented in any spreadsheet.
 
 Values use the same precedence the grid and clipboard use: `format`, then a
@@ -247,7 +247,7 @@ canonical value plus `dateFormat`, then a compatible numeric value plus
 numeric `count` does not inherit `dateFormat`. The file therefore matches the
 screen. Note the consequence: a grouped number
 like `1,234.57` contains the delimiter, so it is quoted, so Excel imports it as
-text and the column will not sum. That is the cost of honouring a format you
+text and the column will not sum. That is the cost of honoring a format you
 configured.
 
 A localized date in CSV is presentation text, not input to Pretable's strict
@@ -262,7 +262,7 @@ That is chosen over `showSaveFilePicker` for one decisive reason: `<a download>`
 has **no user-activation requirement**, so it still works after an `await`, while
 the picker is transient-activation-gated and throws once any asynchronous work
 has happened. Chrome's own guidance is to open the picker _before_ doing the
-work — which would make the user name a file before knowing whether the export
+work, which would make the user name a file before knowing whether the export
 succeeded.
 
 Filenames are sanitized for Windows, macOS and Linux at once, because everything
@@ -272,10 +272,12 @@ diverges between Windows and POSIX on trailing ones.
 
 ## Next
 
-<Card title="Excel export" href="/docs/grid/excel-export">
-  Keep numbers and dates typed in a single worksheet for a local table or pivot.
-</Card>
-
-<Card title="Clipboard" href="/docs/grid/clipboard">
-  Cmd+C copy, which shares this page's formatting pipeline.
-</Card>
+<CardGroup>
+  <Card title="Excel export" href="/docs/grid/excel-export">
+    Keep numbers and dates typed in a single worksheet for a local table or
+    pivot.
+  </Card>
+  <Card title="Clipboard" href="/docs/grid/clipboard">
+    Cmd+C copy, which shares this page's formatting pipeline.
+  </Card>
+</CardGroup>

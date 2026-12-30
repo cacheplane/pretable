@@ -16,11 +16,10 @@ export function StatusTonesExample() {
       aria-label="Status tones"
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 120px), 1fr))",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 100px), 1fr))",
         gap: 20,
         margin: 0,
         padding: 20,
-        fontSize: 13,
       }}
     >
       {states.map(({ tone, label }) => (

@@ -12,10 +12,9 @@ describe("CodeBlock", () => {
     );
     const button = screen.getByRole("button", { name: /copy/i });
     expect(button).toBeInTheDocument();
-    // Not floating over the code: the header bar contains both the button
-    // and (when present) the filename, as a single row above the code — see
-    // the design doc's "copy moves into the header bar" decision.
-    expect(button.className).not.toContain("absolute");
+    // Not floating over the code: one row above it holds both.
+    expect(button.closest("[data-code-header]")).not.toBeNull();
+    expect(button.closest("pre")).toBeNull();
   });
 
   it("writes raw to clipboard on click", async () => {
@@ -80,13 +79,13 @@ describe("CodeBlock", () => {
     // reason.
     const header = screen
       .getByRole("button", { name: /copy/i })
-      .closest("div")!;
+      .closest("[data-code-header]")!;
     expect(header).toHaveTextContent(/^tsx/i);
   });
 
   it("keeps the header bar, without a tag, for a language that names nothing", () => {
-    // A `text` fence has no language to report; "TEXT" would be the empty bar
-    // again with extra ink. Copy still needs somewhere to live that isn't
+    // A `text` fence has no language to report; printing "text" would be the
+    // empty bar again with extra ink. Copy still needs somewhere to live that isn't
     // floating over the code, so the bar itself stays.
     render(
       <CodeBlock raw="hello" language="text">
@@ -95,6 +94,6 @@ describe("CodeBlock", () => {
     );
     const copy = screen.getByRole("button", { name: /copy/i });
     expect(copy).toBeInTheDocument();
-    expect(copy.closest("div")!).not.toHaveTextContent(/text/i);
+    expect(copy.closest("[data-code-header]")!).not.toHaveTextContent(/text/i);
   });
 });

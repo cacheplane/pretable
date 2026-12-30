@@ -3,7 +3,7 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "Mark a task done",
   description:
-    "Toggle completion directly in the cell and inspect the saved boolean.",
+    "Click the checkbox, or focus the cell and press Enter or Space. Each toggle saves at once.",
   files: ["BooleanEditingGrid.tsx"],
-  height: 340,
+  height: 292,
 });

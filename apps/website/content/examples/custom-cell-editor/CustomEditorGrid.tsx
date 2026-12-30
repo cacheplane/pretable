@@ -14,12 +14,6 @@ export function CustomEditorGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Edit Priority for Draft proposal, choose High, and press Enter to see a
-        rejected save. Choose Medium or Low to retry. Enter/Shift+Enter save
-        down/up; Tab/Shift+Tab save right/left. Escape cancels before saving.
-        Leaving the field saves in place.
-      </p>
       <PretableSurface<Task>
         ariaLabel="Tasks"
         columns={columns}

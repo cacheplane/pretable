@@ -10,4 +10,5 @@ export default defineExample({
     "response-events-to-chat-rows.ts",
     "scripted-response.ts",
   ],
+  height: 344,
 });

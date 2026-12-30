@@ -26,7 +26,7 @@ class FiringIO {
 // has to be stubbed for the emitted inline style to be meaningful. Real
 // stickiness is asserted in a browser by apps/website/e2e/smoke.spec.ts.
 const VIEWPORT_WIDTH = 1240;
-const NOTE_WIDTH = 240;
+const NOTE_WIDTH = 176;
 
 describe("ColumnLayoutGrid", () => {
   const original = globalThis.IntersectionObserver;

@@ -47,18 +47,22 @@ test("every docs page fits a phone viewport", async ({ page }) => {
 
   for (const path of PAGES) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
-    const m = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
-    }));
-    if (m.scrollWidth > m.innerWidth) {
-      offenders.push(`${path}: ${m.scrollWidth}px > ${m.innerWidth}px`);
+    // The phone the bug was found on, then the narrowest width we support.
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 664 });
+      const m = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      if (m.scrollWidth > m.clientWidth) {
+        offenders.push(`${path} at ${width}px: ${m.scrollWidth}px`);
+      }
     }
   }
 
   expect(
     offenders,
-    `docs pages scrolling horizontally at 390px:\n${offenders.join("\n")}`,
+    `docs pages scrolling horizontally:\n${offenders.join("\n")}`,
   ).toEqual([]);
   // Guard the guard: if the page list ever comes back empty, the loop above
   // asserts nothing and this test passes on nothing.

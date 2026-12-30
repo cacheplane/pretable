@@ -1,10 +1,10 @@
 ---
-title: Quick Filter
+title: Quick filter
 description: "Filter a local grid by displayed text across approved columns. Combine it with column filters and compare matching totals with all rows."
 nav: Grid
 ---
 
-Type `Q2 $20` to see the three second-quarter orders worth **$20** each. Quick Filter looks for both terms in the same row. The matching total drops to **$60** while the five West orders still total **$160**.
+Type `Q2 $20` to see the three second-quarter orders worth **$20** each. Quick filter looks for both terms in the same row. The matching total drops to **$60** while the five West orders still total **$160**.
 
 <Example id="quick-filter" />
 
@@ -32,7 +32,7 @@ A row must pass the [column filters](/docs/grid/filtering) and contain **every t
 - Only displayed, approved, filterable data columns participate, including pinned and offscreen columns. Hidden columns, folded children, checkbox controls, headers, groups, totals and unfinished edits contribute no text.
 - The count covers matching data records before grouping and collapse. Collapsing a group leaves the count and [matching summary](/docs/grid/grouping#grand-totals-and-summary-rows) intact. Find visits cells in the expanded results.
 
-## Enable Quick Filter
+## Enable quick filter
 
 Pass an explicit grant to `<Pretable>` or `<PretableSurface>` with local rows. Supply all authorized records and let the grid filter them. Prefiltering the array would also change **All rows**.
 
@@ -126,7 +126,7 @@ Typing applies after 200 ms of quiet. **Enter** or leaving the field submits imm
 | **Quick filter couldn’t update**                   | Check the grant and text providers. Correct the problem and choose **Retry**, or clear the text.            |
 | **Use up to 512 characters and 32 distinct terms** | Shorten the text. The length limit counts UTF-16 code units. The grid rejects an oversized request in full. |
 
-Quick Filter needs complete local input. It stays hidden for manual windows, partial data, unknown or estimated totals, mismatched counts, external sorting or filtering, managed remote data, pivot output and drill-through. Clear Quick Filter before opening Pivot. No rows are fetched.
+Quick filter needs complete local input. It stays hidden for manual windows, partial data, unknown or estimated totals, mismatched counts, external sorting or filtering, managed remote data, pivot output and drill-through. Clear quick filter before opening Pivot. No rows are fetched.
 
 A committed filter updates matching engine summaries. Server-supplied matching totals are unavailable while text is active. Checked IDs survive filtering. [Selected CSV export](/docs/grid/export) includes only qualifying selections. [Excel export](/docs/grid/excel-export#authorize-the-report) requires approval for every effective filter dependency, including a `computed` entry for each custom `getText` or row-aware `format` callback.
 

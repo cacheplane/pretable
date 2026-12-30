@@ -4,7 +4,7 @@ import { forwardRef } from "react";
 import type { PretableButtonProps } from "@pretable/react";
 
 /**
- * Replaces the kit's labelled actions. Preserve native props and the ref so
+ * Replaces the kit's labeled actions. Preserve native props and the ref so
  * the grid's handlers, accessible names, anchoring and focus still work.
  */
 export const BrandButton = forwardRef<HTMLButtonElement, PretableButtonProps>(

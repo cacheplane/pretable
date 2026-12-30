@@ -31,12 +31,7 @@ export function PasteValidationGrid() {
   };
 
   return (
-    <div style={{ fontSize: 13 }}>
-      <p style={{ margin: "0 0 12px" }}>
-        Click the text box, select all with Cmd/Ctrl+A, then copy with
-        Cmd/Ctrl+C. Click the first Quantity cell and press Cmd/Ctrl+V. In the
-        initial sample, only 24 is valid; the other quantities stay unchanged.
-      </p>
+    <div>
       <label
         htmlFor={clipboardId}
         style={{ display: "block", marginBottom: 4 }}
@@ -54,10 +49,7 @@ export function PasteValidationGrid() {
           width: "100%",
           boxSizing: "border-box",
           fontFamily: "monospace",
-          fontSize: 13,
           resize: "vertical",
-          border: "1px solid var(--pt-border-color, #888)",
-          borderRadius: 4,
           padding: 8,
           marginBottom: 8,
         }}
@@ -133,7 +125,7 @@ export function PasteValidationGrid() {
           {result.rejected.map((cell) => (
             <li key={`${cell.rowId}:${cell.columnId}`}>
               {rows.find((row) => row.id === cell.rowId)?.product ?? cell.rowId}
-              : “{cell.raw}” —{" "}
+              : “{cell.raw}”.{" "}
               {cell.message ??
                 (cell.reason === "not-editable"
                   ? "This cell is read-only"

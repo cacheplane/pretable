@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { cx } from "../../ui/cx";
 import { isNavKey, nextTabIndex } from "./rovingTabs";
 
 /**
@@ -22,7 +23,7 @@ import { isNavKey, nextTabIndex } from "./rovingTabs";
  * this component it has been through `MdxRenderer`'s `figure` → `Figure` →
  * `Pre` → `CodeBlock` chain, all of which are server components. React
  * renders them on the server and serialises the *output*, so what arrives
- * here is `<figure className="my-6 …"><CodeSurface filename language raw …/>
+ * here is `<figure className="…"><CodeSurface filename language raw …/>
  * </figure>` — read out of the real Flight payload for `/docs/streaming`, not
  * assumed. `data-language` sits on the `<code>` node several levels below,
  * and never on the child's own props, so every tab fell back to `tab N`.
@@ -102,10 +103,14 @@ export function CodeGroup({ children }: { children: ReactNode }) {
   if (panels.length === 0) return null;
 
   return (
-    <div className="my-6 rounded-md border border-rule">
+    <div
+      className="my-6 overflow-hidden rounded-code border border-rule bg-surface"
+      data-code-group=""
+    >
       <div
         role="tablist"
-        className="flex border-b border-rule font-mono text-[11px]"
+        aria-label="Code samples"
+        className="flex gap-1 overflow-x-auto p-1.5 font-mono text-[13px]"
       >
         {panels.map((p, i) => (
           <button
@@ -125,7 +130,12 @@ export function CodeGroup({ children }: { children: ReactNode }) {
             }}
             onKeyDown={(e) => onKeyDown(e, i)}
             onClick={() => select(i)}
-            className={`px-3 py-2 uppercase tracking-[0.1em] ${i === active ? "text-accent" : "text-text-secondary"}`}
+            className={cx(
+              "min-h-11 shrink-0 cursor-pointer rounded-pill px-4 whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
+              i === active
+                ? "bg-accent-tint text-ink"
+                : "text-muted hover:bg-surface-hover hover:text-ink",
+            )}
           >
             {codeIdentity(p) ?? `tab ${i + 1}`}
           </button>

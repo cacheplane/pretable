@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { compileMDX } from "next-mdx-remote/rsc";
 import rehypePrettyCode from "rehype-pretty-code";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 import { describe, expect, it, vi } from "vitest";
 
+import { CODE_THEME } from "../../../../lib/docs/code-theme";
 import { docsMdxComponents } from "../MdxRenderer";
 
 // Renders through the real compile pipeline (compileMDX + rehype-pretty-code
@@ -23,10 +24,7 @@ async function renderFence(source: string) {
     options: {
       mdxOptions: {
         remarkPlugins: [remarkGfm],
-        rehypePlugins: [
-          rehypeSlug,
-          [rehypePrettyCode, { theme: "github-light" }],
-        ],
+        rehypePlugins: [rehypeSlug, [rehypePrettyCode, { theme: CODE_THEME }]],
       },
     },
     components: docsMdxComponents,
@@ -55,7 +53,7 @@ describe("docsMdxComponents (fence rendering)", () => {
     expect(document.querySelectorAll("figure")).toHaveLength(1);
     const header = screen
       .getByRole("button", { name: /copy/i })
-      .closest("div")!;
+      .closest("[data-code-header]")!;
     expect(header).toHaveTextContent(/^css/i);
   });
 
@@ -92,7 +90,7 @@ describe("docsMdxComponents (fence rendering)", () => {
     );
     const header = screen
       .getByRole("button", { name: /copy/i })
-      .closest("div")!;
+      .closest("[data-code-header]")!;
     expect(header).toHaveTextContent(/^brand\.css/);
     expect(header.textContent).not.toMatch(/brand\.css\s*css/i);
   });
@@ -100,5 +98,47 @@ describe("docsMdxComponents (fence rendering)", () => {
   it("highlights the fence's actual code", async () => {
     await renderFence(["```ts", "export const answer = 42;", "```"].join("\n"));
     expect(screen.getByText(/answer/)).toBeInTheDocument();
+  });
+});
+
+describe("docsMdxComponents (headings and tables)", () => {
+  it("links a heading to itself without changing its name", async () => {
+    await renderFence("## `createGrid` options");
+    const heading = screen.getByRole("heading", { name: "createGrid options" });
+    expect(heading).toHaveAttribute("id", "creategrid-options");
+    expect(within(heading).getByRole("link")).toHaveAttribute(
+      "href",
+      "#creategrid-options",
+    );
+  });
+
+  it("labels each cell with its column and keeps table semantics", async () => {
+    await renderFence(
+      ["| Name | Type |", "| --- | --- |", "| `rows` | `Row[]` |"].join("\n"),
+    );
+    // Written-out roles: API reference pages change `display` on phones, which
+    // drops the native ones.
+    const table = screen.getByRole("table");
+    expect(table).toHaveAttribute("role", "table");
+    expect(within(table).getByRole("rowheader")).toHaveTextContent("rows");
+    expect(within(table).getByRole("rowheader")).toHaveAttribute(
+      "data-label",
+      "Name",
+    );
+    expect(within(table).getByRole("cell")).toHaveAttribute(
+      "data-label",
+      "Type",
+    );
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
+    expect(
+      screen.getByRole("region", { name: "Table: Name, Type" }),
+    ).toContainElement(table);
+  });
+
+  it("keeps inline code's text intact around custom property names", async () => {
+    await renderFence("Set `var(--pretable-bg-header)` first.");
+    expect(document.querySelector("p code")?.textContent).toBe(
+      "var(--pretable-bg-header)",
+    );
   });
 });

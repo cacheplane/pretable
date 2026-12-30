@@ -30,15 +30,15 @@ export function PasteGeometryGrid() {
         clipboardText.current = event.clipboardData.getData("text/plain");
       }}
     >
-      <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Select the block below, copy it, then click a cell or drag a range in
-        the grid and paste. A single cell writes the block once; select{" "}
-        <strong>Symbol + Qty across the first 4 rows</strong> (an exact multiple
-        of the 2x2 block) to see it tile; anchor on the last row to see the
-        overflow clipped, reported, and appended as a new row.
-      </p>
-      <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 16,
+          alignItems: "flex-start",
+        }}
+      >
+        <div style={{ flex: "1 1 300px", minWidth: 0 }}>
           <PretableSurface<Position>
             ariaLabel="Positions"
             columns={columns}
@@ -107,7 +107,7 @@ export function PasteGeometryGrid() {
         <div style={{ flex: "0 0 190px" }}>
           <label
             htmlFor="paste-geometry-clipboard"
-            style={{ display: "block", fontSize: 12, marginBottom: 4 }}
+            style={{ display: "block", marginBottom: 4 }}
           >
             2x2 TSV block to copy
           </label>
@@ -119,14 +119,13 @@ export function PasteGeometryGrid() {
               width: "100%",
               height: 56,
               fontFamily: "monospace",
-              fontSize: 13,
               resize: "none",
               boxSizing: "border-box",
             }}
           />
         </div>
       </div>
-      <p style={{ margin: "8px 0 0", fontSize: 13 }} data-testid="paste-status">
+      <p style={{ margin: "8px 0 0" }} data-testid="paste-status">
         <code>{status}</code>
       </p>
     </div>

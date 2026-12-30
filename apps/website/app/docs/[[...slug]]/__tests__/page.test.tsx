@@ -14,9 +14,21 @@ vi.mock("../../../components/docs/mdx/Example", () => ({
   Example: () => <div data-testid="example-stub" />,
 }));
 
-import Page, { generateMetadata } from "../page";
+import { docsNav } from "../../_nav";
+import Page, { generateMetadata, generateStaticParams } from "../page";
 
 describe("docs catch-all page", () => {
+  it("prerenders every page in the sidebar", () => {
+    const paths = generateStaticParams().map(
+      ({ slug }) => `/docs/${slug.join("/")}`,
+    );
+    expect(paths).toContain("/docs/getting-started");
+    expect(paths).toContain("/docs/grid/filtering");
+    expect(paths).toEqual(
+      docsNav.flatMap(({ items }) => items.map(({ href }) => href)),
+    );
+  });
+
   it("renders frontmatter title for empty slug", async () => {
     const ui = await Page({
       params: Promise.resolve({ slug: undefined }),
@@ -72,7 +84,7 @@ describe("docs catch-all page", () => {
     ]);
   });
 
-  it("renders a section root as one visible and structured breadcrumb item", async () => {
+  it("renders a section root as one structured breadcrumb item, under Docs", async () => {
     const params = Promise.resolve({ slug: ["grid"] });
     const ui = await Page({ params });
     const { container } = render(ui as React.ReactElement);
@@ -92,7 +104,35 @@ describe("docs catch-all page", () => {
         item: "https://pretable.ai/docs/grid",
       },
     ]);
-    expect(container.querySelector("header p")?.textContent).toBe("Grid");
-    expect(container.querySelector('header p [aria-hidden="true"]')).toBeNull();
+    const visible = container.querySelector('nav[aria-label="Breadcrumb"]');
+    expect(visible?.textContent).toBe("DocsGrid");
+  });
+
+  it("folds the page's sections and links to its source", async () => {
+    const params = Promise.resolve({ slug: ["grid", "filtering"] });
+    const { container } = render(
+      (await Page({ params })) as React.ReactElement,
+    );
+    const links = container.querySelectorAll(
+      'details nav[aria-label="On this page"] a',
+    );
+    expect(links[0]).toHaveAttribute("href", "#column-config");
+    expect(
+      screen.getByRole("link", { name: "Edit this page on GitHub" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/cacheplane/pretable/edit/main/apps/website/content/docs/grid/filtering.mdx",
+    );
+  });
+
+  it("leaves the fold off an API reference, which has its own index", async () => {
+    const params = Promise.resolve({ slug: ["grid", "api-reference"] });
+    const { container } = render(
+      (await Page({ params })) as React.ReactElement,
+    );
+    expect(container.querySelector("details")).toBeNull();
+    expect(
+      screen.getByRole("navigation", { name: "Reference sections" }),
+    ).toBeInTheDocument();
   });
 });

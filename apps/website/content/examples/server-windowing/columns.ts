@@ -31,7 +31,8 @@ export const columns: PretableColumn<Order>[] = [
   {
     id: "customer",
     header: "Customer",
-    widthPx: 150,
+    flex: 1,
+    minWidthPx: 150,
     filterable: false,
     sortable: false,
   },

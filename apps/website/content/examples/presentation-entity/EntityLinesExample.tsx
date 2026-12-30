@@ -12,7 +12,6 @@ export function EntityLinesExample() {
         gap: 20,
         margin: 0,
         padding: 20,
-        fontSize: 13,
       }}
     >
       <div>

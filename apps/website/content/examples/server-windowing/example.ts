@@ -3,7 +3,8 @@ import { defineExample } from "../../../lib/docs/examples/define";
 export default defineExample({
   title: "A hundred rows at a time, out of four hundred and eighty",
   description:
-    "The grid holds one block of 100 orders and scrolls over all 480. When the viewport runs off the loaded window the grid says so through telemetry, the next block is fetched, and the block it replaces is dropped — so the dataset position climbs while the row count in memory does not.",
+    "Scroll to the bottom and keep going. The grid asks for the next 100 orders and drops the last block, so the position climbs and the rows in memory do not.",
   files: ["WindowedGrid.tsx", "columns.ts", "fetch-rows.ts"],
-  height: 460,
+  height: 376,
+  compactHeight: 436,
 });

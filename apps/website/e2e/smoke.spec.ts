@@ -10,14 +10,15 @@ import {
   columnParts,
   columnSelectors,
   dragResizeHandle,
-  openDrawer,
   openFilterMenu,
   scrollViewportTo,
   toggleCheckbox,
   waitForDocsReady,
   waitForGridReady,
+  waitForHomeReady,
   waitForStablePosition,
 } from "./helpers";
+import { SITE_TITLE, TAGLINE } from "../lib/positioning";
 import { routes } from "../lib/seo/routes";
 import { parseSitemapXml } from "../scripts/generate-sitemap";
 
@@ -109,6 +110,9 @@ test.describe("crawler-visible SEO output", () => {
 
   for (const { path, schemaType } of [
     { path: "/", schemaType: "WebPage" },
+    { path: "/agents", schemaType: "WebPage" },
+    { path: "/streaming", schemaType: "WebPage" },
+    { path: "/compare", schemaType: "WebPage" },
     { path: "/bench", schemaType: "WebPage" },
     { path: "/docs/grid/filtering", schemaType: "TechArticle" },
   ] as const) {
@@ -189,22 +193,25 @@ test("publishes the App Router favicon metadata", async ({ page, request }) => {
   expect(errors).toEqual([]);
 });
 
-test("landing renders grid + control bar + drawer handle; drawer opens", async ({
+test("landing scrolls from the hero to the footer; docs resolve", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  await expect(page).toHaveTitle("pretable");
+  await expect(page).toHaveTitle(SITE_TITLE);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TAGLINE);
 
+  // The hero grid is the only one at load; the rest mount near the viewport.
   await expect(page.locator("[data-pretable-scroll-viewport]")).toBeVisible({
     timeout: 10_000,
   });
+  await waitForHomeReady(page);
 
-  await expect(page.locator("[data-testid='drawer-handle']")).toBeVisible();
-
-  // Click handle → drawer opens
-  await openDrawer(page);
-  await expect(page.getByText(/built in bend, or\./i)).toBeVisible();
+  // An ordinary page: the footer is reached by scrolling to it.
+  const footer = page.getByRole("link", { name: "MIT licensed" });
+  await expect(footer).not.toBeInViewport();
+  await footer.scrollIntoViewIfNeeded();
+  await expect(footer).toBeInViewport();
 
   // /docs still resolves
   const docsResponse = await page.goto("/docs", {
@@ -225,36 +232,50 @@ test("landing renders grid + control bar + drawer handle; drawer opens", async (
   expect(pasteDocs?.status()).toBe(200);
 });
 
-test("docs brand link returns to drawer when it was last open", async ({
+test("the skip link moves the Tab order past the header", async ({
   page,
+  browserName,
 }) => {
+  // Safari's Tab stops at fields only; Option-Tab stops at links too.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
   await page.goto("/");
-  // Open the drawer via the bottom handle.
-  await openDrawer(page);
-
-  // Navigate to /docs via the in-drawer /docs link.
-  await page
-    .getByTestId("drawer-shell")
-    .getByRole("link", { name: "/docs", exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/docs/);
-
-  // Click brand → should land back on / with drawer open.
-  await page.getByRole("link", { name: /pretable\.ai/i }).click();
-  await expect(page).toHaveURL(/\/#receipts$/);
-  await expect(page.locator("html")).toHaveAttribute("data-drawer", "open");
+  await waitForHomeReady(page);
+  await page.keyboard.press(tab);
+  await expect(
+    page.getByRole("link", { name: "Skip to content" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#site-content$/);
+  await page.keyboard.press(tab);
+  await expect(
+    page.getByRole("main").getByRole("link", { name: "Get started" }).first(),
+  ).toBeFocused();
 });
 
-test("docs brand link goes to bare grid when drawer was never opened", async ({
+test("a missing docs page keeps the docs menu and claims no address", async ({
   page,
 }) => {
-  await page.goto("/docs");
-  await page.getByRole("link", { name: /pretable\.ai/i }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator("html")).toHaveAttribute("data-drawer", "closed");
+  const response = await page.goto("/docs/no-such-page");
+  expect(response?.status()).toBe(404);
+  await waitForDocsReady(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Page not found",
+  );
+  await expect(page).toHaveTitle("Page not found | pretable");
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
 });
 
-test("hero shows the live portfolio: ticks/s, streaming analyst text, no row drift", async ({
+test("the logo leads from docs back to the home page", async ({ page }) => {
+  await page.goto("/docs");
+  await page
+    .getByRole("banner")
+    .getByRole("link", { name: "pretable", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TAGLINE);
+});
+
+test("hero shows the live portfolio: activity tiers, streaming analyst text, no row drift", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -264,11 +285,15 @@ test("hero shows the live portfolio: ticks/s, streaming analyst text, no row dri
     page.getByRole("grid", { name: /portfolio positions/i }),
   ).toBeVisible({ timeout: 10_000 });
 
-  // Control bar advertises the market stream in ticks/s.
-  await expect(page.getByText(/ticks\/s/i).first()).toBeVisible();
+  // The control bar offers the three tiers.
+  for (const tier of ["Calm", "Active", "Volatile"]) {
+    await expect(page.getByRole("radio", { name: tier })).toBeVisible();
+  }
 
-  // The AI Analyst column streams wrapped commentary in: a known phrase appears.
-  await expect(page.getByText(/single-name guardrail/i)).toBeVisible({
+  // The book opens with some notes written, so the column is never blank...
+  await expect(page.getByText(/single-name guardrail/i)).toBeVisible();
+  // ...and the AI Analyst column streams wrapped commentary in after that.
+  await expect(page.getByText(/no case for adding/i)).toBeVisible({
     timeout: 12_000,
   });
 
@@ -681,7 +706,7 @@ test("showcase: scale grid virtualizes; column layout resizes + resets", async (
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await openDrawer(page);
+  await waitForHomeReady(page);
 
   // --- Scale section: scroll into view, grid mounts, counter proves virtualization ---
   await page.locator("#scale").scrollIntoViewIfNeeded();
@@ -781,7 +806,7 @@ test("showcase: scale grid virtualizes; column layout resizes + resets", async (
 
   // Every box in ONE evaluate, so the whole comparison describes a single
   // layout frame. Read box-by-box it did not: this section lazy-mounts and the
-  // drawer scrolls smoothly, so a relayout landing between two round-trips
+  // page scrolls smoothly, so a relayout landing between two round-trips
   // would be compared against a scrollport edge measured before it, and the 2px
   // tolerances below are far tighter than the ~31px relayout that section does.
   const measure = async () =>
@@ -912,7 +937,7 @@ test("showcase: rejected write keeps the grid and banners; refetch recovers", as
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await openDrawer(page);
+  await waitForHomeReady(page);
 
   await page.locator("#rejected-writes").scrollIntoViewIfNeeded();
   const grid = page.getByRole("grid", {
@@ -991,7 +1016,7 @@ test("keyboard focus scrolls the viewport into view (vertical, jump, right-pin)"
   test.slow();
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await openDrawer(page);
+  await waitForHomeReady(page);
 
   const mod = process.platform === "darwin" ? "Meta" : "Control";
 
@@ -1170,7 +1195,7 @@ test("showcase: dropping into the right-pinned group pins the column", async ({
   // is read from the engine array, so it only stays in step with the rendered
   // order while that array is grouped [left..., unpinned..., right...].
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await openDrawer(page);
+  await waitForHomeReady(page);
   await page.locator("#column-layout").scrollIntoViewIfNeeded();
 
   const layout = page.locator("#column-layout");
@@ -1190,32 +1215,30 @@ test("showcase: dropping into the right-pinned group pins the column", async ({
   expect(before.map((h) => h.colIndex)).toEqual(before.map((_, i) => i + 1));
   expect(before.at(-1)).toMatchObject({ id: "note", pinned: "right" });
 
-  // Drag "sector" onto the trailing half of the right-pinned "note" — inside
+  // Drag "name" onto the trailing half of the right-pinned "note" — inside
   // the group, so it lands there and takes the pin. WebKit only engages
   // pointer capture once the pointer has traversed intermediate positions.
   //
-  // Settling is best-effort: this section lazy-mounts and the drawer scrolls
+  // Settling is best-effort: this section lazy-mounts and the page scrolls
   // smoothly, so the source is remeasured for each bounded grab attempt. The
   // ghost proves engagement; only then is the narrow destination measured.
-  const sectorHeader = columnParts(layout, "sector").header;
-  await waitForStablePosition(sectorHeader);
+  const nameHeader = columnParts(layout, "name").header;
+  await waitForStablePosition(nameHeader);
 
   const ghost = page.locator("[data-pretable-reorder-ghost]");
   let grabbed = false;
   for (let attempt = 0; attempt < 3 && !grabbed; attempt += 1) {
-    const sector = await sectorHeader.boundingBox();
-    if (!sector) continue;
-    const y = sector.y + sector.height / 2;
-    const grabX = sector.x + sector.width / 2;
+    const name = await nameHeader.boundingBox();
+    if (!name) continue;
+    const y = name.y + name.height / 2;
+    const grabX = name.x + name.width / 2;
     await page.mouse.move(grabX, y);
     await page.mouse.down();
     await page.mouse.move(grabX + 12, y, { steps: 3 });
     grabbed = (await ghost.count()) > 0;
     if (!grabbed) await page.mouse.up();
   }
-  expect(grabbed, "reorder drag did not engage on the sector header").toBe(
-    true,
-  );
+  expect(grabbed, "reorder drag did not engage on the name header").toBe(true);
 
   const note = await columnParts(layout, "note").header.boundingBox();
   if (!note) await page.mouse.up();
@@ -1225,10 +1248,10 @@ test("showcase: dropping into the right-pinned group pins the column", async ({
   await page.mouse.move(note.x + note.width - 6, dropY, { steps: 10 });
   await page.mouse.up();
 
-  await expect.poll(async () => (await headers()).at(-1)?.id).toBe("sector");
+  await expect.poll(async () => (await headers()).at(-1)?.id).toBe("name");
   const after = await headers();
   expect(after.map((h) => h.colIndex)).toEqual(after.map((_, i) => i + 1));
-  expect(after.at(-1)).toMatchObject({ id: "sector", pinned: "right" });
+  expect(after.at(-1)).toMatchObject({ id: "name", pinned: "right" });
   expect(after.at(-2)).toMatchObject({ id: "note", pinned: "right" });
 });
 
@@ -1241,7 +1264,7 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
   // coordinates but compared against content offsets, which put the indicator
   // — and the drop — a scroll-distance away from the cursor.
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await openDrawer(page);
+  await waitForHomeReady(page);
   await page.locator("#column-layout").scrollIntoViewIfNeeded();
 
   const layout = page.locator("#column-layout");
@@ -1266,7 +1289,7 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
   expect(scrolledTo).toBeGreaterThan(60);
 
   // A drag is driven by raw coordinates, so the page has to stop moving before
-  // they are measured — the drawer animates open and the section is still
+  // they are measured — the page is still scrolling and the section is still
   // settling, and a box measured mid-flight puts the pointerdown on empty space
   // (or another row) and the gesture silently never starts.
   //
@@ -1274,8 +1297,8 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
   // and undo the very horizontal scroll under test. `waitForStablePosition`
   // polls `boundingBox()`, which does not scroll — the grab loop below already
   // depends on that being true in this same scrolled state.
-  const sectorHeader = columnParts(layout, "sector").header;
-  await waitForStablePosition(sectorHeader, { timeout: 10_000 });
+  const weightHeader = columnParts(layout, "weight").header;
+  await waitForStablePosition(weightHeader, { timeout: 10_000 });
 
   // Settling is best-effort, so prove the premise survived it rather than
   // assuming: if the scroll were undone, every assertion below would still pass
@@ -1284,7 +1307,7 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
     Math.abs((await viewport.evaluate((el) => el.scrollLeft)) - scrolledTo),
   ).toBeLessThanOrEqual(1);
 
-  // Grab "sector" and drag it onto the left half of "weight". Grabbing is the
+  // Grab "weight" and drag it onto the left half of "dayPnl". Grabbing is the
   // fragile half — a header is flanked by a 22px funnel slot and a 4px resize
   // strip, so coordinates measured a frame too early press one of those and
   // start a resize instead — so it is re-measured and retried until the ghost
@@ -1293,7 +1316,7 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
   let grabbed = false;
   let y = 0;
   for (let attempt = 0; attempt < 3 && !grabbed; attempt += 1) {
-    const box = await sectorHeader.boundingBox();
+    const box = await weightHeader.boundingBox();
     if (!box) continue;
     y = box.y + box.height / 2;
     const grabX = box.x + box.width / 2;
@@ -1305,20 +1328,23 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
     grabbed = (await ghost.count()) > 0;
     if (!grabbed) await page.mouse.up();
   }
-  expect(grabbed, "reorder drag did not engage on the sector header").toBe(
+  expect(grabbed, "reorder drag did not engage on the weight header").toBe(
     true,
   );
 
   // Positions hold still for the rest of the gesture, so measure the target now.
   const before = await headerBoxes();
-  const targetCol = before.find((b) => b.id === "weight");
+  const targetCol = before.find((b) => b.id === "dayPnl");
   expect(targetCol).toBeTruthy();
   if (!targetCol) return;
+  // Not already where the drop would leave it, or the last line proves nothing.
+  const order = before.map((h) => h.id);
+  expect(order.indexOf("weight")).toBeGreaterThan(order.indexOf("dayPnl"));
 
   const cursorX = targetCol.left + 20;
   await page.mouse.move(cursorX, y, { steps: 10 });
 
-  // The indicator marks the boundary the cursor is nearest — "weight"'s left
+  // The indicator marks the boundary the cursor is nearest — "dayPnl"'s left
   // edge — in screen coordinates, not a scroll-distance away from it.
   const indicator = await layout
     .locator("[data-pretable-reorder-drop-indicator]")
@@ -1331,5 +1357,5 @@ test("showcase: column reorder drops where the indicator points, scrolled sidewa
   // ...and the column lands on exactly that boundary.
   const after = await headerBoxes();
   const ids = after.map((b) => b.id);
-  expect(ids.indexOf("sector")).toBe(ids.indexOf("weight") - 1);
+  expect(ids.indexOf("weight")).toBe(ids.indexOf("dayPnl") - 1);
 });

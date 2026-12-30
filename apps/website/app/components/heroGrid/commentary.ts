@@ -3,78 +3,101 @@ import type { PositionFlag } from "./types";
 export interface CommentaryScript {
   symbol: string;
   flag: PositionFlag;
-  /** Sentence chunks streamed in order, ~1 per Phase-2 commentary event. */
+  /** Sentences, streamed in order. */
   chunks: string[];
+  /** Written before the demo opens, so the column is never blank. */
+  opening?: true;
 }
 
 /**
- * Pre-authored analyst notes keyed by symbol. Synthetic and illustrative.
- * Chunked at sentence boundaries so streaming changes row height a handful of
- * times per holding (controlled cadence), not per character.
+ * Scripted analyst notes. Synthetic and illustrative: each one is about the
+ * invented position and never about the company. The weights they quote are the
+ * roster's own, which a unit test recomputes. Streaming whole sentences changes
+ * a row's height once or twice, not once per word.
  */
 export const COMMENTARY: CommentaryScript[] = [
   {
     symbol: "NVDA",
     flag: "trim",
-    chunks: [
-      "Up on hyperscaler capex headlines.",
-      " Position now 8.4% of book — above the 7% single-name guardrail.",
-    ],
-  },
-  {
-    symbol: "PFE",
-    flag: "hold",
-    chunks: [
-      "Trial readout miss reported minutes ago.",
-      " Dividend + pipeline thesis intact; drawdown inside the 1.5σ band.",
-    ],
+    opening: true,
+    chunks: ["Now 16% of the book, above the 7% single-name guardrail."],
   },
   {
     symbol: "MSFT",
     flag: "watch",
-    chunks: [
-      "Correlates 0.71 with NVDA.",
-      " Combined AI-compute exposure 15.3% — watch if trimming into the same theme.",
-    ],
-  },
-  {
-    symbol: "TSLA",
-    flag: "watch",
-    chunks: [
-      "Recovered intraday but red vs cost basis.",
-      " Beta to book is 1.8 — largest single contributor to today's vol.",
-    ],
-  },
-  {
-    symbol: "XOM",
-    flag: "hold",
-    chunks: [
-      "Tracking crude + sector rotation.",
-      " Unrealized still positive; no action vs target weight.",
-    ],
+    opening: true,
+    chunks: ["Moves with NVDA. Together they are 26% of the book."],
   },
   {
     symbol: "META",
-    flag: "watch",
+    flag: "risk",
+    opening: true,
     chunks: [
-      "Momentum strong into the print.",
-      " Options skew rich; size is already at the model cap.",
+      "Down on the day and through its stop level. A person should review it before the close.",
+    ],
+  },
+  {
+    symbol: "V",
+    flag: "hold",
+    opening: true,
+    chunks: ["Low volatility. It steadies the technology names."],
+  },
+  {
+    symbol: "AVGO",
+    flag: "hold",
+    chunks: [
+      "Up with the other chip names.",
+      " Already 9% of the book, so there is no case for adding.",
+    ],
+  },
+  {
+    symbol: "AAPL",
+    flag: "hold",
+    chunks: [
+      "Little changed today.",
+      " Technology is 54% of the book, so no adds here.",
+    ],
+  },
+  {
+    symbol: "AMZN",
+    flag: "hold",
+    chunks: [
+      "Up on the day.",
+      " At 5% of the book it still has room under the limit.",
     ],
   },
   {
     symbol: "JPM",
     flag: "hold",
-    chunks: [
-      "Net-interest-income guide reaffirmed.",
-      " Defensive ballast for the book; hold at weight.",
-    ],
+    chunks: ["Quiet session.", " Close to its target weight. No action."],
   },
   {
     symbol: "UNH",
     flag: "risk",
     chunks: [
-      "Headline risk on a regulatory probe.",
-      " Flagged for review — drawdown breached the 2σ stop band.",
+      "Down more than most of the book today.",
+      " Flagged for a person to review.",
+    ],
+  },
+  {
+    symbol: "XOM",
+    flag: "hold",
+    chunks: ["Up on the day.", " One of two energy names. No action."],
+  },
+  {
+    symbol: "TSLA",
+    flag: "watch",
+    chunks: [
+      "Down on the day.",
+      " One of the two most volatile positions, so size stays small.",
+    ],
+  },
+  {
+    symbol: "PFE",
+    flag: "watch",
+    chunks: [
+      "The largest faller in the book today.",
+      " Under 2% of assets, so the effect is small.",
     ],
   },
 ];

@@ -14,7 +14,8 @@ const columns: PretableColumn<Row>[] = [
     header: "Task title",
     type: "text",
     editable: true,
-    widthPx: 240,
+    flex: 1,
+    minWidthPx: 240,
   },
 ];
 
@@ -25,10 +26,6 @@ export function TextEditingGrid() {
 
   return (
     <div>
-      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Double-click the task title to rename it. Enter or Tab saves; Escape
-        cancels the draft.
-      </p>
       <PretableSurface
         ariaLabel="Task title editing"
         columns={columns}
@@ -47,7 +44,7 @@ export function TextEditingGrid() {
       <p
         role="status"
         aria-label="Saved task title"
-        style={{ margin: "12px 0 0", fontSize: 13, overflowWrap: "anywhere" }}
+        style={{ margin: "12px 0 0", overflowWrap: "anywhere" }}
       >
         Saved value: <code>{JSON.stringify(rows[0]?.title)}</code>
       </p>

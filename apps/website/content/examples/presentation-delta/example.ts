@@ -5,5 +5,6 @@ export default defineExample({
   description:
     "Positive, negative, and zero changes use the same currency formatter while PretableDelta reads the raw value for direction.",
   files: ["DeltaDirectionsExample.tsx"],
-  height: 240,
+  height: 120,
+  compactHeight: 188,
 });

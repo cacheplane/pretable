@@ -3,16 +3,18 @@ import { Children, isValidElement, type ReactNode } from "react";
 export function Steps({ children }: { children: ReactNode }) {
   const items = Children.toArray(children).filter(isValidElement);
   return (
-    <ol className="my-6 flex flex-col gap-4 border-l border-rule pl-6">
-      {items.map((c, i) => (
-        <li key={i} className="relative">
+    // `list-none` removes the list from Safari's accessibility tree without the
+    // role. The marker is hidden because the list already conveys position.
+    <ol className="my-6 flex list-none flex-col gap-7 p-0" role="list">
+      {items.map((item, i) => (
+        <li className="flex gap-4" key={i}>
           <span
             aria-hidden="true"
-            className="absolute -left-[34px] top-0 flex h-6 w-6 items-center justify-center rounded-full border border-rule bg-bg-card font-mono text-[11px] text-text-secondary"
+            className="flex size-7 shrink-0 items-center justify-center rounded-input bg-accent-tint text-caption font-semibold text-ink"
           >
             {i + 1}
           </span>
-          {c}
+          <div className="min-w-0 flex-1">{item}</div>
         </li>
       ))}
     </ol>
@@ -27,9 +29,11 @@ export function Step({
   children: ReactNode;
 }) {
   return (
-    <div>
-      <h4 className="font-display text-[15px] text-text-primary">{title}</h4>
-      <div className="mt-1 text-[14px] text-text-secondary">{children}</div>
-    </div>
+    <>
+      <p className="text-[18px] leading-7 font-semibold text-ink">{title}</p>
+      <div className="mt-2 text-secondary [&>:first-child]:mt-0">
+        {children}
+      </div>
+    </>
   );
 }

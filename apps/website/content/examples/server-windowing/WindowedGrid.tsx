@@ -163,14 +163,12 @@ export function WindowedGrid() {
 
   return (
     <div>
-      <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
+      <p role="status" style={{ margin: "0 0 8px" }}>
         Window starts at dataset row{" "}
         <code data-testid="window-start">{loaded.start}</code> ·{" "}
         <code data-testid="loaded-rows">{loaded.rows.length}</code> rows loaded
         · <code data-testid="fetched-rows">{fetchedRows}</code> rows fetched
-        since this grid mounted. Scroll to the bottom and keep going: the
-        position climbs and the fetch count climbs, while what is in memory does
-        not.
+        since this grid mounted.
       </p>
       <PretableSurface<Order>
         ariaLabel="Orders"

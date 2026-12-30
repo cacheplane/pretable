@@ -1,14 +1,14 @@
-# Pretable
+# pretable
 
 [![CI](https://github.com/cacheplane/pretable/actions/workflows/ci.yml/badge.svg)](https://github.com/cacheplane/pretable/actions/workflows/ci.yml)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14015/badge)](https://www.bestpractices.dev/projects/14015)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb.svg)](./LICENSE)
 
-Pretable is a React data grid for teams rendering live, high-signal data: a
-portfolio cockpit where prices tick beside an AI analyst's streaming commentary,
-agent transcripts, eval results, support queues, and other workflows that mix
-dense numbers with wrapped, variable-height text where fixed-height rows break
-down.
+pretable is the data grid for agents. It is a React grid for teams rendering
+live, high-signal data: a portfolio cockpit where prices tick beside an AI
+analyst's streaming commentary, agent transcripts, eval results, support queues,
+and other workflows that mix dense numbers with wrapped, variable-height text
+where fixed-height rows break down.
 
 It focuses on wrapped text, variable row heights, column virtualization,
 streaming-compatible updates, keyboard/selection primitives, and a small public
@@ -16,7 +16,7 @@ API that can grow without enterprise-grid ceremony.
 
 ## Status
 
-Pretable is pre-1.0. The public packages are intentionally narrow while the
+pretable is pre-1.0. The public packages are intentionally narrow while the
 engine hardens:
 
 - `@pretable/react`: React components and hooks.
@@ -101,16 +101,17 @@ export function Queue() {
 For lower-level rendering, selection, keyboard navigation, custom cells, and
 measured row heights, use `usePretable` from `@pretable/react`.
 
-## Why Pretable
+## Why pretable
 
 Most grids are strongest when rows are compact, uniform, and human-entered.
 AI products often have the opposite shape: long text, unstable row heights,
 streaming responses, nested metadata, and high-frequency inspection workflows.
 
-Pretable is built around that shape:
+pretable is built around that shape:
 
-- Live numbers and streaming AI narrative coexist in one grid — ticking prices
-  beside wrapped, variable-height analyst text, with no row drift.
+- Live numbers and streaming AI narrative coexist in one grid: ticking prices
+  beside wrapped, variable-height analyst text, with no content jump while
+  scrolling in our benchmark.
 - Variable-height rows and wrapped content are first-class.
 - Column virtualization is part of the proof surface, not a later add-on.
 - Sorting, filtering, focus, copy, and selection live in a framework-neutral
@@ -121,22 +122,39 @@ Pretable is built around that shape:
 
 ## Evidence
 
-Milestone benchmark summaries live in `status/milestones/` and are committed so
-they resolve in every checkout.
+Benchmark results are committed in `status/milestones/`, so they resolve in every
+checkout. The most recent run with all four grids is from August 2026: 3,000 rows
+and 40 columns with three columns of wrapped text, in Chromium on one 10-core
+machine, with pretable 0.10.0.
 
-- `2026-05-01-h1-satisfied.hypotheses.json`: wrapped-text scroll benchmark with
-  16 ms Pretable median `frame_p95`, zero row-height error, zero blank gaps, and
-  zero long tasks.
-- `2026-05-01-interaction-comprehensive.hypotheses.json`: sort, filter, scroll,
-  and interaction hypotheses satisfied across the non-streaming proof surface.
-- `2026-05-01-s3-column-virtualization.hypotheses.json`: 2,500 rows x 500
-  columns with 160 peak DOM nodes and no blank-gap frames.
-- `2026-05-01-streaming-revalidated.hypotheses.json`: streaming update
-  validation where Pretable's strongest current wedge is row stability.
+- [`2026-08-16-s2-comparative-pinned.json`](./status/milestones/2026-08-16-s2-comparative-pinned.json):
+  scrolling.
+- [`2026-08-16-s2-mount-and-interaction.json`](./status/milestones/2026-08-16-s2-mount-and-interaction.json):
+  first render, sorting and filtering.
 
-The honest current framing: non-streaming wrapped-text and interaction claims
-are strong; streaming is implemented and measured, but some comparative
-streaming hypotheses remain directional rather than fully satisfied.
+Where pretable led:
+
+- It had the lowest and steadiest scroll frame time, 16.7 ms at the 95th
+  percentile in all 14 runs. TanStack Table matched that in 5 of its 14 runs.
+- Its content did not jump while scrolling. TanStack's jumped 592 px.
+
+Where it was level or behind:
+
+- TanStack Table sorted and filtered in about half the time, and rendered first.
+  MUI X was level with pretable or slightly ahead on sorting and filtering.
+- pretable's row heights were off by 4 px at the 95th percentile. TanStack's were
+  exact, and MUI X's were off by 1.1 px.
+- Streaming updates ran level with AG Grid Community in
+  [May 2026](./status/milestones/2026-05-09-b2-s5-s7-cross-validation.hypotheses.json).
+  Both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over
+  budget, and pretable had one in a typical run.
+
+The scroll comparison with MUI X is not like for like. Its Community package shows
+at most 100 rows to a page, so it scrolled 100 rows where the others scrolled
+3,000, and it has no pinned columns.
+
+The same tables, with the method and the older runs, are at
+[pretable.ai/bench](https://pretable.ai/bench).
 
 ### Reading comparative evidence
 
@@ -146,7 +164,7 @@ recording the resolved version of each package it measured through. The harness
 writes it from the installed manifests; it is never typed by hand.
 
 When a comparator moves on and a committed number has not been re-measured, the
-artifact says so in `adapterVersions.superseded` — the numbers still stand for
+artifact says so in `adapterVersions.superseded`. The numbers still stand for
 the versions named in the same block. Every comparative file measured before
 2026-08-11 is currently marked this way: they were taken against
 `ag-grid-community` 33.3.2 and `@mui/x-data-grid` 7.29.13, and the tree has
