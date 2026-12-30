@@ -102,6 +102,15 @@
   --pretable-seam-color: var(--pt-rule);
 }
 
+/* Do not remove without fixing the grid packages first: this prevents a hang in
+   WebKit. grid.css gives a cell's validation error `line-height: normal`, which
+   WebKit rounds to 18px for Hanken Grotesk at 14px, while the text's Range,
+   which the row is measured from, is 18.24px. The row then grows without end.
+   e2e/editor-kit.spec.ts fails in WebKit if this goes. */
+[data-pretable-edit-error] {
+  line-height: 1.35;
+}
+
 *,
 *::before,
 *::after {
