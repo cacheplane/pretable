@@ -1,5 +1,6 @@
 /* global document, requestAnimationFrame -- Chromium only */
 import { createElement, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   createColumnHelper,
@@ -12,13 +13,15 @@ import "../packages/ui/grid.css";
 // Time to the first frame with the right checkbox and count. This includes
 // scheduler waits, unlike the engine's per-turn CPU measurements.
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-async function until(predicate, stage) {
-  const start = performance.now();
-  do {
+async function until(predicate, stage, start) {
+  for (;;) {
     await frame();
-    if (predicate()) return performance.now();
-  } while (performance.now() - start < 60_000);
-  throw Error("Missing " + stage);
+    const correct = predicate();
+    const end = performance.now();
+    if (end - start > 60_000)
+      throw Error("Missing " + stage + " after " + (end - start) + " ms");
+    if (correct) return end;
+  }
 }
 
 globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
@@ -46,29 +49,34 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
     c.accessor("desk", { type: "number" }),
     c.accessor("id", { type: "number" }),
   ];
-  const source =
-    ownership === "model"
-      ? {
-          model: createLocalRowModel({
+  let source;
+  function mount() {
+    // Both owners construct their model inside the initial measurement.
+    source =
+      ownership === "model"
+        ? {
+            model: createLocalRowModel({
+              rows,
+              columns: schema,
+              query,
+              initialExpansion,
+            }),
+          }
+        : {
             rows,
-            columns: schema,
+            columns: schema.map(({ id, type }) => ({
+              id,
+              header: id,
+              type,
+              widthPx: 140,
+            })),
+            getRowId: (row) => row.id,
             query,
+            onQueryChange: () => {},
             initialExpansion,
-          }),
-        }
-      : {
-          rows,
-          columns: schema.map(({ id, type }) => ({
-            id,
-            header: id,
-            type,
-            widthPx: 140,
-          })),
-          getRowId: (row) => row.id,
-          query,
-          onQueryChange: () => {},
-          initialExpansion,
-        };
+          };
+    root.render(createElement(Orders));
+  }
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -80,6 +88,7 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
   let proposals = 0;
   const controlled = ownership === "rows";
   let publish;
+  let firstDecision;
   function Orders() {
     const [data, setData] = useState(source);
     publish = setData;
@@ -111,8 +120,10 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
       rowSelectionColumn: {
         enabled: true,
         ...(!legacy && {
-          eligibility: ({ row }) =>
-            row.held ? { eligible: false, reason: "On hold" } : true,
+          eligibility: ({ row }) => {
+            firstDecision ??= performance.now();
+            return row.held ? { eligible: false, reason: "On hold" } : true;
+          },
         }),
         groupSelection: {
           scope: "matching",
@@ -125,6 +136,7 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
   }
   async function cancelGroup() {
     // Cancel from the rendered control while the first large job is live.
+    const start = performance.now();
     group().click();
     await Promise.resolve();
     const cancel = Array.from(
@@ -140,7 +152,7 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
       throw Error("No cancellable group progress");
     cancel.click();
     if (!legacy) return;
-    await until(() => !grid.checkedRows.busy, "cancelled group");
+    await until(() => !grid.checkedRows.busy, "cancelled group", start);
     await frame();
     if (
       proposals ||
@@ -172,7 +184,19 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
         box.disabled === !allowed.size;
       hostWait = 0;
       const start = performance.now();
-      await invoke();
+      let settleStart = start;
+      if (["initial", "hold", "release", "filter"].includes(action)) {
+        // The rows owner builds its local model during render and applies
+        // saved records in a layout effect. Flush only source publications.
+        // The first rule can run inside the commit. Start the deadline there
+        // or at flush return, whichever comes first. Async work stays timed.
+        firstDecision = undefined;
+        flushSync(invoke);
+        settleStart = firstDecision ?? performance.now();
+      } else {
+        // Include the complete gesture, including synchronous processing.
+        await invoke();
+      }
       const end = await until(
         () => {
           const checks = grid?.checkedRows;
@@ -189,11 +213,15 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
           );
         },
         policy + " " + action,
+        settleStart,
       );
       const ms = end - start;
+      const setupMs = settleStart - start;
       samples.push({
         action,
         ms,
+        setupMs,
+        settleMs: ms - setupMs,
         hostWait,
         frameExcludingHostMs: ms - hostWait,
       });
@@ -209,7 +237,7 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
       )
         throw Error("Selection expanded a closed group");
     }
-    await measure("initial", () => root.render(createElement(Orders)));
+    await measure("initial", mount);
     if (sparse) {
       await measure("blocked", () => {
         group().click();
@@ -272,10 +300,11 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
       await measureEligibility();
       return samples;
     }
-    root.render(createElement(Orders));
+    flushSync(mount);
     await until(
       () => grid && container.querySelector("[data-pretable-group-row]"),
       "collapsed West",
+      performance.now(),
     );
     if (!group()) throw Error("No group checkbox");
     await cancelGroup();
@@ -287,6 +316,7 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
           group()?.getAttribute("aria-checked") === String(checked) &&
           grid.checkedRows?.checked === (checked ? count : 0),
         "checked count",
+        start,
       );
       if (container.querySelectorAll("[data-pretable-group-row]").length !== 1)
         throw Error("Selection expanded a closed group");
@@ -298,6 +328,6 @@ globalThis.groupFrame = async function (count, ownership, policy = "legacy") {
   } finally {
     root.unmount();
     container.remove();
-    source.model?.dispose();
+    source?.model?.dispose();
   }
 };

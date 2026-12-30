@@ -65,26 +65,39 @@ try {
               expected,
             );
           else assert.equal(samples.length, 4);
-          assert(
-            samples.every(
-              ({ action, ms, hostWait, frameExcludingHostMs }) =>
-                Number.isFinite(ms) &&
-                ms >= hostWait &&
-                (policy === "legacy" ||
-                  frameExcludingHostMs === ms - hostWait) &&
-                (ownership === "rows" &&
-                ![
-                  "initial",
-                  "cancel",
-                  "blocked",
-                  "hold",
-                  "release",
-                  "filter",
-                ].includes(action)
-                  ? hostWait > 0
-                  : hostWait === 0),
-            ),
-          );
+          for (const sample of samples) {
+            const {
+              action,
+              ms,
+              hostWait,
+              setupMs,
+              settleMs,
+              frameExcludingHostMs,
+            } = sample;
+            const sourceChange = [
+              "initial",
+              "hold",
+              "release",
+              "filter",
+            ].includes(action);
+            const proposal =
+              !sourceChange && action !== "cancel" && action !== "blocked";
+            assert(Number.isFinite(ms) && ms >= hostWait);
+            assert(
+              ownership === "rows" && proposal ? hostWait > 0 : hostWait === 0,
+            );
+            if (policy === "legacy") continue;
+            assert.equal(frameExcludingHostMs, ms - hostWait);
+            assert(
+              Number.isFinite(setupMs) && setupMs >= 0,
+              "Missing source setup time",
+            );
+            if (action === "initial") assert(setupMs > 0);
+            if (!sourceChange)
+              assert.equal(setupMs, 0, "A command cannot deduct setup time");
+            assert.equal(settleMs, ms - setupMs);
+            assert(settleMs >= hostWait && settleMs <= 60_000);
+          }
           console.log(
             "First correct frame",
             JSON.stringify({ count, ownership, policy, samples }),
