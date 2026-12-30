@@ -20,6 +20,8 @@ import type {
 export interface SourceOrderKey<TRowId extends PretableRowId> {
   readonly rowId: TRowId;
   readonly sourceOrder: number;
+  /** Only reused slots need a birth revision. Reorders preserve this value. */
+  readonly joinedRevision?: number;
 }
 
 export interface RowRecord<

@@ -1,3 +1,4 @@
+import type { PretableCheckedRowsValue } from "./group-selection/use-checked-rows";
 import type {
   PretableGroupId,
   PretableIndexedFocusRef,
@@ -153,6 +154,8 @@ export interface PretableSurfaceState<
    * instead; flattening either one to ids is what this slice exists to avoid.
    */
   rowSelection?: PretableRowSelectionState<TRowId>;
+  /** Echo a matching selection proposal, or use null for controlled empty. */
+  checkedRows?: PretableCheckedRowsValue | null;
   /**
    * The three layout slices address DRAWN columns, so they are typed with
    * {@link PretableSurfaceInteractionColumnId} — schema ids plus the two

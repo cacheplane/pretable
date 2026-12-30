@@ -38,6 +38,7 @@ import findDemo from "../../../content/examples/find/demo";
 import firstGridDemo from "../../../content/examples/first-grid/demo";
 import gridLevelRenderersDemo from "../../../content/examples/grid-level-renderers/demo";
 import groupExpansionControlDemo from "../../../content/examples/group-expansion-control/demo";
+import groupSelectionDemo from "../../../content/examples/group-selection/demo";
 import groupingPanelDemo from "../../../content/examples/grouping-panel/demo";
 import headlessCustomRendererDemo from "../../../content/examples/headless-custom-renderer/demo";
 import headlessDistinctValuesDemo from "../../../content/examples/headless-distinct-values/demo";
@@ -118,6 +119,7 @@ export const exampleDemos: Partial<Record<ExampleId, ComponentType>> = {
   "first-grid": firstGridDemo,
   "grid-level-renderers": gridLevelRenderersDemo,
   "group-expansion-control": groupExpansionControlDemo,
+  "group-selection": groupSelectionDemo,
   "grouping-panel": groupingPanelDemo,
   "headless-custom-renderer": headlessCustomRendererDemo,
   "headless-distinct-values": headlessDistinctValuesDemo,

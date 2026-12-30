@@ -2346,6 +2346,25 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
     // (undocumented)
     readonly visibleRowCount: number;
     // @internal
+    readonly ɵgroupSelection?: {
+        readonly identity: object;
+        readonly model: object;
+        readonly revision: number;
+        joinedRevision(id: TRowId): number | undefined;
+        readonly capacity: number;
+        readonly depth: number;
+        readonly visibleTotal: number;
+        visibleGroups(): Iterable<PretableGroupId>;
+        slotOf(rowId: TRowId): number | undefined;
+        idAt(slot: number): TRowId | undefined;
+        matches(slot: number): boolean;
+        ancestors(slot: number): readonly PretableGroupId[];
+        visible(slot: number): boolean;
+        expanded(groupId: PretableGroupId): boolean;
+        total(groupId?: PretableGroupId): number;
+        matchingSlots(groupId?: PretableGroupId, enter?: (ancestors: readonly PretableGroupId[]) => void): Iterable<number>;
+    };
+    // @internal
     ɵhasSourceRow?(rowId: TRowId): boolean;
     // @internal
     readonly ɵquickFilterScope?: object;

@@ -348,6 +348,10 @@ export function Pretable<TRow extends PretableRow = PretableRow, TRowId extends 
 } & ({
     readonly quickFilter: true;
 } | {
+    readonly rowSelectionColumn: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["rowSelectionColumn"]> & {
+        readonly groupSelection: PretableGroupSelection;
+    };
+} | {
     readonly selectionStatistics: NonNullable<PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"]>;
 } | {
     readonly find: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["find"];
@@ -442,6 +446,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     // (undocumented)
     messages?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["messages"];
     // (undocumented)
+    onCheckedRowsChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onCheckedRowsChange"];
+    // (undocumented)
     onCollapsedColumnGroupIdsChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onCollapsedColumnGroupIdsChange"];
     // (undocumented)
     onColumnOrderChange?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["onColumnOrderChange"];
@@ -479,6 +485,8 @@ export interface PretableBaseProps<TRow extends PretableRow = PretableRow, TRowI
     rowSelectionColumn?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["rowSelectionColumn"];
     // (undocumented)
     selectionStatistics?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["selectionStatistics"];
+    // (undocumented)
+    state?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["state"];
     // (undocumented)
     summaries?: PretableSurfaceSharedProps<TRow, TRowId, TColumns>["summaries"];
     // (undocumented)
@@ -624,6 +632,60 @@ export interface PretableCheckboxProps extends Omit<ButtonHTMLAttributes<HTMLBut
     checked: boolean | "mixed";
     onCheckedChange: (next: boolean) => void;
     site?: PretableSite;
+}
+
+// @public
+export interface PretableCheckedRows<Id extends PretableRowId> {
+    // (undocumented)
+    readonly busy: boolean;
+    // (undocumented)
+    readonly checked: number;
+    readonly collapsed: number;
+    // (undocumented)
+    group(groupId: PretableGroupId): {
+        readonly checked: number;
+        readonly total: number;
+    };
+    // (undocumented)
+    readonly ids: ReadonlySet<Id>;
+    readonly matching: number;
+    // (undocumented)
+    readonly reportRevision: number;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly scope: PretableGroupSelection;
+    readonly total: number;
+    // (undocumented)
+    readonly value: PretableCheckedRowsValue;
+}
+
+// @public
+export interface PretableCheckedRowsChange<Id extends PretableRowId> {
+    // (undocumented)
+    readonly action: {
+        readonly kind: "matching";
+        readonly groupId?: PretableGroupId;
+    } | {
+        readonly kind: "leaf";
+        readonly rowId: Id;
+    } | {
+        readonly kind: "replace" | "add" | "clear";
+    };
+    // (undocumented)
+    readonly previousRevision: number;
+    // (undocumented)
+    readonly reportRevision: number;
+    // (undocumented)
+    readonly scope: PretableGroupSelection;
+    // (undocumented)
+    readonly value: PretableCheckedRowsValue;
+}
+
+// @public
+export interface PretableCheckedRowsValue {
+    // (undocumented)
+    readonly __pretableCheckedRows: never;
 }
 
 // @public
@@ -1462,6 +1524,18 @@ export type PretableGroupRow<TColumns> = { readonly [TColumnId in ColumnIdOf<TCo
         readonly aggregates: PretableAggregatesFor<TColumns>;
         readonly expanded: boolean;
     }; }[ColumnIdOf<TColumns>];
+
+// @public
+export interface PretableGroupSelection {
+    // (undocumented)
+    readonly coverage: "complete";
+    // (undocumented)
+    readonly generation: number;
+    // (undocumented)
+    readonly owner: string;
+    // (undocumented)
+    readonly scope: "matching";
+}
 
 // @public
 export interface PretableHeaderRenderInput<TRow extends object = PretableRow, TColumn = PretableColumn<TRow & PretableRow>> {
@@ -3105,6 +3179,8 @@ export type PretableRemoteSurfaceProps<Row extends object, Columns extends reado
     readonly saveFile?: (file: PretableCsvFile) => void | Promise<void>;
     readonly remoteExport?: Omit<PretableRemoteExportOptions, "idempotencyKey">;
     readonly state?: never;
+    readonly rowSelectionColumn?: never;
+    readonly onCheckedRowsChange?: never;
     readonly dataState?: never;
     readonly initialExpansion?: never;
     readonly aggregateFilteredRows?: never;
@@ -3447,6 +3523,25 @@ export interface PretableRowModelSnapshot<TRow extends object, TRowId extends Pr
     // (undocumented)
     readonly visibleRowCount: number;
     // @internal
+    readonly ɵgroupSelection?: {
+        readonly identity: object;
+        readonly model: object;
+        readonly revision: number;
+        joinedRevision(id: TRowId): number | undefined;
+        readonly capacity: number;
+        readonly depth: number;
+        readonly visibleTotal: number;
+        visibleGroups(): Iterable<PretableGroupId>;
+        slotOf(rowId: TRowId): number | undefined;
+        idAt(slot: number): TRowId | undefined;
+        matches(slot: number): boolean;
+        ancestors(slot: number): readonly PretableGroupId[];
+        visible(slot: number): boolean;
+        expanded(groupId: PretableGroupId): boolean;
+        total(groupId?: PretableGroupId): number;
+        matchingSlots(groupId?: PretableGroupId, enter?: (ancestors: readonly PretableGroupId[]) => void): Iterable<number>;
+    };
+    // @internal
     ɵhasSourceRow?(rowId: TRowId): boolean;
     // @internal
     readonly ɵquickFilterScope?: object;
@@ -3768,6 +3863,10 @@ export interface PretableSurfaceFocusState<TRowId extends PretableRowId = string
 
 // @public
 export type PretableSurfaceGrid<TRow extends object, TRowId extends PretableRowId, TColumns> = PretableReactGrid<TRow, TRowId, TColumns> & {
+    readonly checkedRows: PretableCheckedRows<TRowId> | undefined;
+    readonly toggleMatchingGroup: (groupId: PretableGroupId) => void;
+    readonly toggleAllMatching: () => void;
+    readonly clearChecks: () => void;
     readonly openExcelExport: ExcelCommand["openExcelExport"];
     readonly scrollToRow: (rowId: TRowId) => void;
     readonly exportCsv: (options?: PretableCsvOptions<TRowId> & {
@@ -3866,6 +3965,16 @@ export interface PretableSurfaceMessages {
     groupChildCountLabel?: (args: {
         childCount: number;
         scope: "all" | "loaded";
+    }) => string;
+    groupSelectionLabel?: (args: {
+        part: "group" | "leaf" | "all" | "clear" | "count" | "description" | "status" | "progress" | "busy" | "cancel" | "cancelled" | "limit" | "empty" | "omitted" | "settled" | "none";
+        name?: string;
+        action?: "add" | "replace";
+        checked?: number;
+        total?: number;
+        matching?: number;
+        collapsed?: number;
+        remove?: boolean;
     }) => string;
     historyAction?: (args: {
         direction: "undo" | "redo";
@@ -4188,6 +4297,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
     hideGroupedColumns?: boolean;
     locale?: PretableLocale;
     messages?: PretableSurfaceMessages;
+    onCheckedRowsChange?: (change: PretableCheckedRowsChange<TRowId>) => void;
     onCollapsedColumnGroupIdsChange?: (next: readonly string[]) => void;
     // (undocumented)
     onColumnOrderChange?: (next: readonly PretableSurfaceInteractionColumnId<TColumns>[]) => void;
@@ -4253,6 +4363,7 @@ export interface PretableSurfaceSharedProps<TRow extends PretableRow = PretableR
 export interface PretableSurfaceState<TRowId extends PretableRowId = string, TColumns = readonly {
     readonly id: string;
 }[]> {
+    checkedRows?: PretableCheckedRowsValue | null;
     // (undocumented)
     columnOrder?: readonly PretableSurfaceInteractionColumnId<TColumns>[];
     // (undocumented)
@@ -4432,6 +4543,7 @@ export type RowOf<TModel> = TModel extends {
 export interface RowSelectionColumnConfig {
     // (undocumented)
     enabled: true;
+    groupSelection?: PretableGroupSelection;
     // (undocumented)
     headerCheckbox?: boolean;
     // (undocumented)

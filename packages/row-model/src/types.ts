@@ -112,6 +112,32 @@ export interface PretableRowModelSnapshot<
   readonly ɵquickFilterScope?: object;
   /** Membership in the authorized input before filtering or expansion. @internal */
   ɵhasSourceRow?(rowId: TRowId): boolean;
+  /** Complete local identities and committed matches before expansion. @internal */
+  readonly ɵgroupSelection?: {
+    /** Stable across disclosure changes only while rows and query are unchanged. */
+    readonly identity: object;
+    readonly model: object;
+    readonly revision: number;
+    /** Detect removal and reinsertion even across skipped snapshots. */
+    joinedRevision(id: TRowId): number | undefined;
+    readonly capacity: number;
+    readonly depth: number;
+    readonly visibleTotal: number;
+    visibleGroups(): Iterable<PretableGroupId>;
+    slotOf(rowId: TRowId): number | undefined;
+    idAt(slot: number): TRowId | undefined;
+    matches(slot: number): boolean;
+    /** Innermost first, also for filtered records. */
+    ancestors(slot: number): readonly PretableGroupId[];
+    visible(slot: number): boolean;
+    expanded(groupId: PretableGroupId): boolean;
+    total(groupId?: PretableGroupId): number;
+    /** Invoke enter before the first slot of each innermost matching group. */
+    matchingSlots(
+      groupId?: PretableGroupId,
+      enter?: (ancestors: readonly PretableGroupId[]) => void,
+    ): Iterable<number>;
+  };
 
   rowAt(index: number): PretableVisibleRow<TRow, TRowId, TColumns> | undefined;
   /**

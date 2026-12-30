@@ -399,3 +399,13 @@ export function getPinnedRightCellStyle(
     zIndex: 1,
   };
 }
+
+/** The matching table places the planned offsets from the leading inline edge. */
+export function inlinePosition(
+  style: CSSProperties,
+  logical: boolean,
+): CSSProperties {
+  if (!logical) return style;
+  const { left, ...rest } = style;
+  return { ...rest, insetInlineStart: left };
+}

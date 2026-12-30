@@ -1,8 +1,10 @@
+import { slotVectorGet } from "./slot-vector";
 import type { PretableSummaryScope } from "./summary-types";
 import type { PretableRowId } from "./column-types";
 import {
   compareWithSortKeys,
   filterVerdict,
+  hasLocalAuthority,
   type CompiledQuery,
 } from "./compiled-query";
 import { orderedRowEntry } from "./ordered-row-entry";
@@ -17,6 +19,8 @@ import {
   isExpanded,
   nearestVisible,
   parentGroup,
+  rowPassesFilterInGroupIndex,
+  type GroupNode,
   visibleCount,
   visibleDataCount,
   visibleIndexOf,
@@ -31,6 +35,7 @@ import type {
 import {
   createMembership,
   setMembershipBit,
+  testMembershipBit,
   type MembershipBitset,
 } from "./membership-bitset";
 import { createCandidateOrderStatisticTree } from "./persistent/order-statistic-tree";
@@ -161,6 +166,113 @@ function dataRef<TRowId extends PretableRowId>(
   return Object.freeze({ kind: "data", rowId });
 }
 
+// A gesture can outlive a disclosure change. Comparing these opaque tokens
+// does not retain either revision through the token.
+const membershipIdentities = new WeakMap<object, WeakMap<object, object>>();
+
+function membershipIdentity(rows: object, plan: object) {
+  let plans = membershipIdentities.get(rows);
+  if (!plans) membershipIdentities.set(rows, (plans = new WeakMap()));
+  let identity = plans.get(plan);
+  if (!identity) plans.set(plan, (identity = Object.freeze({})));
+  return identity;
+}
+
+/** Separate from the renderer's dense flat-only slot contract. */
+function selectionIndex<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  root: RevisionRoot<TRow, TRowId, TColumns>,
+  model: object,
+): PretableRowModelSnapshot<TRow, TRowId, TColumns>["ɵgroupSelection"] {
+  if (!hasLocalAuthority(root.queryPlan)) return undefined;
+  const grouped = getGroupIndex(root.visible);
+  const idAt = (slot: number) => slotVectorGet(root.recordsBySlot, slot)?.rowId;
+  const matches = (slot: number) => {
+    if (!grouped) return testMembershipBit(root.visibleSlots, slot);
+    const id = idAt(slot);
+    return id !== undefined && rowPassesFilterInGroupIndex(grouped, id);
+  };
+  const expanded = (groupId: PretableGroupId) =>
+    !!grouped && isExpanded(grouped, groupId, root.expansion.default);
+  const path = (id: PretableGroupId | undefined) => {
+    const ids: PretableGroupId[] = [];
+    while (id !== undefined) {
+      ids.push(id);
+      id = grouped?.groups.get(id)?.parentGroupId;
+    }
+    return ids;
+  };
+  const ancestors = (slot: number) => {
+    const id = idAt(slot);
+    return path(id !== undefined ? grouped?.rowParents.get(id) : undefined);
+  };
+
+  // The measured children tree omits zero-match branches. Walk only those
+  // children and the filtered leaf trees, independent of disclosure state.
+  function* visit(
+    group: GroupNode<TRow, TRowId, TColumns>,
+    enter?: (ids: readonly PretableGroupId[]) => void,
+  ): IterableIterator<number> {
+    if (group.leaves.size) {
+      enter?.(path(group.groupId));
+      for (const entry of group.leaves.entries()) yield entry.record.slot;
+    } else {
+      for (const child of group.children.entries()) yield* visit(child, enter);
+    }
+  }
+
+  function* headings(
+    groups: Iterable<GroupNode<TRow, TRowId, TColumns>>,
+  ): IterableIterator<PretableGroupId> {
+    for (const group of groups) {
+      yield group.groupId;
+      if (group.children.size && expanded(group.groupId))
+        yield* headings(group.children.entries());
+    }
+  }
+
+  return Object.freeze({
+    identity: membershipIdentity(root.rows, root.queryPlan),
+    model,
+    revision: root.revision,
+    joinedRevision: (id: TRowId) => root.sourceOrder.get(id)?.joinedRevision,
+    capacity: root.slotCapacity,
+    depth: grouped?.levelCount ?? 0,
+    visibleTotal: grouped
+      ? visibleDataCount(grouped, root.expansion.default)
+      : root.visible.rows.size,
+    visibleGroups: () => headings(grouped?.roots.entries() ?? []),
+    slotOf: (id: TRowId) => root.rows.get(id)?.slot,
+    idAt,
+    matches,
+    ancestors,
+    expanded,
+    visible: (slot: number) =>
+      matches(slot) && (!grouped || ancestors(slot).every(expanded)),
+    total: (id?: PretableGroupId) =>
+      id === undefined
+        ? (grouped?.counts.data ?? root.visible.rows.size)
+        : (grouped?.groups.get(id)?.filteredCount ?? 0),
+    *matchingSlots(
+      groupId?: PretableGroupId,
+      enter?: (ids: readonly PretableGroupId[]) => void,
+    ) {
+      if (groupId !== undefined) {
+        const group = grouped?.groups.get(groupId);
+        if (group?.filteredCount) yield* visit(group, enter);
+      } else if (grouped) {
+        for (const group of grouped.roots.entries()) yield* visit(group, enter);
+      } else {
+        for (const entry of root.visible.rows.entries())
+          yield entry.record.slot;
+      }
+    },
+  });
+}
+
 /** Creates an immutable indexed facade that closes over exactly one root. */
 export function createFlatSnapshot<
   TRow extends object,
@@ -168,12 +280,14 @@ export function createFlatSnapshot<
   TColumns,
 >(
   root: RevisionRoot<TRow, TRowId, TColumns>,
+  model: object = Object.freeze({}),
 ): PretableRowModelSnapshot<TRow, TRowId, TColumns> {
   // Identity only, including filtered and collapsed rows. A range acknowledgement
   // must never need to enumerate the input or expose hidden row content.
   const ɵmatchesSourceRow = (id: TRowId, expected: TRow) =>
     root.rows.get(id)?.row === expected;
   const grouped = getGroupIndex(root.visible);
+  const ɵgroupSelection = selectionIndex(root, model);
   if (grouped !== undefined) {
     const policy = root.expansion.default;
     const resolveCurrentRecord = (record: RowRecord<TRow, TRowId, TColumns>) =>
@@ -224,6 +338,7 @@ export function createFlatSnapshot<
       // Dense reads answer `undefined` wholesale on grouped roots: group rows
       // carry no slot, and the seam's contract is all-or-nothing — the caller
       // falls back to string identities.
+      ɵgroupSelection,
       ɵmatchesSourceRow,
       ɵvisibleSlotRange: () => undefined,
       ɵslotOfRowId: () => undefined,
@@ -282,6 +397,7 @@ export function createFlatSnapshot<
     // entry is a data row, and a record's slot is carried across updates, so
     // `entry.record.slot` IS the current binding — no row-store resolution
     // per row (see `membershipFromFlatTree` for the same read).
+    ɵgroupSelection,
     ɵmatchesSourceRow,
     ɵvisibleSlotRange: (start: number, end: number) =>
       Object.freeze(

@@ -15,13 +15,18 @@ import {
 } from "@pretable-internal/renderer-dom";
 import { planBands, type Band, type useColumnGroups } from "./column-groups";
 import { ChevronDownIcon } from "./icons";
-import { getHeaderRowStyle, getPositionedCellStyle } from "./styles";
+import {
+  getHeaderRowStyle,
+  getPositionedCellStyle,
+  inlinePosition,
+} from "./styles";
 
 export interface GroupNavigation {
   enter: (columnId: string) => boolean;
 }
 
 interface Props {
+  logical?: boolean;
   model: ReturnType<typeof useColumnGroups>;
   columns: readonly PlannedColumn[];
   layout: ColumnPlan;
@@ -38,6 +43,7 @@ interface Props {
 }
 
 export function ColumnGroupRows({
+  logical = false,
   model,
   columns,
   layout,
@@ -100,10 +106,14 @@ export function ColumnGroupRows({
     const left = scrollLeftToReveal({
       plan: layout,
       targetColumnId: id,
-      scrollLeft: el.scrollLeft,
+      scrollLeft: logical ? Math.abs(el.scrollLeft) : el.scrollLeft,
       viewportWidth,
     });
-    if (left != null) el.scrollTo?.({ left, behavior: "instant" });
+    if (left != null)
+      el.scrollTo?.({
+        left: logical && el.matches(":dir(rtl)") ? -left : left,
+        behavior: "instant",
+      });
   }
 
   useLayoutEffect(() => {
@@ -244,7 +254,7 @@ export function ColumnGroupRows({
                   key={key}
                   aria-hidden="true"
                   data-pretable-column-group-gap=""
-                  style={style}
+                  style={inlinePosition(style, logical)}
                 />
               );
             const disclosure = !!group.collapsedColumns;
@@ -282,7 +292,7 @@ export function ColumnGroupRows({
                 aria-colspan={band.ids.length}
                 data-pretable-column-group={group.id}
                 data-pretable-pinned={band.pinned}
-                style={style}
+                style={inlinePosition(style, logical)}
                 onFocus={() => {
                   const id =
                     origin.current !== null && band.ids.includes(origin.current)
@@ -311,7 +321,11 @@ export function ColumnGroupRows({
               >
                 <span
                   data-pretable-column-group-label=""
-                  style={{ marginLeft: inset, marginRight: end }}
+                  style={
+                    logical
+                      ? { marginInlineStart: inset, marginInlineEnd: end }
+                      : { marginLeft: inset, marginRight: end }
+                  }
                   data-pretable-narrow={
                     band.width - inset - end < 116 ? "" : undefined
                   }

@@ -148,6 +148,7 @@ export function useFillHandle(options: Options) {
     if (event.type === "dblclick") consumed.current = [];
   }
   return {
+    tracking: () => !!active.current,
     events: enabled
       ? {
           onPointerDownCapture: input,

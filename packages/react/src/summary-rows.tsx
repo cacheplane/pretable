@@ -15,11 +15,12 @@ import {
   type ValueFormatterRegistry,
 } from "./value-formatting";
 import { formatCellValue } from "./rendering";
-import { getPositionedCellStyle } from "./styles";
+import { getPositionedCellStyle, inlinePosition } from "./styles";
 import { resolveColumnAlign } from "./column-align";
 
 /** Read-only tables share the data viewport's geometry and scroll authority. */
 export function SummaryRows<TRow extends PretableRow>({
+  logical = false,
   summaries,
   descriptors,
   columns,
@@ -36,6 +37,7 @@ export function SummaryRows<TRow extends PretableRow>({
   loadedOnly,
   onHeightChange,
 }: {
+  logical?: boolean;
   summaries: Partial<Record<PretableSummaryScope, PretableResolvedSummary>>;
   descriptors: PretableSummaries;
   columns: readonly PlannedColumn[];
@@ -179,6 +181,7 @@ export function SummaryRows<TRow extends PretableRow>({
             <tbody
               role="rowgroup"
               data-pretable-summary-scroll=""
+              data-pretable-inline-table={logical ? "" : undefined}
               style={{ display: "block", overflow: "hidden", width: "100%" }}
             >
               <tr
@@ -207,10 +210,9 @@ export function SummaryRows<TRow extends PretableRow>({
                       data-pretable-column-align={resolveColumnAlign(column)}
                       data-pretable-pinned={planned.pinned}
                       style={{
-                        ...getPositionedCellStyle(
-                          planned,
-                          width,
-                          viewportWidth,
+                        ...inlinePosition(
+                          getPositionedCellStyle(planned, width, viewportWidth),
+                          logical,
                         ),
                         flexShrink: 0,
                         textAlign: resolveColumnAlign(column),

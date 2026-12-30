@@ -994,6 +994,145 @@
     padding: 0;
   }
 
+  /* Matching checks occupy the same planned cell in each row. Expand the
+     pointer target independently of the theme's 16px checkbox mark. */
+  :where(
+    [data-pretable-inline-table]:dir(rtl)[data-pretable-pinned-left]
+      :is(
+        [data-pretable-column-group-row],
+        [data-pretable-header-row],
+        [data-pretable-scroll-content]
+      )
+  )::after {
+    left: auto;
+    inset-inline-start: var(--pretable-pinned-left-edge);
+    background: linear-gradient(
+      to left,
+      var(--pretable-seam-color),
+      transparent
+    );
+  }
+  :where(
+    [data-pretable-inline-table]:dir(rtl)[data-pretable-pinned-right]
+      :is(
+        [data-pretable-column-group-row],
+        [data-pretable-header-row],
+        [data-pretable-scroll-content]
+      )
+  )::before {
+    left: auto;
+    inset-inline-start: calc(var(--pretable-pinned-right-edge) - 8px);
+    background: linear-gradient(
+      to right,
+      var(--pretable-seam-color),
+      transparent
+    );
+  }
+  :where([data-pretable-leaf-preview]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :where([data-pretable-checks-enabled] [data-pretable-group-leaf]) {
+    padding-inline: calc(
+        32px + var(--pretable-group-depth, 0) *
+          var(--pretable-group-indent, 16px)
+      )
+      8px;
+  }
+  :where([data-pretable-matching-check]) {
+    position: relative;
+    flex: none;
+  }
+  :where([data-pretable-matching-check])::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+  :where([data-pretable-checks-enabled] [data-pretable-group-cell]) {
+    padding-inline: calc(
+        8px + var(--pretable-group-depth, 0) *
+          var(--pretable-group-indent, 16px)
+      )
+      8px;
+    gap: 8px;
+  }
+  :where([data-pretable-checks-enabled] [data-pretable-group-twisty]) {
+    inline-size: 24px;
+    block-size: 24px;
+  }
+  :where([data-pretable-checked-count]) {
+    margin-inline-start: auto;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+  :where([data-pretable-checked-row] [data-pretable-cell]) {
+    background-image: linear-gradient(
+      var(--pretable-selection-bg),
+      var(--pretable-selection-bg)
+    );
+  }
+  :where([data-pretable-checks], [data-pretable-checks-actions]) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+  }
+  :where([data-pretable-checks]) {
+    container: pretable-checks / inline-size;
+    box-sizing: border-box;
+    flex: none;
+    min-block-size: 48px;
+    border-block-start: 1px solid var(--pretable-rule-header);
+    font: 500 13px/1.35 var(--pretable-font-sans);
+    font-variant-numeric: tabular-nums;
+    background: var(--pretable-bg-grid);
+    color: var(--pretable-text-cell);
+    padding: 8px 16px;
+  }
+  :where([data-pretable-checks-status]) {
+    flex: 1 1 18rem;
+    overflow-wrap: anywhere;
+  }
+  :where([data-pretable-checks-actions] button) {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    min-block-size: 30px;
+    background: transparent;
+    color: var(--pretable-accent);
+    border: 1px solid var(--pretable-rule-strong);
+    border-radius: var(--pretable-radius-control, 7px);
+    padding: 3px 8px;
+    font: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  :where([data-pretable-checks-actions] button[aria-disabled="true"]) {
+    color: var(--pretable-text-dim);
+    cursor: default;
+  }
+  :where([data-pretable-checks-actions] button:focus-visible) {
+    outline: 2px solid var(--pretable-focus-ring);
+    outline-offset: 1px;
+  }
+  :where(
+    [data-pretable-checks-actions] button:not([aria-disabled="true"]):hover
+  ) {
+    background: var(--pretable-bg-hover);
+  }
+  :where([data-pretable-checks-detail]) {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+  @container pretable-checks (max-width: 520px) {
+    :where([data-pretable-checks-status]) {
+      flex-basis: 100%;
+      min-block-size: 2.7em;
+    }
+  }
+
   /* Rows containing a wrapped cell top-align every cell, so each column's first
      line shares a baseline instead of every cell centring independently against
      a variable row height.
@@ -2452,6 +2591,20 @@
      block above the rules it overrides and a phone silently keeps the desktop
      treatment, with nothing else in the suite any the wiser. */
   @media (pointer: coarse) {
+    :where([data-pretable-inline-table]) {
+      /* Reserve the 44px tap target and one pixel for the row rule. */
+      --pretable-check-target: 45px;
+    }
+    :where([data-pretable-matching-check])::after {
+      inset: -15px;
+    }
+    :where(
+      [data-pretable-checks-enabled] [data-pretable-group-twisty],
+      [data-pretable-checks-actions] button
+    ) {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
     :where([data-pretable-group-controls]) {
       padding-inline-end: var(--pretable-group-control-space);
     }
@@ -2609,6 +2762,12 @@
      against each other, and inside this block they are honoured rather than
      forced away. */
   @media (forced-colors: active) {
+    :where([data-pretable-checks-actions] button[aria-disabled="true"]) {
+      color: GrayText;
+    }
+    :where([data-pretable-checked-row] [data-pretable-cell]) {
+      border-block-end-color: Highlight;
+    }
     :where([role="gridcell"][aria-selected="true"]) {
       /* `forced-color-adjust: none` is load-bearing, not an escape hatch, and
          it is safe only because the two colours below are the SYSTEM's: the
@@ -2862,14 +3021,19 @@
   /* The planner measures from the physical left edge. Keep RTL text and
      controls, but use the planner's coordinate space for both frozen edges. */
   :where(
-    [data-pretable-scroll-viewport][data-pretable-find-enabled]:dir(rtl),
-    [data-pretable-find-wrapper]:dir(rtl) [data-pretable-summary-scroll]
+    [data-pretable-scroll-viewport][data-pretable-find-enabled]:not(
+        [data-pretable-inline-table]
+      ):dir(rtl),
+    [data-pretable-find-wrapper]:dir(rtl)
+      [data-pretable-summary-scroll]:not([data-pretable-inline-table])
   ) {
     direction: ltr;
   }
   :where(
     [data-pretable-find-wrapper]:dir(rtl) [data-pretable-summary-column],
-    [data-pretable-scroll-viewport][data-pretable-find-enabled]:dir(rtl)
+    [data-pretable-scroll-viewport][data-pretable-find-enabled]:not(
+        [data-pretable-inline-table]
+      ):dir(rtl)
       :is(
         [data-pretable-header-cell],
         [data-pretable-cell],
