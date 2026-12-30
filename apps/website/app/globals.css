@@ -9,6 +9,10 @@
 @import "@pretable/ui/themes/pretable.css";
 @import "@pretable/ui/grid.css";
 @import "tailwindcss";
+@import "./styles/home.css";
+@import "./styles/landing.css";
+@import "./styles/docs-shell.css";
+@import "./styles/docs-content.css";
 
 /* Tailwind utilities for app/styles/tokens.css. `inline` keeps the var() in the
    generated rule, so the responsive tokens stay responsive. */
