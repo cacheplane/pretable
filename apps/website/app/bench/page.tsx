@@ -5,7 +5,7 @@ import { JsonLd } from "../../lib/seo/JsonLd";
 import { BENCH_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
 import { buildPageSchema, resolvePageMetadata } from "../../lib/seo/page";
 import { DefinitionRows } from "../components/landing/DefinitionRows";
-import { GridTable } from "../components/landing/GridTable";
+import { Best, bestOf, GridTable } from "../components/landing/GridTable";
 import { LandingHero } from "../components/landing/LandingHero";
 import { Button, Section, SectionHeading, TextLink } from "../components/ui";
 import { AugustTable } from "./AugustTable";
@@ -62,17 +62,6 @@ interface ScrollSummaryFile {
     reason: string;
     notApplicable?: Record<string, string[]>;
   };
-}
-
-interface Hypothesis {
-  id: string;
-  status: string;
-  summary: string;
-  evidence: { adapterId: string; metrics: Record<string, unknown> }[];
-}
-
-interface MilestoneFile {
-  hypotheses: Hypothesis[];
 }
 
 interface H1HighRepeatCorrectionFile {
@@ -155,12 +144,6 @@ function loadScrollSummary(): {
         ? (data.metricApplicability?.reason ?? null)
         : null,
   };
-}
-
-function loadH1Hypothesis(): Hypothesis | undefined {
-  return readRepoJson<MilestoneFile>(HYPOTHESES_FILE).hypotheses.find(
-    (h) => h.id === "H1",
-  );
 }
 
 function loadH1HighRepeatCorrection(): H1HighRepeatCorrectionFile {
@@ -285,6 +268,9 @@ function verdictFor(
   return `${ratioStr}${issueStr}`;
 }
 
+const mark = (best: boolean | undefined, value: ReactNode) =>
+  best ? <Best>{value}</Best> : value;
+
 /** Running text on this page, at one measure. */
 function Prose({ children }: { children: ReactNode }) {
   return (
@@ -311,9 +297,7 @@ export default function BenchPage() {
     runsetId,
     rowHeightErrorApplicability,
   } = loadScrollSummary();
-  const h1Original = loadH1Hypothesis();
   const h1Correction = loadH1HighRepeatCorrection();
-  const h1Status = h1Correction.correctedH1.status;
   const highRepeat = h1Correction.highRepeatEvidence;
   const parityAdapters = new Set(
     highRepeat.twoSigmaTest.verdict === "noise"
@@ -321,9 +305,17 @@ export default function BenchPage() {
       : [],
   );
   const lowest = scrollRows.reduce((min, r) => (r.p95Ms < min.p95Ms ? r : min));
-  const pretableRow = scrollRows.find((r) => r.adapter === "pretable");
-  const pretableHighRepeat = highRepeat.perAdapter.pretable;
-  const muiHighRepeat = highRepeat.perAdapter.mui;
+  // Twenty more runs found these grids level, so they share the mark: three
+  // runs cannot separate them.
+  const levelWithLowest = (r: ScrollRow) =>
+    parityAdapters.has(r.adapter) && parityAdapters.has(lowest.adapter);
+  const scrollBest = {
+    p95: bestOf(
+      scrollRows.map((r) => (levelWithLowest(r) ? lowest.p95Ms : r.p95Ms)),
+    ),
+    rhe: bestOf(scrollRows.map((r) => r.rhePx)),
+    gaps: bestOf(scrollRows.map((r) => r.blankGaps)),
+  };
 
   const { rows: interactionRows, filename: interactionFile } =
     loadInteractionSummary();
@@ -332,6 +324,11 @@ export default function BenchPage() {
   const interactionLowest = interactionRows.reduce((min, r) =>
     total(r) < total(min) ? r : min,
   );
+  const interactionBest = {
+    sort: bestOf(interactionRows.map((r) => r.sortMs)),
+    value: bestOf(interactionRows.map((r) => r.filterMetadataMs)),
+    text: bestOf(interactionRows.map((r) => r.filterTextMs)),
+  };
 
   return (
     <main>
@@ -356,40 +353,6 @@ export default function BenchPage() {
           title="August 2026"
         />
         <AugustTable />
-        <div className="mt-10">
-          <Prose>
-            <p>
-              pretable was the only grid to hold one frame time across all 14
-              scroll runs. The other three moved between two values, so we print
-              the range they covered. A median would only say which value won
-              that day. The screen drew 120 frames a second, so every frame time
-              is a multiple of 8.3&nbsp;ms.
-            </p>
-            <p>
-              <strong>MUI X scrolled a shorter table.</strong> Its Community
-              package shows at most 100 rows to a page and has no setting to
-              turn pages off. The other three scrolled all 3,000 rows. Read its
-              frame time, row height error and content jump with that in mind.
-            </p>
-            <p>
-              <strong>TanStack Table sorts and filters sooner.</strong> It took
-              about half as long as pretable to show the first changed frame,
-              and it rendered first. MUI X was level with pretable or slightly
-              ahead. TanStack also measures every row, so its row heights are
-              exact, and its content jumped 592 px while scrolling.
-            </p>
-            <p>
-              pretable and AG Grid draw only the columns on screen. The other
-              two drew all 40, which is most of the difference in cells. MUI X
-              does this when row height is automatic. TanStack Virtual can do
-              columns too, and our adapter uses it for rows only.
-            </p>
-            <p>
-              All four grids have released new versions since. These numbers
-              describe the versions in the table.
-            </p>
-          </Prose>
-        </div>
       </Section>
 
       <Section id="may-2026">
@@ -427,45 +390,28 @@ export default function BenchPage() {
           label="May 2026 scroll results"
           numeric
           textColumns={["Verdict"]}
-          rows={scrollRows.map((r) => ({
+          rows={scrollRows.map((r, index) => ({
             id: r.adapter,
             heading: r.label,
             cells: [
-              r.p95Ms.toFixed(1),
-              r.rhePx ?? "n/a",
-              r.blankGaps,
+              mark(scrollBest.p95[index], r.p95Ms.toFixed(1)),
+              mark(scrollBest.rhe[index], r.rhePx ?? "n/a"),
+              mark(scrollBest.gaps[index], r.blankGaps),
               verdictFor(r, lowest, parityAdapters),
             ],
           }))}
         />
-        <div className="mt-10">
-          <Prose>
-            {rowHeightErrorApplicability ? (
+        {rowHeightErrorApplicability ? (
+          <div className="mt-6">
+            <Prose>
               <p>
-                <strong>n/a</strong> in the row height column is not a zero. The
-                measurement compares a row with the height its wrapped text
-                needs, so it can only find a fault on a grid that wraps. In this
-                runset only pretable was wrapping. We withdrew the other three
-                figures instead of printing them as scores (
+                <strong>n/a</strong> means the grid was not wrapping text in
+                this run, so its row heights could not be checked (
                 <a href={`${REPO_URL}/issues/414`}>#414</a>).
               </p>
-            ) : null}
-            <p>
-              pretable and MUI X were level on frame time. Twenty more runs gave
-              pretable {pretableHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)}{" "}
-              ms (±&nbsp;{pretableHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)})
-              and MUI X {muiHighRepeat.mean_scroll_frame_p95_ms} ms (±&nbsp;
-              {muiHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}). The table
-              shows {pretableRow?.p95Ms.toFixed(1)} ms against{" "}
-              {lowest.p95Ms.toFixed(1)} ms, and that gap is inside the noise.
-            </p>
-            <p>
-              Our first check of this run recorded the scroll hypothesis, H1, as{" "}
-              <code>{h1Original?.status ?? "missing"}</code>. After the extra
-              runs it reads <code>{h1Status}</code>.
-            </p>
-          </Prose>
-        </div>
+            </Prose>
+          </div>
+        ) : null}
 
         <h3 className="mt-16 text-h3">Sorting and filtering</h3>
         <GridTable
@@ -480,32 +426,17 @@ export default function BenchPage() {
           label="May 2026 sort and filter results"
           numeric
           textColumns={["Verdict"]}
-          rows={interactionRows.map((r) => ({
+          rows={interactionRows.map((r, index) => ({
             id: r.adapter,
             heading: r.label,
             cells: [
-              r.sortMs.toFixed(1),
-              r.filterMetadataMs.toFixed(1),
-              r.filterTextMs.toFixed(1),
+              mark(interactionBest.sort[index], r.sortMs.toFixed(1)),
+              mark(interactionBest.value[index], r.filterMetadataMs.toFixed(1)),
+              mark(interactionBest.text[index], r.filterTextMs.toFixed(1)),
               interactionVerdictFor(r, interactionLowest),
             ],
           }))}
         />
-        <div className="mt-10">
-          <Prose>
-            <p>
-              The time from the action to the first changed frame. pretable had
-              the lowest total here, level with TanStack on filtering by value.
-              The August run did not repeat that result: with all four grids
-              wrapping and pinning, TanStack was ahead on all three.
-            </p>
-            <p>
-              Twenty more runs put pretable at 17.51&nbsp;±&nbsp;2.44 ms on
-              filtering by value and 16.79&nbsp;±&nbsp;0.31 ms on filtering by
-              text. That is slightly over one 60 Hz frame each time.
-            </p>
-          </Prose>
-        </div>
       </Section>
 
       <Section id="streaming">

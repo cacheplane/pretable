@@ -183,10 +183,13 @@ describe("SiteMenu", () => {
 });
 
 describe("SiteFooter", () => {
-  it("credits the studio and links the family", () => {
+  it("links the family and the license", () => {
     render(<SiteFooter />);
     for (const [name, href] of [
-      ["Built by LiveLoveApp · Brian Love", "https://liveloveapp.com"],
+      [
+        "MIT licensed",
+        "https://github.com/cacheplane/pretable/blob/main/LICENSE",
+      ],
       ["threadplane", "https://threadplane.ai"],
       ["b4.run", "https://b4.run"],
       ["hashbrown", "https://hashbrown.dev"],
@@ -196,9 +199,9 @@ describe("SiteFooter", () => {
     expect(screen.getByText("The data grid for agents.")).toBeInTheDocument();
   });
 
-  it("keeps the exact Bend line the smoke suite looks for", () => {
-    render(<SiteFooter />);
-    expect(screen.getByText("Built in Bend, OR.")).toBeInTheDocument();
+  it("carries no credit line", () => {
+    const { container } = render(<SiteFooter />);
+    expect(container.textContent).not.toMatch(/Built (by|in)/);
   });
 
   it("draws the ridgeline as decoration, without a hard-coded colour", () => {

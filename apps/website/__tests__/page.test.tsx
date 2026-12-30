@@ -56,7 +56,7 @@ describe("home page", () => {
       "Layout by math",
       "Agents can read it too",
       "In your codebase",
-      "Measured, with caveats",
+      "Measured",
       "What is in the grid",
       "Questions",
       "Give your agent a table",

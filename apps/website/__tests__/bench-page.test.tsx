@@ -60,8 +60,7 @@ it("explains what n/a means rather than leaving it to be read as a dash", () => 
   const { container } = render(<BenchPage />);
   const text = container.textContent ?? "";
 
-  expect(text).toContain("is not a zero");
-  expect(text).toContain("only pretable was wrapping");
+  expect(text).toContain("n/a means the grid was not wrapping text");
 });
 
 it("no longer infers anything about AG Grid's wrapped-cell layout", () => {
@@ -89,6 +88,33 @@ it("puts the August run first and reports where pretable is behind", () => {
       .getAllByRole("cell")
       .map((cell) => cell.textContent),
   ).toEqual(["50 to 67 ms", "75 to 100 ms", "50 ms", "17 to 42 ms"]);
-  expect(container.textContent).toContain("TanStack Table sorts and filters");
   expect(container.textContent).not.toMatch(/fastest|\u2014/i);
+});
+
+it("marks the best result in each August row, ties included", () => {
+  render(<BenchPage />);
+  const [first] = screen.getAllByRole("table");
+  // Columns: pretable, AG Grid, MUI X, TanStack.
+  const marked = (name: string) =>
+    within(within(first!).getByRole("rowheader", { name }).closest("tr")!)
+      .getAllByRole("cell")
+      .map((cell) => cell.querySelector("[data-best]") !== null);
+
+  expect(marked("Frame time while scrolling, 95th percentile")).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect(marked("Content jump while scrolling")).toEqual([
+    true,
+    true,
+    true,
+    false,
+  ]);
+  expect(marked("Row height error")).toEqual([false, false, false, true]);
+  // TanStack's slowest sort, 42 ms, beats MUI X's steady 50 ms.
+  expect(marked("Sort")).toEqual([false, false, false, true]);
+  expect(marked("First render")).toEqual([false, false, false, true]);
+  expect(marked("Version tested")).toEqual([false, false, false, false]);
 });

@@ -107,11 +107,12 @@ The tagline is "The data grid for agents". It and the other standing copy live i
 - Show a live grid or real code.
 - Use ink for the primary action.
 - Mark the current item in navigation with the accent tint and ink text at weight 600. The tint is 1.1 to 1 on white, so it is never the only sign.
-- Mark the selected tab with a 2px ink line.
+- Mark the selected tab the same way: the tint behind ink text, against muted text on the others.
 - Separate things with space, a surface color or a hairline.
 
 ## Do not
 
+- Mark a button, tab or navigation item with a line on one edge: no left bar, no underline bar.
 - Recolor, outline or stretch the wordmark, or capitalize the name.
 - Set text or icons in `#ea580c` on a light background.
 - Fill a button with the accent.

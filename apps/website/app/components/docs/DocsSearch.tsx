@@ -271,7 +271,8 @@ export function DocsSearch() {
               aria-selected={i === selected}
               className={cx(
                 "block rounded-menu px-3 py-2.5 text-ink no-underline",
-                i === selected && "docs-current bg-accent-tint",
+                i === selected &&
+                  "bg-accent-tint ring-1 ring-accent-tint-border ring-inset",
               )}
               href={r.slug}
               id={optionId(i)}

@@ -208,7 +208,7 @@ test("landing scrolls from the hero to the footer; docs resolve", async ({
   await waitForHomeReady(page);
 
   // An ordinary page: the footer is reached by scrolling to it.
-  const footer = page.getByText(/built in bend, or\./i);
+  const footer = page.getByRole("link", { name: "MIT licensed" });
   await expect(footer).not.toBeInViewport();
   await footer.scrollIntoViewIfNeeded();
   await expect(footer).toBeInViewport();

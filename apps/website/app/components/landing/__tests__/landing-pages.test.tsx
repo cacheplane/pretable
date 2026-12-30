@@ -112,7 +112,7 @@ it("says wherever the August results show that MUI X scrolled 100 rows", () => {
     const results = screen
       .getByRole("table", { name: "August 2026 results for four grids" })
       .closest("figure")!;
-    expect(results.textContent).toContain("its scroll figures cover 100 rows");
+    expect(results.textContent).toContain("MUI X Community scrolled 100 rows");
     unmount();
   }
 });

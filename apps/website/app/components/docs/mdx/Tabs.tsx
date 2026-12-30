@@ -123,7 +123,7 @@ export function Tabs({
             className={cx(
               "min-h-11 shrink-0 cursor-pointer rounded-pill px-4 whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
               i === active
-                ? "docs-tab-selected bg-accent-tint text-ink"
+                ? "bg-accent-tint text-ink"
                 : "text-muted hover:bg-surface-hover hover:text-ink",
             )}
           >

@@ -43,7 +43,7 @@ const tabClass = (selected: boolean) =>
   cx(
     "min-h-11 shrink-0 cursor-pointer rounded-pill px-2.5 whitespace-nowrap md:px-4 transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
     selected
-      ? "docs-tab-selected bg-accent-tint text-ink"
+      ? "bg-accent-tint text-ink"
       : "text-muted hover:bg-surface-hover hover:text-ink",
   );
 

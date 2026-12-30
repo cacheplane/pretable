@@ -63,19 +63,10 @@ export function SiteFooter() {
           <div className="mt-10 flex flex-wrap items-center gap-x-6 border-t border-rule pt-4 text-caption text-muted">
             <a
               className="inline-flex min-h-11 items-center rounded-input text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline"
-              href="https://liveloveapp.com"
-            >
-              Built by LiveLoveApp · Brian Love
-            </a>
-            <a
-              className="inline-flex min-h-11 items-center rounded-input text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline"
               href={`${GITHUB_URL}/blob/main/LICENSE`}
             >
               MIT licensed
             </a>
-            <p className="flex min-h-11 items-center md:ml-auto">
-              Built in Bend, OR.
-            </p>
           </div>
         </Container>
       </div>

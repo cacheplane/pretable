@@ -22,6 +22,44 @@ export interface GridTableProps {
   className?: string;
 }
 
+/** Marks the best value in its row or column: a tint behind ink at weight 600. */
+export function Best({ children }: { children: ReactNode }) {
+  return (
+    <strong
+      className="-mx-2 inline-block rounded-input bg-accent-tint px-2 font-semibold text-ink"
+      data-best=""
+    >
+      {children}
+    </strong>
+  );
+}
+
+/**
+ * Which of `scores` are best, lowest first. A score is a number or a list
+ * compared item by item, and `null` never wins. Ties all win.
+ */
+export function bestOf(
+  scores: readonly (number | readonly number[] | null)[],
+): boolean[] {
+  const list = (score: number | readonly number[]) =>
+    typeof score === "number" ? [score] : score;
+  const compare = (a: readonly number[], b: readonly number[]) => {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i]! - b[i]!;
+    }
+    return 0;
+  };
+  let best: readonly number[] | null = null;
+  for (const score of scores) {
+    if (score === null) continue;
+    if (best === null || compare(list(score), best) < 0) best = list(score);
+  }
+  return scores.map(
+    (score) =>
+      score !== null && best !== null && compare(list(score), best) === 0,
+  );
+}
+
 /**
  * A hairline table. Below 768px each row becomes a block: its heading, then one
  * line per column with the column's name on the left, so nothing scrolls

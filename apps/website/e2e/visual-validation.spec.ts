@@ -109,8 +109,12 @@ for (const vp of VIEWPORTS) {
     ).toBe(0);
 
     // The rest of the page is ordinary scroll, down to the footer.
-    await page.getByText(/built in bend, or\./i).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/built in bend, or\./i)).toBeInViewport();
+    await page
+      .getByRole("link", { name: "MIT licensed" })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      page.getByRole("link", { name: "MIT licensed" }),
+    ).toBeInViewport();
     await page.screenshot({
       path: testInfo.outputPath(`footer-${vp.name}.png`),
       fullPage: false,

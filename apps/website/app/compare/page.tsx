@@ -144,21 +144,7 @@ export default function ComparePage() {
           title="What each grid includes"
         />
         <GridTable
-          caption={
-            <>
-              Taken from the adapters in{" "}
-              <a href="https://github.com/cacheplane/pretable/tree/main/apps/bench/src">
-                our bench
-              </a>
-              , which ran AG Grid 36, MUI X Data Grid 9 and TanStack Table 9 in
-              August 2026. Newer versions may differ. If a cell is wrong or out
-              of date, please{" "}
-              <a href="https://github.com/cacheplane/pretable/issues">
-                open an issue
-              </a>
-              .
-            </>
-          }
+          caption="AG Grid 36, MUI X Data Grid 9 and TanStack Table 9, August 2026."
           columns={[
             "Feature",
             "pretable",
