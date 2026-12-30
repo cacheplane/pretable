@@ -25,9 +25,27 @@ export interface RowModelLike<
 }
 
 /**
+ * Options for {@link createBatcher}.
+ *
+ * @public
+ */
+export interface BatcherOptions<
+  TRow extends object,
+  TRowId extends string | number,
+> {
+  /**
+   * Reads an added row's ID, so later calls in the same frame can be merged
+   * into it. Defaults to `row.id`. Pass the row model's own `getRowId` when it
+   * uses a different key.
+   */
+  readonly getRowId?: (row: TRow) => TRowId;
+}
+
+/**
  * RAF-batched mutator returned by {@link createBatcher}. Buffer
- * `add` / `update` / `remove` calls; the batcher coalesces them into a
- * single `applyTransaction` per animation frame. `flush()` forces an
+ * `add` / `update` / `remove` calls; the batcher merges them, in call order,
+ * into one `applyTransaction` per animation frame where one can express them.
+ * `flush()` forces an
  * immediate apply; `dispose()` cancels any pending RAF and stops
  * accepting new calls.
  *

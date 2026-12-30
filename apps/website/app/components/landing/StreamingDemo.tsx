@@ -11,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button, DemoStage, Panel } from "../ui";
 import {
-  batchedSink,
   createFeed,
   EVENT_MS,
   type Feed,
@@ -125,13 +124,12 @@ function StreamingRun({
         return rowModel.applyTransaction(transaction);
       },
     });
-    const sink = batchedSink(batcher);
     const source = setInterval(() => {
       const more = current.next({
-        add: sink.add,
+        add: batcher.add,
         update: (patches) => {
           tally(patches.length, 0);
-          sink.update(patches);
+          batcher.update(patches);
         },
       });
       if (more) return;

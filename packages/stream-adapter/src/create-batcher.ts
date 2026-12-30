@@ -1,10 +1,15 @@
-import type { RowModelLike, TransactionBatcher } from "./types";
+import { buildTransactions, type BatchOperation } from "./build-transactions";
+import type { BatcherOptions, RowModelLike, TransactionBatcher } from "./types";
 
 /**
  * Create a `requestAnimationFrame`-batched mutator that coalesces
- * `add` / `update` / `remove` calls into a single `applyTransaction` per
- * frame. Use this when driving a row model from a stream that emits faster
- * than the browser can render.
+ * `add` / `update` / `remove` calls into one `applyTransaction` per frame.
+ * Use this when driving a row model from a stream that emits faster than the
+ * browser can render.
+ *
+ * Calls for the same row within a frame are merged, in call order. A frame
+ * takes more than one transaction only when one cannot express it, such as
+ * removing a row and adding it back.
  *
  * @example
  * ```ts
@@ -19,13 +24,14 @@ import type { RowModelLike, TransactionBatcher } from "./types";
 export function createBatcher<
   TRow extends object,
   TRowId extends string | number,
->(rowModel: RowModelLike<TRow, TRowId>): TransactionBatcher<TRow, TRowId> {
-  let addBuffer: TRow[] = [];
-  let updateBuffer: Array<{
-    id: TRowId;
-    changes: Partial<TRow>;
-  }> = [];
-  let removeBuffer: TRowId[] = [];
+>(
+  rowModel: RowModelLike<TRow, TRowId>,
+  options: BatcherOptions<TRow, TRowId> = {},
+): TransactionBatcher<TRow, TRowId> {
+  const getRowId =
+    options.getRowId ??
+    ((row: TRow) => (row as TRow & { readonly id: TRowId }).id);
+  let buffer: BatchOperation<TRow, TRowId>[] = [];
   let rafId: number | null = null;
   let disposed = false;
   let rejectError!: (error: unknown) => void;
@@ -49,9 +55,7 @@ export function createBatcher<
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-    addBuffer = [];
-    updateBuffer = [];
-    removeBuffer = [];
+    buffer = [];
     const listeners = [...errorListeners];
     errorListeners.clear();
     for (const listener of listeners) {
@@ -78,41 +82,12 @@ export function createBatcher<
   }
 
   function applyBuffered(): void {
-    if (
-      addBuffer.length === 0 &&
-      updateBuffer.length === 0 &&
-      removeBuffer.length === 0
-    ) {
-      return;
+    if (buffer.length === 0) return;
+    const operations = buffer;
+    buffer = [];
+    for (const transaction of buildTransactions(operations, getRowId)) {
+      rowModel.applyTransaction(transaction);
     }
-
-    const bufferedAdds = addBuffer;
-    const bufferedUpdates = updateBuffer;
-    const bufferedRemovals = removeBuffer;
-    addBuffer = [];
-    updateBuffer = [];
-    removeBuffer = [];
-
-    const transaction: {
-      add?: TRow[];
-      update?: Array<{ id: TRowId; changes: Partial<TRow> }>;
-      remove?: TRowId[];
-    } = {};
-
-    if (bufferedAdds.length > 0) {
-      transaction.add = bufferedAdds.map((row) => ({ ...row }));
-    }
-    if (bufferedUpdates.length > 0) {
-      transaction.update = bufferedUpdates.map(({ id, changes }) => ({
-        id,
-        changes: { ...changes },
-      }));
-    }
-    if (bufferedRemovals.length > 0) {
-      transaction.remove = [...bufferedRemovals];
-    }
-
-    rowModel.applyTransaction(transaction);
   }
 
   return {
@@ -132,17 +107,18 @@ export function createBatcher<
     },
     add(rows) {
       if (disposed) return;
-      addBuffer.push(...rows);
+      for (const row of rows) buffer.push({ kind: "add", row });
       scheduleFlush();
     },
     update(patches) {
       if (disposed) return;
-      updateBuffer.push(...patches);
+      for (const { id, changes } of patches)
+        buffer.push({ kind: "update", id, changes });
       scheduleFlush();
     },
     remove(ids) {
       if (disposed) return;
-      removeBuffer.push(...ids);
+      for (const id of ids) buffer.push({ kind: "remove", id });
       scheduleFlush();
     },
     flush() {
@@ -160,9 +136,7 @@ export function createBatcher<
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-      addBuffer = [];
-      updateBuffer = [];
-      removeBuffer = [];
+      buffer = [];
       errorListeners.clear();
     },
   };

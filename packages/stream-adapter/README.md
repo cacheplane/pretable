@@ -6,7 +6,7 @@ RAF-batched streaming integration for [Pretable](https://pretable.dev/). It brid
 
 Use `@pretable/stream-adapter` when a live source emits faster than the browser should publish row-model revisions. The package ships:
 
-- A **batcher** that coalesces `add`, `{ id, changes }` updates, and ID removals into one transaction per RAF tick.
+- A **batcher** that merges `add`, `{ id, changes }` updates, and ID removals into one transaction per RAF tick.
 - Two **connectors** that consume `AsyncIterable` sources and target a structural row model.
 - Two **parsers** that turn raw UTF-8 string streams into typed row iterables.
 
@@ -73,19 +73,21 @@ batcher.remove([7]);
 // The scheduled RAF flushes automatically; flush() is also available.
 ```
 
+Calls for the same row within a frame are merged in call order, so you can add a row and patch it straight away. Removing a row and adding it back takes two transactions in the same flush. The batcher reads an added row's ID from `row.id`; if the row model uses another key, pass the same accessor: `createBatcher(rowModel, { getRowId: (row) => row.sku })`.
+
 The batcher preserves string and number IDs. It detaches the transaction payload before publication, clears the published batch before calling the model, and remains usable if `applyTransaction` throws.
 
 ## API
 
 See **[`stream-adapter.api.md`](./stream-adapter.api.md)** for the generated public-API report.
 
-- `createBatcher(rowModel)` returns a `TransactionBatcher<TRow, TRowId>`.
+- `createBatcher(rowModel, options?)` returns a `TransactionBatcher<TRow, TRowId>`.
 - `connectElementStream(rowModel, stream)` adds complete streamed rows.
 - `connectPartialStream(rowModel, stream, options)` updates one fixed row ID.
 - `parseElementStream(stream)` parses complete top-level array elements.
 - `parsePartialStream(stream)` parses incremental partial objects.
 - `RowModelLike<TRow, TRowId>` is the dependency-free structural model contract.
-- `PartialStreamOptions<TRow, TRowId>`, `TransactionBatcher<TRow, TRowId>`, and `StreamConnection` describe the connector and lifecycle handles.
+- `PartialStreamOptions<TRow, TRowId>`, `BatcherOptions<TRow, TRowId>`, `TransactionBatcher<TRow, TRowId>`, and `StreamConnection` describe the connector and lifecycle handles.
 
 ## License
 

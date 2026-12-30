@@ -20,7 +20,6 @@ import { CopyButton } from "../CopyButton";
 import { createWorkload } from "../benchWorkload";
 import { StreamingDemo } from "../StreamingDemo";
 import {
-  batchedSink,
   createFeed,
   FINDING_COLUMNS,
   type Finding,
@@ -94,6 +93,29 @@ describe("the agent run", () => {
   });
 });
 
+/** A real row model behind a batcher, and the rows it holds. */
+function batchedModel(opening: readonly Finding[]) {
+  const model = createLocalRowModel({
+    rows: [...opening],
+    columns: FINDING_COLUMNS,
+    getRowId: (row) => row.id,
+  });
+  const batcher = createBatcher<Finding, string>(model);
+  return {
+    batcher,
+    rows: () => {
+      const { snapshot } = model.getState();
+      return snapshot
+        .range(0, snapshot.visibleRowCount)
+        .flatMap((entry) => (entry.kind === "data" ? [entry.row] : []));
+    },
+    dispose() {
+      batcher.dispose();
+      model.dispose();
+    },
+  };
+}
+
 describe("the streaming feed", () => {
   it("ends with the same rows the still state shows", () => {
     const rows = new Map(openingRows().map((row) => [row.id, row]));
@@ -117,25 +139,75 @@ describe("the streaming feed", () => {
   });
 
   it("reaches the row model whole when many rounds share one frame", () => {
-    const model = createLocalRowModel({
-      rows: openingRows(),
-      columns: FINDING_COLUMNS,
-      getRowId: (row) => row.id,
-    });
-    const batcher = createBatcher<Finding, string>(model);
+    const { batcher, rows, dispose } = batchedModel(openingRows());
     const feed = createFeed();
-    const sink = batchedSink(batcher);
     // No frame passes here, so an add and its row's patches share a batch.
-    while (feed.next(sink));
+    while (feed.next(batcher));
     batcher.flush();
+    expect(rows().map(({ finding }) => finding)).toEqual(
+      finishedRows().map(({ finding }) => finding),
+    );
+    dispose();
+  });
 
-    const { snapshot } = model.getState();
-    const texts = snapshot
-      .range(0, snapshot.visibleRowCount)
-      .map((entry) => (entry.kind === "data" ? entry.row.finding : null));
-    expect(texts).toEqual(finishedRows().map(({ finding }) => finding));
-    batcher.dispose();
-    model.dispose();
+  it("ends with the patched row when it is added and patched in one frame", () => {
+    const { rows, batcher, dispose } = batchedModel([]);
+    const row = finishedRows()[0]!;
+    batcher.add([{ ...row, finding: "", tokens: 0 }]);
+    batcher.update([{ id: row.id, changes: { finding: "Release" } }]);
+    batcher.update([{ id: row.id, changes: { tokens: 2 } }]);
+    batcher.flush();
+    expect(rows()).toEqual([{ ...row, finding: "Release", tokens: 2 }]);
+
+    // The batcher is still alive.
+    batcher.update([{ id: row.id, changes: { tokens: 3 } }]);
+    batcher.flush();
+    expect(rows()[0]!.tokens).toBe(3);
+    dispose();
+  });
+
+  it("ends where one call at a time would, for every legal order", () => {
+    const [first, other] = finishedRows() as [Finding, Finding];
+    const orders = (length: number): string[] =>
+      length === 0
+        ? [""]
+        : orders(length - 1).flatMap((order) =>
+            ["a", "u", "r"].map((step) => order + step),
+          );
+    let compared = 0;
+    for (const opening of [[other], [first, other]])
+      for (const order of [1, 2, 3, 4, 5].flatMap(orders)) {
+        const single = batchedModel(opening);
+        const frame = batchedModel(opening);
+        const send = (batcher: typeof single.batcher, index: number) => {
+          const step = order[index];
+          if (step === "a") batcher.add([{ ...first, seconds: index }]);
+          else if (step === "r") batcher.remove([first.id]);
+          else
+            batcher.update([
+              { id: first.id, changes: { tokens: index, finding: order } },
+            ]);
+        };
+        let legal = true;
+        try {
+          for (let index = 0; index < order.length; index += 1) {
+            send(single.batcher, index);
+            single.batcher.flush();
+          }
+        } catch {
+          legal = false; // Added while already present.
+        }
+        if (legal) {
+          compared += 1;
+          for (let index = 0; index < order.length; index += 1)
+            send(frame.batcher, index);
+          frame.batcher.flush();
+          expect(frame.rows(), order).toEqual(single.rows());
+        }
+        single.dispose();
+        frame.dispose();
+      }
+    expect(compared).toBeGreaterThan(100);
   });
 
   it("offers to play from the finished state under reduced motion", () => {

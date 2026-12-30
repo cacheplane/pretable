@@ -12,6 +12,7 @@ export type { PartialStreamOptions } from "./connect-partial-stream";
 export { parseElementStream } from "./parse-element-stream";
 export { parsePartialStream } from "./parse-partial-stream";
 export type {
+  BatcherOptions,
   RowModelLike,
   StreamConnection,
   TransactionBatcher,

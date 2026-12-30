@@ -1,5 +1,4 @@
 import { createColumnHelper } from "@pretable/core";
-import type { TransactionBatcher } from "@pretable/stream-adapter";
 
 /** One agent's finding. The text and both numbers change as it writes. */
 export interface Finding {
@@ -101,31 +100,12 @@ function tokensIn(text: string): readonly string[] {
 const secondsAfter = (events: number) =>
   Math.round((events * EVENT_MS) / 100) / 10;
 
+/** Where the feed goes. A batcher fits as it is. */
 export interface FeedSink {
   add: (rows: readonly Finding[]) => void;
   update: (
     patches: readonly { id: string; changes: Partial<Finding> }[],
   ) => void;
-}
-
-/**
- * Sends the feed through a batcher. Each new row is flushed at once, because
- * one transaction cannot both add a row and patch it: the row model throws, and
- * the batcher stops for good.
- */
-export function batchedSink(
-  batcher: Pick<
-    TransactionBatcher<Finding, string>,
-    "add" | "update" | "flush"
-  >,
-): FeedSink {
-  return {
-    add(rows) {
-      batcher.add([...rows]);
-      batcher.flush();
-    },
-    update: (patches) => batcher.update([...patches]),
-  };
 }
 
 export interface Feed {
