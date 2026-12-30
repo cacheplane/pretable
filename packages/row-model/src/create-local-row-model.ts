@@ -539,6 +539,27 @@ function rememberRows<Row extends object>(rows: readonly Row[]) {
     : undefined;
 }
 
+// Keep the hot reference scan independent of validation and draft creation.
+// SameValue accepts identical references without inspecting the row objects
+// for NaN on V8. Check four positions per loop, stopping at the first change.
+function nextRowDifference<Row extends object>(
+  previous: readonly Row[],
+  next: readonly Row[],
+  index: number,
+) {
+  const length = next.length;
+  for (; index <= length - 4; index += 4) {
+    if (!Object.is(previous[index], next[index])) return index;
+    if (!Object.is(previous[index + 1], next[index + 1])) return index + 1;
+    if (!Object.is(previous[index + 2], next[index + 2])) return index + 2;
+    if (!Object.is(previous[index + 3], next[index + 3])) return index + 3;
+  }
+  for (; index < length; index++) {
+    if (!Object.is(previous[index], next[index])) return index;
+  }
+  return length;
+}
+
 function batchReplacements<
   Row extends object,
   Id extends PretableRowId,
@@ -565,15 +586,14 @@ function batchReplacements<
       next[Symbol.iterator] !== Array.prototype.values
     )
       return;
-    for (let index = 0; index < next.length; index++) {
+    for (
+      let index = nextRowDifference(previous, next, 0);
+      index < next.length;
+      index = nextRowDifference(previous, next, index + 1)
+    ) {
       const row = next[index]!;
-      const previousRow = previous[index]!;
-      // SameValue can accept identical references without inspecting the
-      // objects for NaN. Strict equality on V8 visits even unchanged rows,
-      // which is costly when their objects are scattered across the heap.
-      if (Object.is(row, previousRow)) continue;
       if (changed.length === 16 || !row || typeof row !== "object") return;
-      changed.push({ index, previousRow, row });
+      changed.push({ index, previousRow: previous[index]!, row });
     }
   } catch (error) {
     // The ordinary replacement path owns input error reporting.

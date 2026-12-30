@@ -12,8 +12,8 @@ const columns = [
   helper.accessor("score", { type: "number", aggregate: "sum" }),
 ] as const;
 
-function setup(grouped = false) {
-  const rows = Array.from({ length: 128 }, (_, id) => ({
+function setup(grouped = false, length = 128) {
+  const rows = Array.from({ length }, (_, id) => ({
     id,
     team: "A",
     score: 1,
@@ -70,6 +70,31 @@ test("publishes and replays 16 new references in one revision without reading ev
   publish([...saved]);
   expect(notified).toHaveBeenCalledOnce();
 });
+
+test.each([
+  [1, [0]],
+  [3, [1, 2]],
+  [8, [2]],
+  [16, [0, 1, 2, 3, 4, 15]],
+  [17, [3, 4, 9, 15, 16]],
+  [18, [4, 10, 17]],
+  [19, [16, 17, 18]],
+] as const)(
+  "checks every position in a %i-row publication, including adjacent and trailing edits",
+  (length, indices) => {
+    const { rows, publish, getRowId, snapshot } = setup(false, length);
+    const next = rows.slice();
+    for (const index of indices) next[index] = { ...rows[index], score: 2 };
+    publish(next);
+    expect(getRowId.mock.calls.map(([row]) => row.id)).toEqual(indices);
+    for (let i = 0; i < length; i++)
+      expect(snapshot().dataRowAt(i)?.row).toBe(next[i]);
+    getRowId.mockClear();
+    publish(next.slice());
+    expect(getRowId).not.toHaveBeenCalled();
+    expect(snapshot().revision).toBe(1);
+  },
+);
 
 test("updates closed groups, filtered membership, summaries and a retained distinct dictionary", async () => {
   const { rows, model, publish, snapshot } = setup(true);
