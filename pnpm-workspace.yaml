@@ -3,7 +3,10 @@ packages:
   - packages/*
 # GHSA-g3hv-75wg-m249: lint and API tooling still request minimatch 10.
 # GHSA-p9q2-3w37-w9wr requires 11.0.25 or newer. Keep overrides parent-scoped.
+# GHSA-2xrw-5p2q-h55j: js-yaml before 3.15.3 and 4.3.3.
 overrides:
+  "gray-matter>js-yaml": 3.15.3
+  "webpack-cli>js-yaml": 4.3.3
   "@eslint/config-array>minimatch": 11.0.31
   "@microsoft/api-extractor>minimatch": 11.0.31
   "@typescript-eslint/typescript-estree>minimatch": 11.0.31
