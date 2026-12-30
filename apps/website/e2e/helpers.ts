@@ -539,3 +539,63 @@ export function expectClearLabels(
     }
   }
 }
+
+/**
+ * Which control answers at each point across a header cell, as runs in px from
+ * its leading edge, and the part of its label that paints.
+ *
+ * `foreign` is another column's control. Engines round a box's left edge out to
+ * a whole pixel when they hit test, so a run of 1px is the edge, not an overlap.
+ */
+export async function headerRuns(header: Locator) {
+  await expect(header).toBeVisible();
+  return header.evaluate((cell) => {
+    cell.scrollIntoView({
+      block: "center",
+      inline: "nearest",
+      behavior: "instant",
+    });
+    const id = cell.getAttribute("data-pretable-column-id");
+    const box = cell.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    const all: { owner: string; from: number; to: number }[] = [];
+    for (let x = 0.25; x < box.width; x += 0.5) {
+      const hit = document.elementFromPoint(box.left + x, y);
+      const overlays = hit?.closest("[data-pretable-header-overlays]");
+      const owner = !hit
+        ? "other"
+        : overlays
+          ? overlays.getAttribute("data-pretable-column-id") !== id
+            ? "foreign"
+            : hit.closest("[data-pretable-filter-funnel]")
+              ? "filter"
+              : hit.closest("[data-pretable-column-menu-button]")
+                ? "menu"
+                : "resize"
+          : cell.contains(hit)
+            ? "sort"
+            : "other";
+      const last = all.at(-1);
+      if (last?.owner === owner) last.to = x + 0.25;
+      else all.push({ owner, from: x - 0.25, to: x + 0.25 });
+    }
+    const text = document
+      .createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+      .nextNode()!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const full = range.getBoundingClientRect();
+    const span = text.parentElement!;
+    const clip = span.getBoundingClientRect();
+    return {
+      runs: all.filter(
+        (run) => run.owner !== "foreign" || run.to - run.from > 1,
+      ),
+      label: {
+        left: Math.max(full.left, clip.left) - box.left,
+        right: Math.min(full.right, clip.right) - box.left,
+        cut: span.scrollWidth > span.clientWidth,
+      },
+    };
+  });
+}

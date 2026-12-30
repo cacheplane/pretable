@@ -3,13 +3,15 @@ import { devices, expect, test, type Page } from "@playwright/test";
 import {
   endAlignedHeaders,
   expectClearLabels,
+  headerRuns,
   revealHeaderButtons,
   waitForGridReady,
 } from "./helpers";
 
 /**
  * The filter and menu buttons of an end-aligned header sit on the label's empty
- * side, and a label with no room truncates instead of being covered.
+ * side. Whatever the alignment, a label with no room truncates instead of being
+ * covered, and no button reaches into the next header.
  *
  * The fixture's columns are the combinations: a label with room, one that just
  * fits, one that must truncate, one narrower than its controls, and one with a
@@ -23,6 +25,41 @@ async function open(page: Page) {
   await page.goto(FIXTURE, { waitUntil: "domcontentloaded" });
   await waitForGridReady(page, BOTH);
   await waitForGridReady(page, FILTER);
+}
+
+/** Every header of a narrow grid: whole targets, inside their own column. */
+async function expectNarrowHeaders(
+  page: Page,
+  scope: string,
+  smallest: { filter: number; menu: number; resize: number },
+) {
+  for (const id of ["name", "wide", "qty", "narrow", "tiny"]) {
+    const { runs, label } = await headerRuns(
+      page.locator(
+        `${scope} [data-pretable-header-cell][data-pretable-column-id="${id}"]`,
+      ),
+    );
+    const where = `${scope} ${id}: ${JSON.stringify({ runs, label })}`;
+    const width = (owner: string) =>
+      runs
+        .filter((run) => run.owner === owner)
+        .reduce((sum, run) => sum + run.to - run.from, 0);
+    expect(width("foreign"), where).toBe(0);
+    expect(width("filter"), where).toBeGreaterThanOrEqual(smallest.filter);
+    expect(width("menu"), where).toBeGreaterThanOrEqual(smallest.menu);
+    expect(width("resize"), where).toBeGreaterThanOrEqual(smallest.resize);
+    // No button is over any of the label that paints. A trailing one's hit area
+    // reaches 6px past its drawn box, which a label may use. At 40px no more
+    // than the label's one-pixel clip box is left.
+    const reach = id === "qty" || id === "tiny" ? 1 : 7;
+    if (label.right - label.left > 1.5)
+      for (const run of runs)
+        if (run.owner === "filter" || run.owner === "menu")
+          expect(
+            Math.min(run.to, label.right) - Math.max(run.from, label.left),
+            where,
+          ).toBeLessThanOrEqual(reach);
+  }
 }
 
 async function headers(page: Page, scope: string) {
@@ -127,6 +164,29 @@ test.describe("with a mouse", () => {
     expect(lit[0]!.cut).toBe(true);
   });
 
+  test("in narrow columns no button leaves its header or covers a label", async ({
+    page,
+  }) => {
+    await open(page);
+    const start = '[data-pretable-header-cell][data-pretable-column-id="name"]';
+    for (const scope of ["#narrow-both", "#narrow-filter"]) {
+      await waitForGridReady(page, scope);
+      const rest = await headerRuns(page.locator(`${scope} ${start}`));
+      expect(rest.label.cut, `${scope} at rest`).toBe(false);
+      await revealHeaderButtons(page, scope);
+      const both = scope === "#narrow-both";
+      await expectNarrowHeaders(page, scope, {
+        filter: 17,
+        menu: both ? 17 : 0,
+        resize: 3,
+      });
+      const shown = await headerRuns(page.locator(`${scope} ${start}`));
+      // One button leaves this label room; two do not.
+      expect(shown.label.cut, scope).toBe(both);
+      expect(shown.label.left).toBe(rest.label.left);
+    }
+  });
+
   test("a start-aligned header does not move", async ({ page }) => {
     await open(page);
     await revealHeaderButtons(page, BOTH);
@@ -177,6 +237,16 @@ test.describe("with a finger", () => {
     expect(both.qty!.cut).toBe(false);
     expect(both.narrow!.cut).toBe(true);
     await headers(page, FILTER);
+    await expectNarrowHeaders(page, "#narrow-both", {
+      filter: 19,
+      menu: 19,
+      resize: 0,
+    });
+    await expectNarrowHeaders(page, "#narrow-filter", {
+      filter: 23,
+      menu: 0,
+      resize: 0,
+    });
   });
 });
 

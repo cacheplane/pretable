@@ -196,15 +196,27 @@ describe("fields draw --pretable-control-border", () => {
       .map((rule) => rule.body)
       .join("");
     expect(body).toMatch(
-      /border(-color)?:[^;]*var\(--pretable-control-border\)/,
+      /border(-color)?:[^;]*var\(--pretable-control-border, var\(--pretable-rule\)\)/,
     );
   });
 
-  test("the row hairline is not a control border", () => {
+  test("a theme older than the token still draws a border", () => {
+    // Without a fallback the whole `border` shorthand is invalid, and the
+    // field has no edge at all. The row rule is what these fields drew before.
+    const reads = [
+      ...gridCss.matchAll(/var\(\s*--pretable-control-border\s*([,)])/g),
+    ];
+    expect(reads.length).toBeGreaterThan(0);
+    for (const read of reads) expect(read[1]).toBe(",");
+  });
+
+  test("the row hairline is only ever the fallback", () => {
     for (const { selector, body } of rules(gridCss)) {
       if (!/text-input|textarea|data-pretable-select\]/.test(selector))
         continue;
-      expect(body, selector).not.toMatch(/border[^;]*var\(--pretable-rule\)/);
+      expect(body, selector).not.toMatch(
+        /border[^;]*(?<!--pretable-control-border, )var\(--pretable-rule\)/,
+      );
     }
   });
 });
@@ -252,6 +264,22 @@ describe("coarse pointers", () => {
     expect(body).toMatch(/position:\s*absolute/);
     expect(body).toMatch(/width:\s*44px/);
     expect(body).toMatch(/height:\s*44px/);
+  });
+
+  test("a disabled control, or a boolean cell's checkbox, has none", () => {
+    const body = coarseRules
+      .filter((rule) => rule.selector.includes(":where(:disabled)::after"))
+      .map((rule) => rule.body)
+      .join("");
+    expect(body).toMatch(/content:\s*none/);
+    const enlarged = coarseRules.find(
+      (rule) =>
+        rule.selector.includes("[data-pretable-checkbox]:not(") &&
+        rule.selector.endsWith("::after"),
+    );
+    expect(enlarged?.selector).toMatch(
+      /:not\([^)]*\[data-pretable-bool-cell\]/,
+    );
   });
 
   test.each([

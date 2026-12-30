@@ -9100,13 +9100,6 @@ function LocalSurface<
               data-pretable-column-id={column.id}
               data-pretable-column-type={column.type}
               data-pretable-column-align={resolveColumnAlign(column)}
-              data-pretable-group-controls={
-                columnGroupDepth && (showFilterFunnel || showColumnMenu)
-                  ? showFilterFunnel && showColumnMenu
-                    ? 2
-                    : 1
-                  : undefined
-              }
               data-pretable-focused={headerIsFocused ? "true" : "false"}
               data-pretable-pinned={plannedCol.pinned}
               key={column.id}

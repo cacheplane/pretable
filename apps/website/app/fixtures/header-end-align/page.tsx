@@ -44,6 +44,16 @@ const COLUMNS: PretableColumn<Row>[] = [
 // Without the group panel there is no menu, so `only` would carry no control.
 const FILTER_COLUMNS = COLUMNS.filter((column) => column.id !== "only");
 
+// 40px is the narrowest a column can be. Two buttons and the resize strip only
+// just fit, and neither may reach into the next header.
+const NARROW: PretableColumn<Row>[] = [
+  { id: "name", header: "Quantity", widthPx: 96 },
+  { id: "wide", header: "Quantity", align: "center", widthPx: 96 },
+  { id: "qty", header: "Qty", type: "number", widthPx: 40 },
+  { id: "narrow", header: "Qty", align: "start", widthPx: 40 },
+  { id: "tiny", header: "Tiny", type: "number", widthPx: 90 },
+];
+
 const getRowId = (row: Row) => row.id;
 
 // Group checkboxes are what make a grid position its columns logically, so this
@@ -108,6 +118,22 @@ export default function HeaderEndAlignFixture() {
           viewportHeight={180}
         />
       </section>
+      {[true, false].map((panel) => (
+        <section
+          id={panel ? "narrow-both" : "narrow-filter"}
+          key={String(panel)}
+          style={{ marginTop: 16, width: 366 }}
+        >
+          <PretableSurface<Row>
+            ariaLabel={panel ? "Narrow, menu and filter" : "Narrow, filter"}
+            columns={NARROW}
+            getRowId={getRowId}
+            groupPanel={{ enabled: panel }}
+            rows={ROWS}
+            viewportHeight={120}
+          />
+        </section>
+      ))}
     </main>
   );
 }

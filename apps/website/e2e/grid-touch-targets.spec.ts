@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { waitForGridReady } from "./helpers";
+import { headerRuns, waitForGridReady } from "./helpers";
 
 /**
  * How large the grid's own controls are to a finger, measured by hit test.
@@ -125,6 +125,152 @@ test.describe("touch", () => {
       "font-size",
       "16px",
     );
+  });
+
+  // One target per button, then the pixels of the column left to sort by.
+  for (const [width, buttons, target] of [
+    [96, "both", 24],
+    [188, "both", 34],
+    [220, "both", 44],
+    [96, "filter", 24],
+    [188, "filter", 44],
+  ] as const) {
+    test(`header hit areas share a ${width}px column, ${buttons}`, async ({
+      page,
+    }) => {
+      await page.goto("/fixtures/header-touch");
+      const scope = `#widths-${width}-${buttons}`;
+      await waitForGridReady(page, scope);
+      for (const id of ["bravo", "charlie"]) {
+        const header = page.locator(
+          `${scope} [data-pretable-header-cell][data-pretable-column-id="${id}"]`,
+        );
+        const { runs, label } = await headerRuns(header);
+        const where = `${scope} ${id}: ${JSON.stringify({ runs, label })}`;
+        // Each owner holds one unbroken run, so nothing cuts into anything.
+        const order =
+          id === "bravo"
+            ? ["sort", "menu", "filter", "sort"]
+            : ["menu", "filter", "sort"];
+        expect(
+          runs.map((run) => run.owner),
+          where,
+        ).toEqual(
+          order.filter((owner) => owner !== "menu" || buttons === "both"),
+        );
+        for (const run of runs)
+          if (run.owner !== "sort")
+            expect(
+              Math.abs(run.to - run.from - target),
+              where,
+            ).toBeLessThanOrEqual(1);
+        // The whole label sorts.
+        expect(
+          runs.some(
+            (run) =>
+              run.owner === "sort" &&
+              run.from <= label.left + 0.5 &&
+              run.to >= label.right - 0.5,
+          ),
+          where,
+        ).toBe(true);
+        expect(label.cut, where).toBe(false);
+        // 120, less the column's border and a pixel of edge rounding.
+        if (target > 24)
+          expect(
+            runs
+              .filter((run) => run.owner === "sort")
+              .reduce((sum, run) => sum + run.to - run.from, 0),
+            where,
+          ).toBeGreaterThanOrEqual(118);
+
+        const box = (await header.boundingBox())!;
+        await page.touchscreen.tap(
+          box.x + (label.left + label.right) / 2,
+          box.y + box.height / 2,
+        );
+        await expect(header).toHaveAttribute("aria-sort", /scending/);
+      }
+    });
+  }
+
+  test("a boolean cell is the target, not its checkbox", async ({ page }) => {
+    await page.goto("/fixtures/header-touch");
+    await waitForGridReady(page, "#booleans");
+    const cell = (id: string) =>
+      page
+        .locator(
+          `#booleans [data-pretable-cell][data-pretable-column-id="${id}"]`,
+        )
+        .first();
+    const activated = page.locator("#activated");
+    const done = cell("done");
+    const box = done.locator("[data-pretable-checkbox]");
+    await box.scrollIntoViewIfNeeded();
+    // WebKit drops a tap that comes right after a scroll, on any element. Get
+    // past that on a plain cell, so the taps below are each sent once.
+    await expect(async () => {
+      await cell("alpha").tap();
+      await expect(activated).not.toHaveText("0", { timeout: 250 });
+    }).toPass({ timeout: 10_000 });
+    const start = Number(await activated.textContent());
+    const beside = async (id: string) => {
+      const at = (await cell(id)
+        .locator("[data-pretable-checkbox]")
+        .boundingBox())!;
+      await page.touchscreen.tap(at.x + at.width + 10, at.y + at.height / 2);
+    };
+
+    await expect(box).toHaveAttribute("aria-checked", "false");
+    await beside("done");
+    await expect(done).toHaveAttribute("data-pretable-focused", "true");
+    await expect(activated).toHaveText(String(start + 1));
+    await expect(box).toHaveAttribute("aria-checked", "false");
+    await box.tap();
+    await expect(box).toHaveAttribute("aria-checked", "true");
+
+    // Read-only, so the button is disabled and sends no click of its own.
+    const before = Number(await activated.textContent());
+    await beside("locked");
+    await expect(activated).toHaveText(String(before + 1));
+    await expect(cell("locked")).toHaveAttribute(
+      "data-pretable-focused",
+      "true",
+    );
+
+    // The row-select cell does nothing else, so its checkbox keeps the room.
+    const select = page.locator("#booleans [data-pretable-row-select]").first();
+    expect((await hitArea(select)).height).toBeGreaterThanOrEqual(NEARLY_44);
+  });
+
+  test("a popover taller than the room above keeps its top on screen", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 240 });
+    await page.goto("/fixtures/header-touch");
+    const scope = "#widths-220-filter";
+    await waitForGridReady(page, scope);
+    const funnel = page
+      .locator(`${scope} [data-pretable-filter-funnel]`)
+      .first();
+    await funnel.evaluate((el) =>
+      window.scrollBy({
+        top: el.getBoundingClientRect().top - 160,
+        behavior: "instant",
+      }),
+    );
+    await funnel.click();
+    const menu = page.locator("[data-pretable-filter-menu]");
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(7);
+    expect(box.y + box.height).toBeLessThan(160);
+    // It really is too tall for the room, and what is cut can be scrolled to.
+    expect(
+      await menu.evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeGreaterThan(10);
+    await menu.getByRole("button", { name: /clear/i }).scrollIntoViewIfNeeded();
+    await expect(menu.getByRole("button", { name: /clear/i })).toBeInViewport();
   });
 
   test("a cell editor sets 16px text and still fits its row", async ({

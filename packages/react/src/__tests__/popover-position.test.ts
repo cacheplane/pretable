@@ -79,6 +79,18 @@ describe("popoverStyle", () => {
     expect(style.left).toBe(200);
   });
 
+  it("says how much room a flipped popover has, so its top stays on screen", () => {
+    setViewport(1024, 768);
+    const space = "--pretable-popover-space" as keyof ReturnType<
+      typeof popoverStyle
+    >;
+    // The anchor's top, less the gap to it and the margin at the screen edge.
+    expect(popoverStyle(rect(720, 200, 740, 300))[space]).toBe("708px");
+    expect(menuPopoverStyle(rect(720, 200, 740, 300))[space]).toBe("708px");
+    // Opening downward the top is on screen already.
+    expect(popoverStyle(rect(100, 200, 120, 300))[space]).toBeUndefined();
+  });
+
   it("stays downward when neither side has room (below is the larger side)", () => {
     setViewport(1024, 240);
     // Anchor mid-viewport in a very short window: 108 usable below, 96 above.

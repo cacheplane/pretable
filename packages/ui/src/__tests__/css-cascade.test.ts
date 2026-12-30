@@ -118,7 +118,7 @@ const tokenContract = () => {
 describe("grid.css cascade contract", () => {
   test("the pivot dialog centres itself, and its drawer stays pinned", () => {
     // jsdom applies the cascade but lays nothing out, so this pins which
-    // margin wins over a reset. The rectangles are in e2e/pivot.spec.ts.
+    // margin wins over a reset. The rectangles are in e2e/dialog-position.spec.ts.
     const style = document.createElement("style");
     // Every pivot-dialog margin, in source order, without the @layer and
     // :where() wrappers. The reset names `dialog` because jsdom weighs its own
@@ -532,7 +532,7 @@ describe("grid.css cascade contract", () => {
       /align-items:\s*center/,
       /justify-content:\s*space-between/,
       /box-sizing:\s*border-box/,
-      /border:\s*1px solid var\(--pretable-control-border\)/,
+      /border:\s*1px solid var\(--pretable-control-border, var\(--pretable-rule\)\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /background:\s*var\(--pretable-bg-grid\)/,
       /color:\s*var\(--pretable-text-cell\)/,
@@ -582,7 +582,9 @@ describe("grid.css cascade contract", () => {
     )
       .map((m) => m[2])
       .join("");
-    expect(list).toMatch(/max-height:\s*220px/);
+    expect(list).toMatch(
+      /max-height:\s*min\(220px, var\(--pretable-popover-space, 100vh\)\)/,
+    );
     expect(list).toMatch(/border:\s*1px solid var\(--pretable-rule-strong\)/);
     expect(list).toMatch(/line-height:\s*[^;]+/);
     const selectedOption = rulesSelecting(css, (s) =>
@@ -706,7 +708,7 @@ describe("grid.css cascade contract", () => {
     expect(base.length, "no kit text-input rule").toBeGreaterThan(0);
     const body = base.map((m) => m[2]).join("");
     for (const decl of [
-      /border:\s*1px solid var\(--pretable-control-border\)/,
+      /border:\s*1px solid var\(--pretable-control-border, var\(--pretable-rule\)\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /background:\s*var\(--pretable-bg-grid\)/,
       /color:\s*var\(--pretable-text-cell\)/,
@@ -919,7 +921,7 @@ describe("grid.css cascade contract", () => {
     // back. Its SIZE and its flex participation are its own, and stay.
     const SELECT_OWNED = [
       /(?:^|[;{\s])display:\s*inline-flex/,
-      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-control-border\)/,
+      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-control-border, var\(--pretable-rule\)\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /(?:^|[;{\s])background:\s*var\(--pretable-bg-grid\)/,
       /(?:^|[;{\s])color:\s*var\(--pretable-text-cell\)/,
@@ -932,7 +934,7 @@ describe("grid.css cascade contract", () => {
     // box — a field and the picker beside it are one family. A site keeps
     // its SIZE, its inset and its flex participation.
     const TEXT_INPUT_OWNED = [
-      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-control-border\)/,
+      /(?:^|[;{\s])border:\s*1px solid var\(--pretable-control-border, var\(--pretable-rule\)\)/,
       /border-radius:\s*var\(--pretable-radius-control\)/,
       /(?:^|[;{\s])background:\s*var\(--pretable-bg-grid\)/,
       /(?:^|[;{\s])color:\s*var\(--pretable-text-cell\)/,
@@ -2720,7 +2722,8 @@ describe("grid.css cascade contract", () => {
       const after = afterRule(css);
       expect(after, "no funnel ::after hit-area rule found").toBeDefined();
       expect(after).toMatch(/content:\s*""/);
-      expect(after).toMatch(/width:\s*24px/);
+      expect(after).toMatch(/width:\s*var\(--pretable-header-target-width\)/);
+      expect(css).toMatch(/--pretable-header-target-width:\s*24px/);
       expect(after).toMatch(/height:\s*24px/);
     });
 
@@ -2846,8 +2849,8 @@ describe("grid.css cascade contract", () => {
         /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n {2}\}/,
       )?.[1];
       expect(coarse, "no @media (pointer: coarse) block").toBeDefined();
-      expect(coarse).toMatch(/--pretable-header-funnel-slot:\s*-24px/);
-      expect(coarse).toMatch(/--pretable-header-menu-slot:\s*-48px/);
+      for (const part of ["width", "gap", "grow"])
+        expect(coarse).toMatch(new RegExp(`--pretable-header-target-${part}:`));
     });
 
     test("the fine-pointer defaults leave room for the funnel's tap target", () => {
@@ -2867,8 +2870,16 @@ describe("grid.css cascade contract", () => {
       const base = overlayBlocks(css)[0]?.[1];
       expect(base, "no [data-pretable-header-overlays] rule").toBeDefined();
       expect(base).toMatch(/--pretable-header-resize-slot:\s*-4px/);
-      expect(base).toMatch(/--pretable-header-funnel-slot:\s*-22px/);
-      expect(base).toMatch(/--pretable-header-menu-slot:\s*-46px/);
+      expect(base).toMatch(
+        /--pretable-header-funnel-slot:\s*calc\(\s*-18px - var\(--pretable-header-target-gap\)/,
+      );
+      // Behind the funnel's whole TARGET, not its glyph.
+      expect(base).toMatch(
+        /--pretable-header-menu-slot:\s*calc\(\s*var\(--pretable-header-funnel-slot\) - var\(--pretable-header-target-width\)/,
+      );
+      expect(css).toMatch(
+        /--pretable-header-target-width:\s*24px;\s*--pretable-header-target-gap:\s*4px;\s*--pretable-header-target-grow:\s*0px/,
+      );
     });
 
     test("the coarse block comes after the defaults it overrides", () => {
@@ -2876,7 +2887,7 @@ describe("grid.css cascade contract", () => {
       // order is the only cascade lever there is. Declared first, the media
       // query loses and a phone silently keeps the desktop spacing.
       const css = fs.readFileSync(GRID_CSS, "utf8");
-      const base = css.indexOf("--pretable-header-funnel-slot: -22px");
+      const base = css.indexOf("--pretable-header-target-gap: 4px");
       const coarse = css.indexOf("@media (pointer: coarse)");
       expect(base, "no fine-pointer default").toBeGreaterThan(-1);
       expect(coarse, "no coarse block").toBeGreaterThan(-1);
@@ -2958,15 +2969,17 @@ describe("grid.css cascade contract", () => {
       ).toBeDefined();
       expect(after).toMatch(/content:\s*""/);
       expect(after).toMatch(/position:\s*absolute/);
-      expect(after).toMatch(/width:\s*24px/);
+      expect(after).toMatch(/width:\s*var\(--pretable-header-target-width\)/);
       // Never under 24px, and as tall as the header allows up to 44.
       expect(after).toMatch(
         /height:\s*clamp\(24px, calc\(var\(--pretable-header-height\) - 1px\), 44px\)/,
       );
-      // Anchored to the trailing edge like the funnel's, so the two 24px boxes
-      // abut instead of overlapping: the menu slot ends exactly where the
-      // funnel's hit area begins.
-      expect(after).toMatch(/right:\s*0/);
+      // Anchored to the trailing edge like the funnel's, so the two boxes abut
+      // instead of overlapping: the menu's ends exactly where the funnel's hit
+      // area begins, and both slots move by what the boxes gain.
+      expect(after).toMatch(
+        /right:\s*calc\(-1 \* var\(--pretable-header-target-grow\)\)/,
+      );
       expect(after, "menu hit area must not be left-anchored").not.toMatch(
         /(^|[;{\s])left:/,
       );
