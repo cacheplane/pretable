@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -116,7 +117,7 @@ import {
 import { ColumnGroupRows, type GroupNavigation } from "./column-group-rows";
 import { resolveColumnAlign } from "./column-align";
 import type { PretableRejectedWrites } from "./rejected-write";
-import { defaultMessages } from "./messages";
+import { defaultMessages, eligibilityLabels } from "./messages";
 import { computeColumnDropTarget } from "./column-drag-geometry";
 import { cellAddressFromElement } from "./marquee-drag";
 import { measureRenderedRowHeight } from "./row-height";
@@ -187,7 +188,11 @@ import {
   type PretableCheckedRows,
   type PretableCheckedRowsChange,
 } from "./group-selection/use-checked-rows";
-import { CheckControls, MatchingCheckbox } from "./group-selection/controls";
+import {
+  CheckControls,
+  MatchingCheckbox,
+  CheckReason,
+} from "./group-selection/controls";
 import { groupLabel } from "./group-model";
 import { GroupRow } from "./group-row";
 import { GroupPanel } from "./group-panel/GroupPanel";
@@ -612,7 +617,10 @@ interface SurfaceFacade<TRow extends PretableRow> {
   setColumnAutoWidth(columnId: string, auto: boolean): void;
 }
 
-async function defaultCopyToClipboard(payload: CopyPayload): Promise<void> {
+async function defaultCopyToClipboard(
+  payload: CopyPayload,
+  current?: () => boolean,
+): Promise<void> {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
   if (
     payload.html &&
@@ -636,6 +644,8 @@ async function defaultCopyToClipboard(payload: CopyPayload): Promise<void> {
       // had. If writeText rejects too, that rejection is the real one.
     }
   }
+  // A failed rich write can settle after the checked rows were revoked.
+  if (current && !current()) return;
   await navigator.clipboard.writeText(payload.text);
 }
 
@@ -683,9 +693,36 @@ export interface PretableSurfaceMessages {
     /** Displayed span or explicit replacement feedback, distinct from matching-all. */
     action?: "add" | "replace";
     checked?: number;
+    eligible?: number;
     total?: number;
     matching?: number;
     collapsed?: number;
+    remove?: boolean;
+  }) => string;
+  /** Labels for optional eligibility checks. Return defaultLabel to keep the built-in wording. */
+  eligibilityLabel?: (args: {
+    part:
+      | "reason"
+      | "unavailable"
+      | "count"
+      | "description"
+      | "status"
+      | "all"
+      | "group"
+      | "none"
+      | "settled"
+      | "removed"
+      | "error"
+      | "retry";
+    defaultLabel: string;
+    name?: string;
+    checked?: number;
+    matching?: number;
+    collapsed?: number;
+    eligible?: number;
+    total?: number;
+    unavailable?: number;
+    removed?: number;
     remove?: boolean;
   }) => string;
   /** Range review controls, explanations and feedback. IDs only accompany authorized targets. */
@@ -1669,7 +1706,19 @@ export interface PretableSurfaceSharedProps<
   renderHeaderCell?: (
     input: PretableSurfaceHeaderCellRenderInput<TRow, TColumns>,
   ) => ReactNode;
-  rowSelectionColumn?: RowSelectionColumnConfig;
+  rowSelectionColumn?: RowSelectionColumnConfig &
+    (
+      | { eligibility?: never }
+      | {
+          groupSelection: PretableGroupSelection;
+          /** Pure decision on a saved leaf. Rotate generation before changing policy. */
+          eligibility?: (input: {
+            readonly row: Readonly<TRow>;
+            readonly rowId: TRowId;
+          }) =>
+            boolean | { readonly eligible: false; readonly reason?: string };
+        }
+    );
   selectFocusedRowOnArrowKey?: boolean;
   /**
    * Tab key behavior.
@@ -2257,6 +2306,11 @@ export function PretableSurface<
     | PretableSurfaceProps<TRow, TRowId, TColumns>
     | PretableRemoteSurfaceProps<TRow, TColumns>,
 ): ReactElement | null {
+  if (
+    props.rowSelectionColumn?.eligibility !== undefined &&
+    (props.remoteModel !== undefined || props.remoteProvider !== undefined)
+  )
+    throw new TypeError("eligibility requires a complete local table.");
   if (props.remoteModel !== undefined || props.remoteProvider !== undefined)
     return <RemoteSurface {...props} />;
   if (props.remoteQuery !== undefined || props.remoteOptions !== undefined)
@@ -2501,6 +2555,8 @@ function LocalSurface<
   // nothing and be silently undefined at the first call site that wanted it.
   const effectiveMessages = useMemo<Required<PretableSurfaceMessages>>(
     () => ({
+      eligibilityLabel:
+        messages?.eligibilityLabel ?? defaultMessages.eligibilityLabel,
       groupSelectionLabel:
         messages?.groupSelectionLabel ?? defaultMessages.groupSelectionLabel,
       quickFilterLabel:
@@ -3034,6 +3090,15 @@ function LocalSurface<
   // discarding selection/focus — on every streamed row update.
   const rowSelectEnabled = rowSelectionColumn?.enabled ?? false;
   const grant = rowSelectionColumn?.groupSelection;
+  const eligibility = rowSelectionColumn?.eligibility;
+  const restricted = eligibility !== undefined;
+  if (
+    restricted &&
+    (!grant || !rowSelectEnabled || typeof eligibility !== "function")
+  )
+    throw new TypeError(
+      "eligibility must be a function on an enabled column with groupSelection.",
+    );
   if (grant !== undefined)
     validateGroupSelection(
       grant,
@@ -3044,6 +3109,8 @@ function LocalSurface<
   const checkStore = useMemo(() => {
     // A different explicit model is a fresh session even with an unchanged grant.
     void model;
+    // A policy toggle changes the grant. Inline callback identity does not.
+    void restricted;
     return owner !== undefined && generation !== undefined && rowSelectEnabled
       ? createCheckStore<TRowId>({
           owner,
@@ -3052,11 +3119,11 @@ function LocalSurface<
           coverage: "complete",
         })
       : undefined;
-  }, [owner, generation, rowSelectEnabled, model]);
+  }, [owner, generation, rowSelectEnabled, model, restricted]);
   const rowSelectWidth =
     rowSelectionColumn?.width ?? (checkStore ? 48 : undefined);
   const rowSelectPinned = rowSelectionColumn?.pinned;
-  const defaultTreeWidth = checkStore ? 248 : 220;
+  const defaultTreeWidth = restricted ? 306 : checkStore ? 248 : 220;
   // A new accessor invalidates a live report. Retain synthesized property
   // readers across presentation changes, bounded by the current column set.
   const [beginReaders] = useState(() => {
@@ -3188,7 +3255,15 @@ function LocalSurface<
         header: "",
         type: "text",
         value: SYNTHETIC_EMPTY_VALUE,
-        widthPx: rowSelectWidth ?? 36,
+        // An unpinned heading can scroll out of the plan. Reserve space for
+        // its reason up front so scrolling does not shift the column layout.
+        widthPx:
+          restricted && (!requestedRowGroups.length || !groupColumn?.pinned)
+            ? Math.max(
+                requestedRowGroups.length ? 96 : 136,
+                rowSelectWidth ?? 0,
+              )
+            : (rowSelectWidth ?? 36),
         sortable: false,
         filterable: false,
         ...((rowSelectPinned ?? true) ? { pinned: "left" } : {}),
@@ -3201,6 +3276,7 @@ function LocalSurface<
       defaultTreeWidth,
       groupColumn,
       rowSelectEnabled,
+      restricted,
       rowSelectWidth,
       rowSelectPinned,
     ],
@@ -3505,7 +3581,11 @@ function LocalSurface<
   const activeChecks = useRef(checkStore);
   useInsertionEffect(() => {
     activeChecks.current = checkStore;
-  }, [checkStore]);
+    if (restricted)
+      return () => {
+        measuredRowKeysRef.current = {};
+      };
+  }, [checkStore, restricted]);
   useGroupMask(groupHeaders, indexedGrid, indexedSnapshot.columnLayout);
   // What `state.rowSelection` last WROTE, and what it wrote it against. See
   // {@link PretableSurfaceState.rowSelection}: re-asserting an unchanged
@@ -6329,6 +6409,14 @@ function LocalSurface<
       (resultMeta.total.kind === "exact" &&
         resultMeta.total.count === loadedRowCount)) &&
     (capability !== undefined || indexed.rowModel.canPivot?.() === true);
+  // Losing coverage later revokes the session without taking down the table.
+  useState(() => {
+    if (restricted && !completeLocalTable)
+      throw new TypeError(
+        "eligibility requires a complete local table outside pivot mode.",
+      );
+    return null;
+  });
   const showStatistics =
     selectionStatistics !== undefined && completeLocalTable;
   const showFind = find !== undefined && completeLocalTable;
@@ -6629,7 +6717,7 @@ function LocalSurface<
       facade.getSelectionSummary = () => {
         const current = checkStore.read();
         const selectedCount = current?.matching ?? 0;
-        const visibleCount = current?.total ?? 0;
+        const visibleCount = current?.eligible ?? 0;
         return {
           selectedCount,
           visibleCount,
@@ -7720,12 +7808,17 @@ function LocalSurface<
   }, [state, onSelectedRowIdChange, snapshot.selection.ranges]);
 
   useLayoutEffect(() => {
-    if (checkTarget) {
+    if (checkTarget && !restricted) {
       for (const entry of renderSnapshot.rows) {
         if (entry.kind === "group" && entry.height !== rowHeightFloor)
           indexedGrid.measureRow(entry.ref, rowHeightFloor);
       }
     }
+    // Measurement signatures include visible denial text. Keep them only for
+    // the mounted window and discard the entire window when the grant ends.
+    const mountedKeys: Record<string, string> | undefined = restricted
+      ? {}
+      : undefined;
     let nextKeys = measuredRowKeysRef.current;
 
     for (const [renderId, node] of rowNodesRef.current) {
@@ -7736,6 +7829,7 @@ function LocalSurface<
       );
       const currentRowKey = getRowMeasurementKey(node, rowHeightFloor);
       const cachedRowKey = nextKeys[renderId];
+      if (mountedKeys) mountedKeys[renderId] = currentRowKey;
 
       if (Number.isFinite(plannedHeight) && cachedRowKey === currentRowKey) {
         continue;
@@ -7743,10 +7837,10 @@ function LocalSurface<
 
       const measuredHeight = measureRenderedRowHeight(node, rowHeightFloor);
       indexedGrid.measureRow(rendered.ref, measuredHeight);
-      nextKeys = { ...nextKeys, [renderId]: currentRowKey };
+      if (!mountedKeys) nextKeys = { ...nextKeys, [renderId]: currentRowKey };
     }
 
-    measuredRowKeysRef.current = nextKeys;
+    measuredRowKeysRef.current = mountedKeys ?? nextKeys;
     const hit = finder.reveal;
     measuredFindReveal.current =
       hit &&
@@ -8057,7 +8151,28 @@ function LocalSurface<
       ?.querySelector<HTMLElement>('[data-pretable-cell] [aria-invalid="true"]')
       ?.focus();
   }, [batch.active, snapshot.editing]);
-  const checkLabel = effectiveMessages.groupSelectionLabel;
+  const reasonPrefix = useId();
+  const availability = restricted
+    ? eligibilityLabels(
+        effectiveMessages.eligibilityLabel,
+        effectiveMessages.groupSelectionLabel,
+      )
+    : undefined;
+  const checkLabel =
+    availability?.checks ?? effectiveMessages.groupSelectionLabel;
+  useLayoutEffect(() => {
+    if (!restricted || !checkStore) return;
+    const source = indexed.rowModel;
+    return source.subscribe(() =>
+      checkStore.observe(
+        source.getState().snapshot as PretableRowModelSnapshot<
+          TRow,
+          TRowId,
+          TColumns
+        >,
+      ),
+    );
+  }, [restricted, checkStore, indexed.rowModel]);
   const checkBusy =
     commandsBlocked ||
     basePhase !== "ready" ||
@@ -8079,67 +8194,96 @@ function LocalSurface<
     }
     return path.join(", ");
   }
-  const checkView = useCheckedRows(checkStore, {
-    groupName(groupId) {
-      const index = rowModelSnapshot.indexOf({ kind: "group", groupId });
-      const row = index < 0 ? undefined : rowModelSnapshot.rowAt(index);
-      if (row?.kind === "group") return groupPath(groupId, row.value);
-      // An imperative command can still address a branch behind a closed
-      // ancestor. Resolve its path from a single matching leaf without opening it.
-      const source = rowModelSnapshot.ɵgroupSelection;
-      if (!source) return;
-      for (const slot of source.matchingSlots(groupId)) {
-        const rowId = source.idAt(slot);
-        if (rowId === undefined) return;
-        let parent = rowModelSnapshot.parentGroupOf({ kind: "data", rowId });
-        while (parent) {
-          if (parent.groupId === groupId)
-            return groupPath(groupId, parent.value);
-          parent = rowModelSnapshot.parentGroupOf({
-            kind: "group",
-            groupId: parent.groupId,
-          });
+  const checkView = useCheckedRows(
+    checkStore,
+    {
+      groupName(groupId) {
+        const index = rowModelSnapshot.indexOf({ kind: "group", groupId });
+        const row = index < 0 ? undefined : rowModelSnapshot.rowAt(index);
+        if (row?.kind === "group") return groupPath(groupId, row.value);
+        // An imperative command can still address a branch behind a closed
+        // ancestor. Resolve its path from a single matching leaf without opening it.
+        const source = rowModelSnapshot.ɵgroupSelection;
+        if (!source) return;
+        for (const slot of source.matchingSlots(groupId)) {
+          const rowId = source.idAt(slot);
+          if (rowId === undefined) return;
+          let parent = rowModelSnapshot.parentGroupOf({ kind: "data", rowId });
+          while (parent) {
+            if (parent.groupId === groupId)
+              return groupPath(groupId, parent.value);
+            parent = rowModelSnapshot.parentGroupOf({
+              kind: "group",
+              groupId: parent.groupId,
+            });
+          }
+          return;
         }
-        return;
-      }
+      },
+      authority: capability,
+      suspended: showQuick && suppressResults,
+      allowed:
+        completeLocalTable &&
+        !held &&
+        (!capability || showQuick) &&
+        !rejectedWrites.derivations &&
+        indexed.status.kind !== "disposed" &&
+        !rowsWriteRejected,
+      report: rowModelSnapshot as PretableRowModelSnapshot<
+        TRow,
+        TRowId,
+        TColumns
+      >,
+      busy: checkBusy,
+      current: () =>
+        (!restricted || indexed.rowModel.getState().status.kind === "ready") &&
+        indexed.rowModel.ɵquickFilter === capability &&
+        indexed.rowModel.getState().snapshot === rowModelSnapshot &&
+        indexed.rowModel.getState().status.kind !== "disposed",
+      ready: () =>
+        !checkBusy &&
+        commandsAllowed.current() &&
+        indexed.rowModel.getState().status.kind === "ready" &&
+        !indexedGrid.getState().editing &&
+        !dragAnchorRef.current &&
+        !reorderStateRef.current &&
+        !resizeStateRef.current &&
+        !excelSlot.current.writes?.size &&
+        !excelSlot.current.paste &&
+        (!excelSlot.current.session ||
+          excelSlot.current.session.getSnapshot().phase === "closed") &&
+        !fill.tracking(),
+      value: state?.checkedRows,
+      change: onCheckedRowsChange,
+      label: checkLabel,
+      availability,
+      eligibility: eligibility
+        ? ({ row, rowId }) => eligibility({ row: row as TRow, rowId })
+        : undefined,
+      unsettled: restricted && basePhase !== "ready",
     },
-    authority: capability,
-    suspended: showQuick && suppressResults,
-    allowed:
-      completeLocalTable &&
-      !held &&
-      (!capability || showQuick) &&
-      !rejectedWrites.derivations &&
-      indexed.status.kind !== "disposed" &&
-      !rowsWriteRejected,
-    report: rowModelSnapshot as PretableRowModelSnapshot<
-      TRow,
-      TRowId,
-      TColumns
-    >,
-    busy: checkBusy,
-    current: () =>
-      indexed.rowModel.ɵquickFilter === capability &&
-      indexed.rowModel.getState().snapshot === rowModelSnapshot &&
-      indexed.rowModel.getState().status.kind !== "disposed",
-    ready: () =>
-      !checkBusy &&
-      commandsAllowed.current() &&
-      indexed.rowModel.getState().status.kind === "ready" &&
-      !indexedGrid.getState().editing &&
-      !dragAnchorRef.current &&
-      !reorderStateRef.current &&
-      !resizeStateRef.current &&
-      !excelSlot.current.writes?.size &&
-      !excelSlot.current.paste &&
-      (!excelSlot.current.session ||
-        excelSlot.current.session.getSnapshot().phase === "closed") &&
-      !fill.tracking(),
-    value: state?.checkedRows,
-    change: onCheckedRowsChange,
-    label: checkLabel,
-  });
+    renderSnapshot.rows,
+  );
   const checks = checkView?.snapshot;
+  // Overscan can retain the heading even when a pinned column covers it.
+  // Use only a mounted, readable heading or the leading selection area.
+  const heading =
+    restricted && isGrouped
+      ? renderSnapshot.columns.find((c) => c.id === GROUP_COLUMN_ID)
+      : undefined;
+  const reasonColumn = !restricted
+    ? undefined
+    : heading &&
+        (heading.pinned ||
+          !viewportWidth ||
+          (heading.left >=
+            snapshot.viewport.scrollLeft + renderSnapshot.pinnedLeftWidth &&
+            heading.left <
+              snapshot.viewport.scrollLeft +
+                viewportWidth -
+                renderSnapshot.pinnedRightWidth))
+      ? heading
+      : renderSnapshot.columns.find((c) => c.id === ROW_SELECT_COLUMN_ID);
   // A narrow tree can fill the entire viewport. Repeat the first drawn plain
   // data cell inside the otherwise-empty leaf heading. Never read a hidden
   // column or bypass a host's custom renderer to construct a preview.
@@ -8178,7 +8322,7 @@ function LocalSurface<
         batch.busy ||
         quick.busy ||
         range.pending ||
-        (checkView && !checks) ||
+        (checkView && !checks && !checkView.failed) ||
         checks?.busy ||
         undefined
       }
@@ -8192,6 +8336,7 @@ function LocalSurface<
       {...fill.events}
       data-pretable-find-enabled={showDock ? "" : undefined}
       data-pretable-checks-enabled={checks ? "" : undefined}
+      data-pretable-eligibility={restricted ? "" : undefined}
       data-pretable-inline-table={logical ? "" : undefined}
       onWheel={finder.isOpen ? finder.manualScroll : undefined}
       onTouchMove={finder.isOpen ? finder.manualScroll : undefined}
@@ -8417,7 +8562,7 @@ function LocalSurface<
             if (focus && focus.kind !== "header") {
               event.preventDefault();
               if (focus.kind === "group") checkStore.matching(focus.groupId);
-              else checkStore.leaf(focus.rowId as TRowId);
+              else checkStore.leaf(focus.rowId as TRowId, false, true);
             }
           }
           return;
@@ -8558,7 +8703,9 @@ function LocalSurface<
             };
             let write: void | Promise<void>;
             try {
-              write = (copyToClipboard ?? defaultCopyToClipboard)(payload);
+              write = copyToClipboard
+                ? copyToClipboard(payload)
+                : defaultCopyToClipboard(payload, deliveryScope?.current);
             } catch (err) {
               announceCopyFailure(err);
               return;
@@ -8905,7 +9052,11 @@ function LocalSurface<
                       name={checkLabel({
                         part: "all",
                         remove:
-                          !!checks.total && checks.matching === checks.total,
+                          !!checks.eligible &&
+                          checks.matching === checks.eligible,
+                        total: checks.total,
+                        eligible: checks.eligible,
+                        matching: checks.matching,
                       })}
                       description={
                         checks.total
@@ -8913,11 +9064,12 @@ function LocalSurface<
                               part: "count",
                               checked: checks.matching,
                               total: checks.total,
+                              eligible: checks.eligible,
                             })
                           : checkLabel({ part: "none" })
                       }
                       checked={checks.matching}
-                      total={checks.total}
+                      total={checks.eligible}
                       disabled={checks.busy}
                       toggle={() => checkStore.matching()}
                     />
@@ -9675,34 +9827,51 @@ function LocalSurface<
             const group = renderRow.group;
             let check;
             if (checks && checkStore) {
-              const { checked, total } = checks.group(group.groupId);
+              const { checked, total, eligible } = checks.group(group.groupId);
               const name = groupPath(group.groupId, group.value);
-              const remove = !!total && checked === total;
+              const remove = !!eligible && checked === eligible;
               const description = checkLabel({
                 part: "description",
                 checked,
                 total,
+                eligible,
                 remove,
               });
               check = {
                 control: (
                   <MatchingCheckbox
                     kind="group"
-                    name={checkLabel({ part: "group", name, remove })}
+                    name={checkLabel({
+                      part: "group",
+                      name,
+                      remove,
+                      checked,
+                      total,
+                      eligible,
+                    })}
                     description={description}
                     checked={checked}
-                    total={total}
+                    total={eligible}
                     disabled={checks.busy}
                     toggle={() => checkStore.matching(group.groupId, name)}
                   />
                 ),
-                count: checkLabel({ part: "count", checked, total }),
+                count: checkLabel({ part: "count", checked, total, eligible }),
+                available: !!eligible,
                 description,
               };
             }
             return (
               <GroupRow
                 logical={logical}
+                measureRef={
+                  restricted
+                    ? (node) => {
+                        if (node) rowNodesRef.current.set(renderRow.id, node);
+                        else rowNodesRef.current.delete(renderRow.id);
+                      }
+                    : undefined
+                }
                 check={check}
                 entryColumn={
                   checkStore && keyboardEntryTabStop?.renderId === renderRow.id
@@ -9766,6 +9935,8 @@ function LocalSurface<
                   fallback: formatCellValue,
                 })
               : undefined;
+          const reason = checkView?.reasons?.get(rowId as TRowId);
+          const reasonId = reason ? reasonPrefix + "-" + rowIndex : undefined;
           const leafChecked = !!checks?.ids.has(rowId as TRowId);
           const isSelected = leafChecked || fullySelectedRowIds.has(rowId);
           const rowProps =
@@ -9836,6 +10007,11 @@ function LocalSurface<
               }}
               style={getRowStyle(top, height)}
             >
+              {reasonId && !reasonColumn && (
+                <span hidden id={reasonId}>
+                  {reason}
+                </span>
+              )}
               {renderSnapshot.columns.map((plannedCol) => {
                 const column = columnsById.get(plannedCol.id);
 
@@ -9920,6 +10096,18 @@ function LocalSurface<
                   viewportWidth,
                 );
 
+                const draftDescription = draft
+                  ? batch.label(
+                      "draft",
+                      undefined,
+                      formatBatchValue(
+                        batch,
+                        valueFormatters,
+                        column.id,
+                        draft.original,
+                      ),
+                    )
+                  : undefined;
                 const isRowSelectCell = column.id === ROW_SELECT_COLUMN_ID;
                 const rowCheckState: "true" | "false" | "mixed" =
                   fullySelectedRowIds.has(rowId)
@@ -9935,18 +10123,20 @@ function LocalSurface<
                       draft ? (draft.issue ? "issue" : "draft") : undefined
                     }
                     aria-description={
-                      draft
-                        ? batch.label(
-                            "draft",
-                            undefined,
-                            formatBatchValue(
-                              batch,
-                              valueFormatters,
-                              column.id,
-                              draft.original,
-                            ),
-                          )
-                        : bodyProps["aria-description"]
+                      reason
+                        ? [
+                            bodyProps["aria-description"],
+                            draftDescription,
+                            reason,
+                          ]
+                            .filter(Boolean)
+                            .join(". ")
+                        : (draftDescription ?? bodyProps["aria-description"])
+                    }
+                    aria-describedby={
+                      reasonId && bodyProps["aria-describedby"]
+                        ? bodyProps["aria-describedby"] + " " + reasonId
+                        : bodyProps["aria-describedby"]
                     }
                     aria-label={
                       draft
@@ -9983,6 +10173,9 @@ function LocalSurface<
                     data-pretable-row-select-cell={
                       isRowSelectCell ? "true" : undefined
                     }
+                    data-pretable-has-reason={
+                      reason && column.id === reasonColumn?.id ? "" : undefined
+                    }
                     data-pretable-selected={cellIsSelected ? "true" : "false"}
                     data-pretable-range-source={sourceLabel}
                     data-pretable-range-edge={
@@ -9997,7 +10190,10 @@ function LocalSurface<
                     data-pretable-edit-status={cellEdit?.status}
                     key={`${id}:${column.id}`}
                     onClick={(event) => {
-                      if (column.id === ROW_SELECT_COLUMN_ID) return;
+                      if (column.id === ROW_SELECT_COLUMN_ID) {
+                        if (reason) event.stopPropagation();
+                        return;
+                      }
                       // The click that ends a cross-cell drag must not
                       // collapse the range it just built. Whichever cell the
                       // drag physically ended over receives both the
@@ -10372,14 +10568,19 @@ function LocalSurface<
                             name: String(rowId),
                             remove: leafChecked,
                           })}
-                          description={checkLabel({
-                            part: "description",
-                            checked: Number(leafChecked),
-                            total: 1,
-                            remove: leafChecked,
-                          })}
+                          description={
+                            reason ??
+                            checkLabel({
+                              part: "description",
+                              checked: Number(leafChecked),
+                              total: 1,
+                              remove: leafChecked,
+                            })
+                          }
                           checked={Number(leafChecked)}
-                          total={1}
+                          total={
+                            checkView?.reasons?.has(rowId as TRowId) ? 0 : 1
+                          }
                           disabled={checks.busy}
                           toggle={(shift) =>
                             checkStore.leaf(rowId as TRowId, shift)
@@ -10495,6 +10696,9 @@ function LocalSurface<
                           bodyInput as unknown as PretableCellRenderInput<PretableRow>
                         }
                       />
+                    )}
+                    {reason && reasonId && column.id === reasonColumn?.id && (
+                      <CheckReason id={reasonId} reason={reason} />
                     )}
                     {cellIsFocused && fill.handle}
                   </div>
@@ -10670,6 +10874,9 @@ function LocalSurface<
   const checkControls = checkView && checkStore && (
     <CheckControls
       checks={checks}
+      failed={checkView.failed}
+      availability={availability}
+      retry={checkStore.retry}
       label={checkLabel}
       header={rowSelectionColumn?.headerCheckbox !== false}
       clear={checkStore.clear}
@@ -10871,7 +11078,7 @@ function LocalSurface<
         <div
           data-pretable-tool-grid-area=""
           style={
-            (showStatistics || showDock || checks) && bare && !pivot
+            (showStatistics || showDock || checkView) && bare && !pivot
               ? {
                   ...getToolPanelGridAreaStyle(),
                   maxHeight: viewportHeight,

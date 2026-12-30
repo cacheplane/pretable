@@ -375,3 +375,415 @@ test("dense replacements derive counts per branch without probing each row's anc
   expect(ancestors).not.toHaveBeenCalled();
   expect(matches).not.toHaveBeenCalled();
 });
+
+const orders = [
+  ...Array.from({ length: 12 }, (_, i) => ({
+    ...rows[0]!,
+    id: i + 1,
+    city: ["Seattle", "Portland", "Oakland"][Math.floor(i / 4)]!,
+    held: i === 1 || i === 7,
+  })),
+  { ...rows[1]!, held: false },
+];
+const orderColumns = createColumnHelper<(typeof orders)[number]>();
+const policyColumns = [
+  orderColumns.accessor("region", { type: "text" }),
+  orderColumns.accessor("city", { type: "text" }),
+  orderColumns.accessor("status", { type: "text" }),
+] as const;
+function policyFixture() {
+  const model = createLocalRowModel({
+    rows: orders,
+    columns: policyColumns,
+    query,
+    initialExpansion: { kind: "collapsed" },
+  });
+  const snapshot = model.getState().snapshot;
+  const source = snapshot.ɵgroupSelection!;
+  const [city, region] = source.ancestors(source.slotOf(1)!);
+  const eligibility = vi.fn(({ row, rowId }) => {
+    if (row.id !== rowId) throw new Error("bad identity");
+    return row.held ? { eligible: false, reason: "On hold" } : true;
+  });
+  const base = createCheckedRows(snapshot);
+  const ready = run(base, { kind: "report", snapshot, eligibility });
+  return {
+    model,
+    snapshot,
+    base,
+    city: city!,
+    region: region!,
+    eligibility,
+    ready,
+  };
+}
+
+test("closed nested checks count only eligible matches while retaining hidden checks", () => {
+  const { ready, city, region, snapshot, eligibility } = policyFixture();
+  expect(ready).toMatchObject({ total: 12, eligible: 10, matching: 0 });
+  expect(ready.isEligible("7")).toBe(true);
+  expect(ready.isEligible(2)).toBe(false);
+  expect(ready.isEligible(99)).toBe(false);
+  expect(eligibility).toHaveBeenCalledTimes(13);
+  const hidden = run(ready, { kind: "leaf", rowId: "7" });
+  const all = run(hidden, { kind: "matching", groupId: region });
+  expect(snapshot.visibleDataRowCount).toBe(0);
+  expect(all).toMatchObject({
+    total: 12,
+    eligible: 10,
+    matching: 10,
+    collapsed: 10,
+  });
+  expect([...all.ids]).toEqual([1, 3, 4, 5, 6, 7, 9, 10, 11, 12, "7"]);
+  expect(all.group(region)).toEqual({ checked: 10, total: 12, eligible: 10 });
+  expect(all.group(city)).toEqual({ checked: 3, total: 4, eligible: 3 });
+  expect([...run(all, { kind: "matching" }).ids]).toEqual(["7"]);
+  expect([...run(all, { kind: "matching", groupId: region }).ids]).toEqual([
+    "7",
+  ]);
+  expect(run(all, { kind: "leaf", rowId: 2 })).toBe(all);
+  expect(eligibility).toHaveBeenCalledTimes(13);
+  expect(all.reason(2)).toBe("On hold");
+  expect(all.reason(1)).toBeUndefined();
+  expect(eligibility).toHaveBeenCalledTimes(14);
+});
+
+test("add, clear and replacement respect the policy, exclusions and typed IDs", () => {
+  const { ready, base, snapshot, city } = policyFixture();
+  const added = run(ready, { kind: "add", ids: [1, 2, 3, 999] });
+  expect([...added.ids]).toEqual([1, 3]);
+  expect(run(added, { kind: "add", ids: [8] })).toBe(added);
+  const replaced = run(added, {
+    kind: "replace",
+    ids: [7, 2, "7", 8, 9],
+    excludedIds: [7, 2],
+  });
+  expect([...replaced.ids]).toEqual([9, "7"]);
+  expect(run(replaced, { kind: "replace", ids: [8] }).ids.size).toBe(0);
+  expect(run(replaced, { kind: "clear" }).eligible).toBe(10);
+  const denied = run(base, {
+    kind: "report",
+    snapshot,
+    eligibility: () => false,
+  });
+  expect(denied.eligible).toBe(0);
+  expect(denied.group(city)).toEqual({ checked: 0, total: 4, eligible: 0 });
+  expect(run(denied, { kind: "matching", groupId: city })).toBe(denied);
+  expect(run(denied, { kind: "matching" })).toBe(denied);
+  expect(run(denied, { kind: "leaf", rowId: "7" })).toBe(denied);
+  expect(ready.eligible).toBe(10);
+  expect(base.eligible).toBe(12);
+  expect(base.group(city).eligible).toBe(4);
+});
+
+test("reuse decisions across filters and disclosure, prune hidden holds and reinsertions", async () => {
+  const { ready, eligibility, model } = policyFixture();
+  const report = (current: typeof ready) =>
+    run(current, { kind: "report", snapshot: model.getState().snapshot });
+  const selected = run(ready, { kind: "add", ids: [1, 3, "7"] });
+  model.expandAll();
+  expect(report(selected).collapsed).toBe(0);
+  await model.setQuery({ ...query, filters: [] }).finished;
+  const unfiltered = report(selected);
+  expect(unfiltered).toMatchObject({ eligible: 11, total: 13, matching: 3 });
+  await model.setQuery(query).finished;
+  const filtered = report(unfiltered);
+  expect(filtered.matching).toBe(2);
+  expect(eligibility).toHaveBeenCalledTimes(13);
+  model.applyTransaction({ update: [{ id: "7", changes: { held: true } }] });
+  const hiddenHold = report(filtered);
+  expect([...hiddenHold.ids]).toEqual([1, 3]);
+  expect(eligibility).toHaveBeenCalledTimes(14);
+  expect(run(hiddenHold, { kind: "leaf", rowId: "7" })).toBe(hiddenHold);
+  model.applyTransaction({ remove: [1] });
+  model.applyTransaction({ add: [orders[0]!] });
+  expect([...report(hiddenHold).ids]).toEqual([3]);
+  expect(eligibility).toHaveBeenCalledTimes(15);
+});
+
+test("reconciliation through an interrupted hold cannot restore a released check", () => {
+  const { ready, model } = policyFixture();
+  const all = run(ready, { kind: "matching" });
+  model.applyTransaction({ update: [{ id: 3, changes: { held: true } }] });
+  const hold = model.getState().snapshot;
+  model.applyTransaction({ update: [{ id: 3, changes: { held: false } }] });
+  const released = run(all, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+    through: [hold],
+  });
+  expect(released).toMatchObject({ eligible: 10, matching: 9 });
+  expect(released.ids.has(3)).toBe(false);
+  expect(all.ids.has(3)).toBe(true);
+});
+
+test.each([
+  () => null,
+  () => 1,
+  () => ({}),
+  () => ({ eligible: true }),
+  () => ({ eligible: false, reason: 3 }),
+  async () => true,
+  async () => {
+    throw Error("private");
+  },
+  () => {
+    throw Error("private");
+  },
+])(
+  "invalid availability fails closed without publishing an answer",
+  (eligibility) => {
+    const { snapshot, empty } = fixture();
+    const work = prepareChecks(empty, {
+      kind: "report",
+      snapshot,
+      eligibility,
+    });
+    expect(() => work.step()).toThrow("Couldn’t check availability");
+    expect(() => work.step()).toThrow(/no longer active/);
+    expect(empty.ids.size).toBe(0);
+  },
+);
+
+test("evaluation and large branch counts are bounded and cancellation is atomic", () => {
+  const model = createLocalRowModel({
+    columns,
+    query,
+    rows: Array.from({ length: 10002 }, (_, id) => ({ ...rows[0]!, id })),
+  });
+  const snapshot = model.getState().snapshot;
+  const base = createCheckedRows(snapshot);
+  const eligibility = vi.fn(({ rowId }) => rowId % 2 === 0);
+  const action = { kind: "report", snapshot, eligibility } as const;
+  const cancelled = prepareChecks(base, action);
+  const frozen = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    expect(cancelled.step()).toBeUndefined();
+    expect(eligibility.mock.calls.length).toBeGreaterThan(256);
+    expect(eligibility.mock.calls.length).toBeLessThan(10002);
+  } finally {
+    frozen.mockRestore();
+  }
+  cancelled.cancel();
+  expect(() => cancelled.step()).toThrow();
+  expect(() => prepareChecks(base, action, { storageBytes: 1 }).step()).toThrow(
+    /narrow/i,
+  );
+  eligibility.mockClear();
+  const work = prepareChecks(base, action);
+  let ready;
+  do {
+    ready = work.step();
+  } while (!ready);
+  expect(work.peakBytes).toBeGreaterThanOrEqual(
+    base.retainedBytes + ready.retainedBytes + work.transientBytes,
+  );
+  expect(work.peakBytes).toBeLessThan(8 * 1024 * 1024);
+  expect(eligibility).toHaveBeenCalledTimes(10002);
+  const [city] = snapshot.ɵgroupSelection!.ancestors(1);
+  const all = run(ready, { kind: "matching" });
+  expect(all.group(city!)).toEqual({
+    checked: 5001,
+    eligible: 5001,
+    total: 10002,
+  });
+  const partial = prepareChecks(all, { kind: "matching" });
+  expect(partial.step()).toBeUndefined();
+  partial.cancel();
+  expect(all.matching).toBe(5001);
+  expect(run(all, { kind: "leaf", rowId: 10 }).group(city!).checked).toBe(5000);
+  expect(eligibility).toHaveBeenCalledTimes(10002);
+  model.applyTransaction({ update: [{ id: 10, changes: { city: "Boston" } }] });
+  const source = model.getState().snapshot.ɵgroupSelection!;
+  const matchingSlots = vi.fn(source.matchingSlots);
+  const moved = run(all, {
+    kind: "report",
+    snapshot: { ɵgroupSelection: { ...source, matchingSlots } },
+  });
+  expect(moved.group(city!)).toEqual({
+    checked: 5000,
+    eligible: 5000,
+    total: 10001,
+  });
+  expect(matchingSlots).not.toHaveBeenCalled();
+  expect(eligibility).toHaveBeenCalledTimes(10003);
+});
+
+test("immutable replacement reevaluates only new saved rows even at new slots", () => {
+  const { ready, eligibility } = policyFixture();
+  const all = run(ready, { kind: "matching" });
+  const replacement = createLocalRowModel({
+    rows: [...orders]
+      .reverse()
+      .map((row) => (row.id === 3 ? { ...row, held: true } : row)),
+    columns,
+    query,
+  });
+  const fresh = run(all, {
+    kind: "report",
+    snapshot: replacement.getState().snapshot,
+  });
+  expect(eligibility).toHaveBeenCalledTimes(14);
+  expect(fresh.matching).toBe(9);
+  expect(fresh.ids.has(3)).toBe(false);
+  expect(fresh.eligible).toBe(9);
+  expect(all.eligible).toBe(10);
+});
+
+test("a skipped report without continuity proof drops only affected checks", () => {
+  const { ready, model } = policyFixture();
+  const all = run(ready, { kind: "matching" });
+  model.applyTransaction({ update: [{ id: 3, changes: { held: true } }] });
+  model.applyTransaction({ update: [{ id: 3, changes: { held: false } }] });
+  const released = run(all, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+  });
+  expect(released.ids.has(3)).toBe(false);
+  expect(released.matching).toBe(9);
+});
+
+test("a changed saved record can invalidate evaluation without altering its predecessor", () => {
+  const { snapshot, base, model } = policyFixture();
+  const eligibility = ({ row }: { row: object }) => {
+    if ("status" in row && row.status === "Unknown") throw Error("private");
+    return true;
+  };
+  const ready = run(base, { kind: "report", snapshot, eligibility });
+  const all = run(ready, { kind: "matching" });
+  model.applyTransaction({
+    update: [{ id: 3, changes: { status: "Unknown" } }],
+  });
+  expect(() =>
+    run(all, { kind: "report", snapshot: model.getState().snapshot }),
+  ).toThrow("Couldn’t check availability");
+  expect(all.matching).toBe(12);
+  expect(all.ids.has(3)).toBe(true);
+});
+
+test("query and disclosure revisions between saves cannot revoke a valid check", async () => {
+  const { model, ready } = policyFixture();
+  const all = run(ready, { kind: "matching" });
+  model.expandAll();
+  model.applyTransaction({ update: [{ id: 3, changes: { city: "Boston" } }] });
+  await model.setQuery({ ...query, filters: [] }).finished;
+  const next = run(all, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+  });
+  expect(next.ids.has(3)).toBe(true);
+  expect(next.matching).toBe(10);
+});
+
+test("restoring a previously saved object cannot revive a check after a hold", () => {
+  const { model, ready } = policyFixture();
+  const all = run(ready, { kind: "matching" });
+  model.applyTransaction({ update: [{ id: 3, changes: { held: true } }] });
+  model.setRows(orders);
+  const next = run(all, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+  });
+  expect(next.ids.has(3)).toBe(false);
+  expect(next.matching).toBe(9);
+});
+
+test("removing the first row and reordering retained objects reuse decisions", () => {
+  const { ready, eligibility, model } = policyFixture();
+  const all = run(ready, { kind: "matching" });
+  eligibility.mockClear();
+  const retained = orders.slice(1);
+  model.setRows(retained);
+  const removed = run(all, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+  });
+  expect(eligibility.mock.calls.length).toBe(0);
+  expect(removed.matching).toBe(9);
+  expect(removed.eligible).toBe(9);
+  expect(removed.ids.has(1)).toBe(false);
+  model.setRows([...retained].reverse());
+  const reversed = run(removed, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+  });
+  expect(eligibility.mock.calls.length).toBe(0);
+  expect([...reversed.ids]).toEqual([...removed.ids]);
+  expect(reversed.eligible).toBe(9);
+});
+
+test("bulk reordering reuses saved decisions during a full recount", () => {
+  const rows = Array.from({ length: 600 }, (_, id) => ({ ...orders[0]!, id }));
+  const model = createLocalRowModel({ rows, columns: policyColumns, query });
+  const snapshot = model.getState().snapshot;
+  const eligibility = vi.fn(({ rowId }) => rowId % 2 === 0);
+  const ready = run(createCheckedRows(snapshot), {
+    kind: "report",
+    snapshot,
+    eligibility,
+  });
+  eligibility.mockClear();
+  model.setRows(rows.slice(1).reverse());
+  model.expandAll();
+  const reversed = run(ready, {
+    kind: "report",
+    snapshot: model.getState().snapshot,
+  });
+  expect(eligibility.mock.calls.length).toBe(0);
+  expect(reversed.eligible).toBe(299);
+  expect(reversed.total).toBe(599);
+});
+
+test.each(["initial", "interrupted hold"] as const)(
+  "checks the turn deadline after each denied %s decision",
+  (phase) => {
+    const rows = Array.from({ length: 64 }, (_, id) => ({
+      ...orders[0]!,
+      id,
+      held: false,
+    }));
+    const held = rows.map((row) => ({ ...row, held: true }));
+    const model = createLocalRowModel({
+      rows: phase === "initial" ? held : rows,
+      columns: policyColumns,
+    });
+    const snapshot = model.getState().snapshot;
+    const base = createCheckedRows(snapshot);
+    let elapsed = 0;
+    const eligibility = ({ row }: { row: object }) => {
+      elapsed += 1;
+      return !("held" in row && row.held);
+    };
+    const initial = { kind: "report", snapshot, eligibility } as const;
+    function interrupted() {
+      const ready = run(base, initial);
+      const all = run(ready, { kind: "matching" });
+      model.setRows(held);
+      const hold = model.getState().snapshot;
+      model.setRows(rows);
+      return prepareChecks(all, {
+        kind: "report",
+        snapshot: model.getState().snapshot,
+        through: [hold],
+      });
+    }
+    const work =
+      phase === "initial" ? prepareChecks(base, initial) : interrupted();
+    elapsed = 0;
+    const clock = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => elapsed);
+    try {
+      let result;
+      do {
+        const start = elapsed;
+        result = work.step();
+        expect(elapsed - start).toBeLessThanOrEqual(3);
+      } while (!result);
+      expect(result.ids.size).toBe(0);
+      expect(elapsed).toBe(rows.length);
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);

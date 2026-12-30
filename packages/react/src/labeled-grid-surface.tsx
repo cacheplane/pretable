@@ -132,7 +132,7 @@ export interface LabeledGridSurfaceBaseProps<
   pinnedClassName?: string;
   rowClassName?: string;
   rows: TRow[];
-  rowSelectionColumn?: PretableSurfaceProps<TRow>["rowSelectionColumn"];
+  rowSelectionColumn?: PretableSurfaceProps<TRow, TRowId>["rowSelectionColumn"];
   selectFocusedRowOnArrowKey?: boolean;
   tabBehavior?: PretableSurfaceProps<TRow>["tabBehavior"];
   copyWithHeaders?: PretableSurfaceProps<TRow>["copyWithHeaders"];

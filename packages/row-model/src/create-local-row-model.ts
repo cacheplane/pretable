@@ -111,8 +111,9 @@ function createSnapshot<
   root: RevisionRoot<TRow, TRowId, TColumns>,
   instrumentation: LocalRowModelInstrumentation | undefined,
   modelIdentity: object,
+  savedRevision: number,
 ): PretableRowModelState<TRow, TRowId, TColumns>["snapshot"] {
-  const snapshot = createFlatSnapshot(root, modelIdentity);
+  const snapshot = createFlatSnapshot(root, modelIdentity, savedRevision);
   if (instrumentation === undefined) return snapshot;
   const count = <T>(value: T | undefined): T | undefined => {
     if (value !== undefined) instrumentation.work.snapshotOutputRowsRead += 1;
@@ -890,12 +891,18 @@ export function createLocalRowModel<
     (queryPlan.quickFilterBinding !== undefined &&
       queryPlan.quickFilterBinding !== binding);
   const modelIdentity = Object.freeze({});
+  let savedRevision = 0;
   const snapshotForRoot = (): PretableRowModelState<
     TRow,
     TRowId,
     TColumns
   >["snapshot"] => {
-    const result = createSnapshot(root, instrumentation, modelIdentity);
+    const result = createSnapshot(
+      root,
+      instrumentation,
+      modelIdentity,
+      savedRevision,
+    );
     if (unavailable()) {
       const none = () => undefined;
       const masked = Object.freeze({
@@ -1061,6 +1068,12 @@ export function createLocalRowModel<
       : rebuildingStatus(activeTransition),
   ): void => {
     const changed = next.revision !== root.revision;
+    // Disclosure copies the previous revision cause but shares its records.
+    if (
+      next.cause.kind === "set-rows" &&
+      next.recordsBySlot !== root.recordsBySlot
+    )
+      savedRevision++;
     root = next;
     snapshot = snapshotForRoot();
     state = Object.freeze({ snapshot, status });

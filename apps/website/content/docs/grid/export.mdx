@@ -124,6 +124,8 @@ Choose **All statuses** to remove the filter and expand the branches containing 
 
 The filename can still include `-PARTIAL` when other groups in the report are closed. The serializer evaluates the whole report for that marker. For example, check only **0017 Alder** in Boston and leave West closed. The file contains every checked order (0017) and carries the marker because the wider report has collapsed groups.
 
+With [row selection eligibility](/docs/grid/selection#row-selection-eligibility), held orders still contribute to the report totals. Only checked, eligible records can appear as data rows in **Selected CSV**. In the example, open Portland and Oakland to reveal all ten checks before exporting. A saved hold removes the order from the selection. Checked-row Copy also requires all checks to be visible. A selected cell range still takes precedence for Copy.
+
 These safeguards apply to `onlySelected`. Exporting the whole report, passing explicit `rowIds`, Excel exports and remote CSV keep their existing scopes.
 
 ## Export a remote dataset

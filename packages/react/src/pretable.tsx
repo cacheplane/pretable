@@ -266,15 +266,14 @@ export function Pretable<
       } & (
           | { readonly quickFilter: true }
           | {
-              readonly rowSelectionColumn: NonNullable<
+              readonly rowSelectionColumn: Extract<
                 PretableSurfaceSharedProps<
                   TRow,
                   TRowId,
                   TColumns
-                >["rowSelectionColumn"]
-              > & {
-                readonly groupSelection: import("./group-selection/use-checked-rows").PretableGroupSelection;
-              };
+                >["rowSelectionColumn"],
+                { readonly groupSelection: object }
+              >;
             }
           | {
               readonly selectionStatistics: NonNullable<
