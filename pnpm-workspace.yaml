@@ -2,11 +2,11 @@ packages:
   - apps/*
   - packages/*
 # GHSA-g3hv-75wg-m249: lint and API tooling still request minimatch 10.
-# Keep overrides parent-scoped until upstream adopts the patched major.
+# GHSA-p9q2-3w37-w9wr requires 11.0.25 or newer. Keep overrides parent-scoped.
 overrides:
-  "@eslint/config-array>minimatch": 11.0.10
-  "@microsoft/api-extractor>minimatch": 11.0.10
-  "@typescript-eslint/typescript-estree>minimatch": 11.0.10
-  "eslint>minimatch": 11.0.10
+  "@eslint/config-array>minimatch": 11.0.31
+  "@microsoft/api-extractor>minimatch": 11.0.31
+  "@typescript-eslint/typescript-estree>minimatch": 11.0.31
+  "eslint>minimatch": 11.0.31
   "@microsoft/api-extractor>semver": 7.8.6
   "@rushstack/node-core-library>semver": 7.8.6
