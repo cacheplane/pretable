@@ -12,11 +12,11 @@
   text-align: right;
 }
 /* `.up` / `.down` used to live here, hand-tinting Day P&L from the site's own
-   --pt-sev-* pair. Day P&L now uses <PretableDelta>, which reads the active
+   state colours. Day P&L now uses <PretableDelta>, which reads the active
    theme's semantic ramp and adds a direction marker, so the site no longer
-   carries its own copy of that decision. The only --pt-sev-* consumer left in
-   this file is the tick flash, which is a 520ms animation rather than ink and
-   so is not carrying any of the meaning the ramp does. */
+   carries its own copy of that decision. The only state colours left in this
+   file are the tick flash's, which is a 520ms animation rather than ink and so
+   is not carrying any of the meaning the ramp does. */
 
 /* Day P&L's two-line stack. The delta wraps the FIGURE only and this element
    stacks the percentage under it — deliberately, rather than putting both lines
@@ -92,8 +92,8 @@
    <PretableBadge>, and the deletion is an accessibility fix: each variant
    tinted its own fill with `color-mix(… 14%, transparent)` of the very colour
    the label was drawn in, and tinting a chip's background toward its own text
-   is exactly how contrast is lost. Measured against the site's --pt-sev-*
-   pair that put the four tones at 3.89:1–4.24:1, all of them under AA, and no
+   is exactly how contrast is lost. Measured against the site's state
+   colours that put the four tones at 3.89:1–4.24:1, all of them under AA, and no
    shallower tint rescues it — 10% still only reaches 4.13–4.49. The library's
    chip does not tint at all: the fill stays the grid surface, the boundary is a
    hairline, and the tone rides on the label.

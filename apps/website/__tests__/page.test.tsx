@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { docsNav } from "../app/docs/_nav";
-import { loadBenchRows } from "../app/components/home/bench-data";
+import { ADAPTER_LABEL, loadAugustBench } from "../app/bench/data";
 import { LEDE, TAGLINE } from "../lib/positioning";
 
 // An async Server Component: the client renderer cannot resolve it in a tree,
@@ -94,11 +94,11 @@ describe("home page", () => {
   it("prints the committed benchmark numbers", () => {
     const table = screen.getByRole("table");
     const rows = within(table).getAllByRole("row").slice(1);
-    const bench = loadBenchRows();
+    const bench = loadAugustBench();
     expect(rows).toHaveLength(bench.length);
-    bench.forEach(({ label, rowErrorPx, domNodes }, index) => {
-      expect(rows[index]).toHaveTextContent(label);
-      expect(rows[index]).toHaveTextContent(`${rowErrorPx} px`);
+    bench.forEach(({ adapter, rowHeightErrorPx, domNodes }, index) => {
+      expect(rows[index]).toHaveTextContent(ADAPTER_LABEL[adapter]);
+      expect(rows[index]).toHaveTextContent(`${rowHeightErrorPx} px`);
       expect(rows[index]).toHaveTextContent(domNodes.toLocaleString("en-US"));
     });
   });

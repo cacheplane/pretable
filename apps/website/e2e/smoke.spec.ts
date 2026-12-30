@@ -18,7 +18,7 @@ import {
   waitForHomeReady,
   waitForStablePosition,
 } from "./helpers";
-import { TAGLINE } from "../lib/positioning";
+import { SITE_TITLE, TAGLINE } from "../lib/positioning";
 import { routes } from "../lib/seo/routes";
 import { parseSitemapXml } from "../scripts/generate-sitemap";
 
@@ -198,7 +198,7 @@ test("landing scrolls from the hero to the footer; docs resolve", async ({
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  await expect(page).toHaveTitle(/^pretable/);
+  await expect(page).toHaveTitle(SITE_TITLE);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TAGLINE);
 
   // The hero grid is the only one at load; the rest mount near the viewport.
@@ -230,6 +230,39 @@ test("landing scrolls from the hero to the footer; docs resolve", async ({
     waitUntil: "domcontentloaded",
   });
   expect(pasteDocs?.status()).toBe(200);
+});
+
+test("the skip link moves the Tab order past the header", async ({
+  page,
+  browserName,
+}) => {
+  // Safari's Tab stops at fields only; Option-Tab stops at links too.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await page.goto("/");
+  await waitForHomeReady(page);
+  await page.keyboard.press(tab);
+  await expect(
+    page.getByRole("link", { name: "Skip to content" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#site-content$/);
+  await page.keyboard.press(tab);
+  await expect(
+    page.getByRole("main").getByRole("link", { name: "Get started" }).first(),
+  ).toBeFocused();
+});
+
+test("a missing docs page keeps the docs menu and claims no address", async ({
+  page,
+}) => {
+  const response = await page.goto("/docs/no-such-page");
+  expect(response?.status()).toBe(404);
+  await waitForDocsReady(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Page not found",
+  );
+  await expect(page).toHaveTitle("Page not found | pretable");
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
 });
 
 test("the logo leads from docs back to the home page", async ({ page }) => {

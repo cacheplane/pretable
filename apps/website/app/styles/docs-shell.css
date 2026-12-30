@@ -33,17 +33,6 @@ html:has([data-docs-shell]) {
   }
 }
 
-/* The docs toolbar and sidebar carry the menu and the search, so the header
-   does not repeat them. */
-html:has([data-docs-shell])
-  [data-header-row]
-  :is(
-    button[aria-label="Open site navigation"],
-    button[aria-keyshortcuts="Meta+K Control+K"]
-  ) {
-  display: none;
-}
-
 /* The docs header is full-bleed. The footer keeps the same edges. */
 #site-content:has([data-docs-shell]) ~ footer .max-w-site {
   max-width: none;

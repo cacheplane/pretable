@@ -86,32 +86,11 @@
   --spacing-card-gap: var(--site-card-gap);
   --spacing-card-pad: var(--site-card-pad);
   --spacing-header: var(--header-h);
-
-  /* Earlier utility names, still used by the home and docs components. */
-  --color-bg-page: var(--pt-bg-page);
-  --color-bg-card: var(--pt-bg-card);
-  --color-bg-raised: var(--pt-bg-raised);
-  --color-rule-soft: var(--pt-rule-soft);
-  --color-text-primary: var(--pt-text-primary);
-  --color-text-secondary: var(--pt-text-secondary);
-  --color-text-muted: var(--pt-text-muted);
-  --color-text-dim: var(--pt-text-dim);
-  --color-accent-deep: var(--pt-accent-deep);
-  --color-accent-soft: var(--pt-accent-soft);
-  --color-grid-bg: var(--pt-grid-bg);
-  --color-grid-rule: var(--pt-grid-rule);
-  --color-grid-text: var(--pt-grid-text);
-  --color-grid-dim: var(--pt-grid-dim);
-  --color-sev-info: var(--pt-sev-info);
-  --color-sev-warn: var(--pt-sev-warn);
-  --color-sev-err: var(--pt-sev-err);
-  --color-sev-ok: var(--pt-sev-ok);
-  --font-display: var(--pt-font-serif);
 }
 
-/* Live grids use the page's fonts. Unlayered, so it beats the shipped theme's
-   :root in @layer pretable. A theme or example that sets its own font on an
-   inner element still wins there. */
+/* Live grids use the page's fonts. The shipped theme's :root is unlayered
+   too, so this wins by coming after its import. A theme or example that sets
+   its own font on an inner element still wins there. */
 :root {
   --pretable-font-sans: var(--pt-font-sans);
   --pretable-font-mono: var(--pt-font-mono);

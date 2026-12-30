@@ -1,8 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { OPEN_DOCS_SEARCH_EVENT } from "../../../../lib/docs/search-event";
-
 const route = vi.hoisted(() => ({
   pathname: "/",
   segment: null as string | null,
@@ -80,18 +78,16 @@ describe("SiteHeader", () => {
     expect(isActiveLink("/bench", null)).toBe(false);
   });
 
-  it("offers docs search on docs routes only", () => {
-    const onOpen = vi.fn();
-    window.addEventListener(OPEN_DOCS_SEARCH_EVENT, onOpen);
+  it("leaves the menu and search to the docs shell on docs routes", () => {
     const { unmount } = render(<SiteHeader />);
-    expect(screen.queryByRole("button", { name: /search/i })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Open site navigation" }),
+    ).toBeInTheDocument();
     unmount();
 
     route.pathname = "/docs/grid";
     render(<SiteHeader />);
-    fireEvent.click(screen.getByRole("button", { name: "Search docs" }));
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    window.removeEventListener(OPEN_DOCS_SEARCH_EVENT, onOpen);
+    expect(screen.queryAllByRole("button")).toEqual([]);
   });
 });
 

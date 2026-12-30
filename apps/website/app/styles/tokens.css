@@ -105,34 +105,13 @@
 }
 
 /**
- * Earlier names, still read by site code and by docs examples (remote-grouped,
- * remote-live, selection-statistics, export-preview, paste-validation). New
- * code uses the names above.
+ * Earlier names, read only by docs examples (remote-grouped, remote-live,
+ * selection-statistics, export-preview, paste-validation). Site code uses the
+ * names above.
  */
 :root {
   --pt-bg-page: var(--pt-page);
-  --pt-bg-card: var(--pt-surface);
   --pt-bg-raised: var(--pt-surface-hover);
   --pt-text-primary: var(--pt-ink);
-  --pt-text-dim: var(--pt-text-muted);
-  --pt-accent-deep: var(--pt-accent-strong);
-  --pt-accent-soft: var(--pt-accent-tint);
-  --pt-rule-soft: var(--pt-rule);
   --pt-border-color: var(--pt-rule-strong);
-  --pt-cream: var(--pt-page);
-  --pt-grid-bg: var(--pt-page);
-  --pt-grid-rule: var(--pt-rule);
-  --pt-grid-text: var(--pt-ink);
-  --pt-grid-dim: var(--pt-text-muted);
-  --pt-sev-info: var(--pt-text-secondary);
-  --pt-sev-warn: var(--pt-warn);
-  --pt-sev-err: var(--pt-danger);
-  --pt-sev-ok: var(--pt-ok);
-  --pt-color-warning: var(--pt-warn);
-  --pt-color-negative: var(--pt-danger);
-  --pt-color-positive: var(--pt-ok);
-  --pt-drawer-bg: var(--pt-ink);
-  --pt-drawer-text: var(--pt-page);
-  --pt-font-serif: var(--pt-font-sans);
-  --pt-header-h: var(--header-h);
 }

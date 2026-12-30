@@ -6,11 +6,10 @@ const FOCUSABLE =
   'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), input:not([disabled])';
 
 /**
- * Modal behaviour for the docs drawer and the search dialog: focus moves in and
- * stays in, the page behind is inert and does not scroll, Escape closes, and
- * focus goes back where it came from. The dialog must be portaled to <body>.
- *
- * The site menu (components/chrome/SiteMenu.tsx) has the same behaviour inline.
+ * Modal behaviour for the site menu, the docs drawer and the search dialog:
+ * focus moves in and stays in, the page behind is inert and does not scroll,
+ * Escape closes, and focus goes back where it came from. The dialog must be
+ * portaled to <body>.
  */
 export function useModalDialog({
   open,

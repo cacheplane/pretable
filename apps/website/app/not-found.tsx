@@ -5,6 +5,8 @@ import { Button, Container, TextLink } from "./components/ui";
 export const metadata: Metadata = {
   title: "Page not found | pretable",
   description: "There is no page at this address.",
+  // The root layout's points at the home page.
+  alternates: { canonical: null },
 };
 
 export default function NotFound() {

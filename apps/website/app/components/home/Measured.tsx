@@ -1,5 +1,10 @@
+import {
+  ADAPTER_LABEL,
+  AUGUST_SCROLL_FILE,
+  loadAugustBench,
+  repoFile,
+} from "../../bench/data";
 import { cx, Section, SectionHeading, TextLink } from "../ui";
-import { BENCH_SOURCE_URL, loadBenchRows } from "./bench-data";
 
 const COLUMNS = [
   "Scroll frame, p95",
@@ -9,13 +14,13 @@ const COLUMNS = [
   "Sort",
 ];
 
-const span = ([low, high]: [number, number], digits = 0) =>
+const span = ([low, high]: readonly [number, number], digits = 0) =>
   low === high
     ? `${low.toFixed(digits)} ms`
     : `${low.toFixed(digits)} to ${high.toFixed(digits)} ms`;
 
 export function Measured() {
-  const rows = loadBenchRows();
+  const rows = loadAugustBench();
   return (
     <Section aria-labelledby="measured-title">
       <SectionHeading
@@ -52,20 +57,20 @@ export function Measured() {
               <tr
                 className={cx(
                   "border-b border-rule",
-                  row.id === "pretable" && "font-semibold",
+                  row.adapter === "pretable" && "font-semibold",
                 )}
-                key={row.id}
+                key={row.adapter}
               >
                 <th className="py-4 pr-4 font-semibold" scope="row">
-                  {row.label}
+                  {ADAPTER_LABEL[row.adapter]}
                 </th>
                 <td className="px-4 py-4">{span(row.frameMs, 1)}</td>
-                <td className="px-4 py-4">{row.rowErrorPx} px</td>
-                <td className="px-4 py-4">{row.scrollShiftPx} px</td>
+                <td className="px-4 py-4">{row.rowHeightErrorPx} px</td>
+                <td className="px-4 py-4">{row.anchorShiftPx} px</td>
                 <td className="px-4 py-4">
                   {row.domNodes.toLocaleString("en-US")}
                 </td>
-                <td className="px-4 py-4">{span(row.sortMs)}</td>
+                <td className="px-4 py-4">{span(row.interactionMs.sort)}</td>
               </tr>
             ))}
           </tbody>
@@ -84,7 +89,9 @@ export function Measured() {
       </div>
       <div className="mt-4 flex flex-wrap gap-x-6">
         <TextLink href="/bench">See the benchmarks</TextLink>
-        <TextLink href={BENCH_SOURCE_URL}>Read the raw results</TextLink>
+        <TextLink href={repoFile(AUGUST_SCROLL_FILE)}>
+          Read the raw results
+        </TextLink>
       </div>
     </Section>
   );

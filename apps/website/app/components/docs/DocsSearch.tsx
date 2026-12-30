@@ -19,7 +19,7 @@ import {
 } from "../../../lib/docs/search-event";
 import { cx } from "../ui/cx";
 import { CloseIcon, SearchIcon } from "../ui/icons";
-import { useModalDialog } from "./useModalDialog";
+import { useModalDialog } from "../useModalDialog";
 
 interface SearchEntry {
   slug: string;

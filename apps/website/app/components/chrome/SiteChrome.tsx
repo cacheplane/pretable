@@ -6,7 +6,12 @@ import type { ReactNode } from "react";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 
-/** The mobile menu makes this element inert, and the skip link targets it. */
+/**
+ * The skip link's target. It has no tabindex: browsers continue the Tab order
+ * from a fragment target without one, and Safari, which does not focus a clicked
+ * button, would focus this instead and keep the grid's dialogs from returning
+ * focus to a cell.
+ */
 export const SITE_CONTENT_ID = "site-content";
 
 /**
@@ -24,11 +29,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <SiteHeader />
-      <div
-        className="pt-header outline-none"
-        id={SITE_CONTENT_ID}
-        tabIndex={-1}
-      >
+      <div className="pt-header" id={SITE_CONTENT_ID}>
         {children}
       </div>
       <SiteFooter />

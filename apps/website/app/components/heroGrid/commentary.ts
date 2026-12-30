@@ -18,7 +18,7 @@ export const COMMENTARY: CommentaryScript[] = [
     flag: "trim",
     chunks: [
       "Up on hyperscaler capex headlines.",
-      " Position now 8.4% of book — above the 7% single-name guardrail.",
+      " Position now 8.4% of book, above the 7% single-name guardrail.",
     ],
   },
   {
@@ -34,7 +34,7 @@ export const COMMENTARY: CommentaryScript[] = [
     flag: "watch",
     chunks: [
       "Correlates 0.71 with NVDA.",
-      " Combined AI-compute exposure 15.3% — watch if trimming into the same theme.",
+      " Combined AI-compute exposure 15.3%: watch if trimming into the same theme.",
     ],
   },
   {
@@ -42,7 +42,7 @@ export const COMMENTARY: CommentaryScript[] = [
     flag: "watch",
     chunks: [
       "Recovered intraday but red vs cost basis.",
-      " Beta to book is 1.8 — largest single contributor to today's vol.",
+      " Beta to book is 1.8, the largest single contributor to today's vol.",
     ],
   },
   {
@@ -74,7 +74,7 @@ export const COMMENTARY: CommentaryScript[] = [
     flag: "risk",
     chunks: [
       "Headline risk on a regulatory probe.",
-      " Flagged for review — drawdown breached the 2σ stop band.",
+      " Flagged for review: drawdown breached the 2σ stop band.",
     ],
   },
 ];

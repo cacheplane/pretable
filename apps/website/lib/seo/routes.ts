@@ -8,12 +8,22 @@ export interface SeoRoute {
   readonly sources: readonly string[];
 }
 
+/** The measured table on the home page and /compare. */
+const AUGUST_BENCH: readonly string[] = [
+  "apps/website/app/bench/data.ts",
+  "status/milestones/2026-08-16-s2-comparative-pinned.json",
+  "status/milestones/2026-08-16-s2-mount-and-interaction.json",
+];
+
 const HOMEPAGE_SOURCES: readonly string[] = [
   "apps/website/app/page.tsx",
   "apps/website/app/components/home",
+  "apps/website/app/components/HeroGrid.tsx",
   "apps/website/app/components/heroGrid",
   "apps/website/app/components/showcase",
+  "apps/website/content/examples/first-grid",
   "apps/website/lib/positioning.ts",
+  ...AUGUST_BENCH,
 ];
 
 const LANDING_BLOCKS = "apps/website/app/components/landing";
@@ -39,8 +49,8 @@ const landingRoutes: readonly SeoRoute[] = [
     sources: [
       "apps/website/app/compare",
       LANDING_BLOCKS,
-      "status/milestones/2026-08-16-s2-comparative-pinned.json",
-      "status/milestones/2026-08-16-s2-mount-and-interaction.json",
+      "apps/website/app/bench/AugustTable.tsx",
+      ...AUGUST_BENCH,
     ],
   },
 ];
@@ -75,6 +85,14 @@ export const routes: readonly SeoRoute[] = [
   { path: "/", kind: "home", sources: HOMEPAGE_SOURCES },
   ...landingRoutes,
   { path: "/bench", kind: "bench", sources: BENCH_SOURCES },
-  { path: "/brand", kind: "landing", sources: ["apps/website/app/brand"] },
+  {
+    path: "/brand",
+    kind: "landing",
+    sources: [
+      "apps/website/app/brand",
+      "apps/website/app/components/ui",
+      "apps/website/app/styles/tokens.css",
+    ],
+  },
   ...docsRoutes,
 ];

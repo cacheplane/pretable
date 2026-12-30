@@ -57,60 +57,24 @@ const RULES = {
 type Rule = keyof typeof RULES;
 
 interface Allowance {
-  /** A file, or a directory ending in `/`, relative to apps/website. */
+  /** A file, relative to apps/website. */
   path: string;
-  /** Rules it may break. Omitted means all of them. */
-  rules?: readonly Rule[];
+  /** Rules it may break. */
+  rules: readonly Rule[];
   reason: string;
 }
 
-const PERMANENT: readonly Allowance[] = [
-  {
-    path: "app/fixtures/",
-    reason: "Playwright-only pages, noindex, never linked",
-  },
-  {
-    path: "app/api/",
-    rules: ["em-dash in copy"],
-    reason: "sample data served to docs examples, not site copy",
-  },
+const EXCEPTIONS: readonly Allowance[] = [
   {
     path: "app/components/heroGrid/cells.module.css",
     rules: ["shadow"],
     reason: "live grid: the price tick flash is an inset cell edge",
   },
   {
-    path: "app/components/heroGrid/commentary.ts",
-    rules: ["em-dash in copy"],
-    reason: "live grid: simulated analyst text streamed into cells",
-  },
-  {
-    path: "app/components/heroGrid/recordings/",
-    rules: ["em-dash in copy"],
-    reason: "generated recording of that analyst text",
-  },
-  {
-    path: "app/components/heroGrid/scripts/",
-    rules: ["em-dash in copy"],
-    reason: "generates the recording",
-  },
-  {
     path: "lib/docs/examples/markers.ts",
     rules: ["em-dash in copy"],
     reason: "build error for authors, never rendered",
   },
-];
-
-/*
- * ===========================================================================
- * TEMPORARY: files from before the redesign. Delete each line as its file is
- * rebuilt or removed. This list must be empty when the redesign ships.
- * ===========================================================================
- */
-const TEMPORARY: readonly Allowance[] = [
-  // Landing
-  // Docs
-  // SEO
 ];
 
 const ROOT = process.cwd();
@@ -149,12 +113,8 @@ const FILES = ["app", "lib"].flatMap(sourceFiles).map((path) => ({
 }));
 
 function isAllowed(path: string, rule: Rule): boolean {
-  return [...PERMANENT, ...TEMPORARY].some(
-    (entry) =>
-      (entry.path.endsWith("/")
-        ? path.startsWith(entry.path)
-        : path === entry.path) &&
-      (entry.rules === undefined || entry.rules.includes(rule)),
+  return EXCEPTIONS.some(
+    (entry) => entry.path === path && entry.rules.includes(rule),
   );
 }
 
@@ -177,10 +137,15 @@ describe("design rules (docs/brand/design-rules.md)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("allows only paths that exist, each with a reason", () => {
-    // PERMANENT only: a TEMPORARY file may be deleted by the work it waits on.
-    for (const { path, reason } of PERMANENT) {
-      expect(FILES.some((file) => file.path.startsWith(path))).toBe(true);
+  it("allows only what is there to allow, each with a reason", () => {
+    for (const { path, rules, reason } of EXCEPTIONS) {
+      const code = FILES.find((file) => file.path === path)?.code ?? "";
+      for (const rule of rules) {
+        expect(breaks(rule, code), `${path} no longer needs "${rule}"`).toBe(
+          true,
+        );
+      }
+      expect(rules).not.toEqual([]);
       expect(reason).not.toBe("");
     }
   });

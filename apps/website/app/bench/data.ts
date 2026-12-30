@@ -1,11 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** Reads a committed bench result. `path` is relative to the repository root. */
+/**
+ * Reads a committed bench result. `path` is relative to the repository root, and
+ * `next build` and `next dev` both run from apps/website. Only static pages may
+ * call this: the comment keeps the bundler from packing the whole repository
+ * beside them, so the files are there at build time and not after it.
+ */
 export function readRepoJson<T>(path: string): T {
-  return JSON.parse(
-    readFileSync(join(process.cwd(), "..", "..", path), "utf8"),
-  ) as T;
+  const file = join(/* turbopackIgnore: true */ process.cwd(), "../..", path);
+  return JSON.parse(readFileSync(file, "utf8")) as T;
 }
 
 export const REPO_URL = "https://github.com/cacheplane/pretable";
@@ -42,6 +46,7 @@ interface AugustScrollFile {
     row_height_error_p95_px: PerAdapter<number>;
     scroll_anchor_shift_forward_p95_px: PerAdapter<number>;
     blank_gap_frames: PerAdapter<number>;
+    dom_nodes_peak: PerAdapter<number>;
   };
 }
 
@@ -65,6 +70,8 @@ export interface AugustRow {
   anchorShiftPx: number;
   rowHeightErrorPx: number;
   blankFrames: number;
+  /** The most elements on the page at once. */
+  domNodes: number;
   /** Lowest and highest over 7 runs. */
   interactionMs: Record<InteractionScript, readonly [number, number]>;
   /** Median over 7 runs. */
@@ -106,6 +113,7 @@ export function loadAugustBench(): AugustRow[] {
       anchorShiftPx: structural.scroll_anchor_shift_forward_p95_px[adapter],
       rowHeightErrorPx: structural.row_height_error_p95_px[adapter],
       blankFrames: structural.blank_gap_frames[adapter],
+      domNodes: structural.dom_nodes_peak[adapter],
       interactionMs: {
         sort: range("sort"),
         "filter-metadata": range("filter-metadata"),

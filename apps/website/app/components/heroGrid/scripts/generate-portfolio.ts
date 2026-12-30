@@ -129,6 +129,6 @@ if (
     `export const PORTFOLIO_RECORDING = ${JSON.stringify(text)};\n`;
   writeFileSync(tsOut, tsBody);
   console.log(
-    `wrote ${out} — ${text.length} bytes, ${text.split("\n").length - 1} lines`,
+    `wrote ${out}: ${text.length} bytes, ${text.split("\n").length - 1} lines`,
   );
 }

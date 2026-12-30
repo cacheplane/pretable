@@ -21,8 +21,10 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Tells Next to turn the CSS smooth scroll off while it changes page, so a new
+  // page opens at its top. In-page jumps stay smooth.
   return (
-    <html data-drawer="closed" lang="en">
+    <html data-scroll-behavior="smooth" lang="en">
       <body>
         <JsonLd data={buildSiteSchema()} />
         <SiteChrome>{children}</SiteChrome>

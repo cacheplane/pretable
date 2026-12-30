@@ -69,27 +69,28 @@ with new values; do not reuse the private names in `packages/ui/grid.css`
 (`--pt-line`, `--pt-edge`, `--pt-leaf`, `--pt-pad`, `--pt-gutter`,
 `--pt-label`, `--pt-number`, `--pt-find-*`).
 
-| Role | Value | Notes |
-|---|---|---|
-| page | `#ffffff` | |
-| surface | `#f7f7f8` | panels, cards, secondary buttons, inline code, sidebar |
-| surface hover | `#ececee` | |
-| ink | `#0d0d0d` | text, headings, primary buttons |
-| ink hover | `#2a2a2a` | primary button hover |
-| text secondary | `#464646` | |
-| muted | `#5d5d5d` | 6.6:1 on white |
-| rule | `#e8e8e8` | hairlines |
-| rule strong | `#c8ced8` | field borders, secondary button outline |
-| accent | `#ea580c` | **fills only**: logo dot, small signals, selected markers |
-| accent strong | `#c2410c` | links, focus ring; 5.2:1 on white |
-| accent strong hover | `#9a3412` | |
-| accent tint | `#fff2ea` | active nav/sidebar/TOC/tab states, one feature band per page |
-| accent tint border | `#f3d3c2` | |
-| selection | `#ffe1cf` | |
-| code bg / fg | `#0d0d0d` / `#ececec` | |
-| ok / warn / danger | `#1b7f3b` / `#8a5a00` / `#962e1f` | callouts, form errors |
+| Role                | Value                             | Notes                                                        |
+| ------------------- | --------------------------------- | ------------------------------------------------------------ |
+| page                | `#ffffff`                         |                                                              |
+| surface             | `#f7f7f8`                         | panels, cards, secondary buttons, inline code, sidebar       |
+| surface hover       | `#ececee`                         |                                                              |
+| ink                 | `#0d0d0d`                         | text, headings, primary buttons                              |
+| ink hover           | `#2a2a2a`                         | primary button hover                                         |
+| text secondary      | `#464646`                         |                                                              |
+| muted               | `#5d5d5d`                         | 6.6:1 on white                                               |
+| rule                | `#e8e8e8`                         | hairlines                                                    |
+| rule strong         | `#c8ced8`                         | field borders, secondary button outline                      |
+| accent              | `#ea580c`                         | **fills only**: logo dot, small signals, selected markers    |
+| accent strong       | `#c2410c`                         | links, focus ring; 5.2:1 on white                            |
+| accent strong hover | `#9a3412`                         |                                                              |
+| accent tint         | `#fff2ea`                         | active nav/sidebar/TOC/tab states, one feature band per page |
+| accent tint border  | `#f3d3c2`                         |                                                              |
+| selection           | `#ffe1cf`                         |                                                              |
+| code bg / fg        | `#0d0d0d` / `#ececec`             |                                                              |
+| ok / warn / danger  | `#1b7f3b` / `#8a5a00` / `#962e1f` | callouts, form errors                                        |
 
 Rules:
+
 - Orange `#ea580c` is never text or an icon on a light background (3.6:1).
 - Primary buttons are ink with white text. Never orange.
 - Tints are tokens. No hardcoded cream or orange variants.
@@ -101,17 +102,17 @@ Hanken Grotesk (all text) and JetBrains Mono (code only), self-hosted via
 fontsource so builds and the OG generator need no network **[call]**.
 Fraunces and Inter are removed.
 
-| Style | Size / line / tracking / weight |
-|---|---|
-| h1 | `clamp(42px, 5vw, 64px)` / 1.04 / -0.035em / 600 |
-| home h2 | `clamp(36px, 4.5vw, 56px)` / 1.05 / -0.035em / 600 |
-| h2 | `clamp(30px, 3vw, 40px)` / 1.15 / -0.025em / 600 |
-| h3 | 28px / 1.25 / 600 (card titles may use 22px) |
-| lede | 19px / 1.55, muted |
-| body | 16px / 1.6 |
-| caption | 14px / 1.5 |
+| Style      | Size / line / tracking / weight                                                          |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| h1         | `clamp(42px, 5vw, 64px)` / 1.04 / -0.035em / 600                                         |
+| home h2    | `clamp(36px, 4.5vw, 56px)` / 1.05 / -0.035em / 600                                       |
+| h2         | `clamp(30px, 3vw, 40px)` / 1.15 / -0.025em / 600                                         |
+| h3         | 28px / 1.25 / 600 (card titles may use 22px)                                             |
+| lede       | 19px / 1.55, muted                                                                       |
+| body       | 16px / 1.6                                                                               |
+| caption    | 14px / 1.5                                                                               |
 | docs prose | 16px / 1.75; h1 44px/1.08 (36 on phones); h2 30/1.2 margin 48/20; h3 22/1.3 margin 32/16 |
-| code | 13.5px / 1.7 |
+| code       | 13.5px / 1.7                                                                             |
 
 Headings use `text-wrap: balance`, sentence case. Phones: h1
 `clamp(30px, 8.2vw, 40px)`, lede 17px.
@@ -265,7 +266,7 @@ the shared geometry, closing CTA. Each route is added to
 - Sidebar: 44px visible search trigger (also in the phone toolbar), section
   groups, 36px links at 14px, active item tint with ink text.
 - Phone: 48px header, Menu button (keep `button[aria-label="Menu"]
-  [data-hydrated]` present on all widths; e2e waits on it), drawer with
+[data-hydrated]` present on all widths; e2e waits on it), drawer with
   focus trap and scroll lock, visible search.
 - Prose per the type table. Links underlined at 3px offset in accent
   strong. Tables: hairlines, 14px, horizontal scroll region with focus.

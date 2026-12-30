@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 
 import { loadDocsPage } from "../../../lib/docs/load";
 import { resolvePrevNext } from "../../../lib/docs/prev-next";
-import { SITE_DESCRIPTION } from "../../../lib/positioning";
 import { JsonLd } from "../../../lib/seo/JsonLd";
 import {
   buildBreadcrumbSchema,
@@ -57,18 +56,7 @@ export async function generateMetadata({
   try {
     result = await loadDocsPage(slug);
   } catch {
-    // page not found; metadata falls back to defaults — page itself will 404
-    return {
-      ...resolvePageMetadata({
-        title: "pretable docs",
-        description: SITE_DESCRIPTION,
-        canonicalPath: path,
-        schemaHeadline: "pretable docs",
-        kind: "techArticle",
-        markdownAlternate: `${path}.md`,
-      }),
-      other: { "x-llms-txt": "/llms.txt" },
-    };
+    notFound();
   }
 
   return {

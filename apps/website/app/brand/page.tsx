@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AA_TEXT, contrastRatio } from "../../lib/brand/contrast";
 import { type ColorToken, readColorTokens } from "../../lib/brand/tokens";
 import { LEDE, TAGLINE } from "../../lib/positioning";
+import { BRAND_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
 import { resolvePageMetadata } from "../../lib/seo/page";
 import {
   Arrow,
@@ -22,14 +23,7 @@ import {
 } from "../components/ui";
 import { SampleGrid } from "./SampleGrid";
 
-export const metadata: Metadata = resolvePageMetadata({
-  title: "Brand: pretable",
-  description:
-    "The pretable wordmark, colours, type, geometry and interface parts, with the rules for using them.",
-  canonicalPath: "/brand",
-  schemaHeadline: "Brand",
-  kind: "webPage",
-});
+export const metadata: Metadata = resolvePageMetadata(BRAND_PAGE_DESCRIPTOR);
 
 const COLOR_ROLES: Record<ColorToken, { utility: string; role: string }> = {
   page: { utility: "bg-page", role: "Page and demo stages" },

@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { openDocsSearch } from "../../../lib/docs/search-event";
 import { Button } from "../ui/Button";
 import { cx } from "../ui/cx";
-import { GitHubIcon, SearchIcon } from "../ui/icons";
+import { GitHubIcon } from "../ui/icons";
 import { Logo } from "../ui/Logo";
 import {
   GET_STARTED,
@@ -18,7 +17,8 @@ import { SiteMenu } from "./SiteMenu";
 
 /**
  * Fixed, opaque, `--header-h` tall including its 1px rule. The row lines up
- * with the page container, except on docs routes, where it is full-bleed.
+ * with the page container, except on docs routes, where it is full-bleed and the
+ * docs shell brings the menu and the search.
  */
 export function SiteHeader() {
   const pathname = usePathname();
@@ -65,23 +65,6 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-1 lg:gap-2">
-          {isDocs ? (
-            <button
-              aria-keyshortcuts="Meta+K Control+K"
-              className="inline-flex size-11 cursor-pointer items-center justify-center gap-2 rounded-pill text-ui text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink lg:h-9 lg:w-auto lg:bg-surface lg:px-4"
-              onClick={openDocsSearch}
-              type="button"
-            >
-              <SearchIcon size={18} />
-              <span className="sr-only lg:not-sr-only">Search docs</span>
-              <kbd
-                aria-hidden="true"
-                className="hidden font-sans text-caption lg:inline"
-              >
-                ⌘K
-              </kbd>
-            </button>
-          ) : null}
           <a
             className="hidden h-9 items-center gap-2 rounded-pill px-3.5 text-ui font-medium text-muted no-underline transition-colors duration-150 hover:bg-surface hover:text-ink lg:inline-flex"
             href={GITHUB_URL}
@@ -90,7 +73,7 @@ export function SiteHeader() {
             GitHub
           </a>
           <Button href={GET_STARTED.href}>{GET_STARTED.label}</Button>
-          <SiteMenu pathname={pathname} />
+          {isDocs ? null : <SiteMenu pathname={pathname} />}
         </div>
       </div>
     </header>

@@ -217,7 +217,7 @@
 {"t":2.875,"type":"tick","patches":[{"id":"AAPL","last":226.26,"mktValue":5430240,"dayPnl":6240,"dayPnlPct":0.12},{"id":"WMT","last":68.03,"mktValue":1156510,"dayPnl":510,"dayPnlPct":0.04}]}
 {"t":3,"type":"tick","patches":[{"id":"HD","last":359.88,"mktValue":2159280,"dayPnl":-720,"dayPnlPct":-0.03},{"id":"PFE","last":28.44,"mktValue":1137600,"dayPnl":-2400,"dayPnlPct":-0.21}]}
 {"t":3.125,"type":"tick","patches":[{"id":"PFE","last":28.42,"mktValue":1136800,"dayPnl":-3200,"dayPnlPct":-0.28}]}
-{"t":3.2,"type":"commentary","patches":[{"id":"NVDA","analyst":"Up on hyperscaler capex headlines. Position now 8.4% of book — above the 7% single-name guardrail."}]}
+{"t":3.2,"type":"commentary","patches":[{"id":"NVDA","analyst":"Up on hyperscaler capex headlines. Position now 8.4% of book, above the 7% single-name guardrail."}]}
 {"t":3.25,"type":"tick","patches":[{"id":"GOOGL","last":177.72,"mktValue":2843520,"dayPnl":-4480,"dayPnlPct":-0.16}]}
 {"t":3.375,"type":"tick","patches":[{"id":"HD","last":359.6,"mktValue":2157600,"dayPnl":-2400,"dayPnlPct":-0.11}]}
 {"t":3.5,"type":"tick","patches":[{"id":"KO","last":61.94,"mktValue":1610440,"dayPnl":-1560,"dayPnlPct":-0.1},{"id":"JPM","last":213.67,"mktValue":2991380,"dayPnl":-4620,"dayPnlPct":-0.15}]}
@@ -247,7 +247,7 @@
 {"t":5.9,"type":"flag","patches":[{"id":"PFE","flag":"hold"}]}
 {"t":6,"type":"tick","patches":[{"id":"JPM","last":213.92,"mktValue":2994880,"dayPnl":-1120,"dayPnlPct":-0.04},{"id":"CVX","last":158.22,"mktValue":1898640,"dayPnl":2640,"dayPnlPct":0.14}]}
 {"t":6.125,"type":"tick","patches":[{"id":"COST","last":877.65,"mktValue":2984010,"dayPnl":-7990,"dayPnlPct":-0.27}]}
-{"t":6.2,"type":"commentary","patches":[{"id":"MSFT","analyst":"Correlates 0.71 with NVDA. Combined AI-compute exposure 15.3% — watch if trimming into the same theme."}]}
+{"t":6.2,"type":"commentary","patches":[{"id":"MSFT","analyst":"Correlates 0.71 with NVDA. Combined AI-compute exposure 15.3%: watch if trimming into the same theme."}]}
 {"t":6.25,"type":"tick","patches":[{"id":"CVX","last":158.25,"mktValue":1899000,"dayPnl":3000,"dayPnlPct":0.16},{"id":"ABBV","last":178.06,"mktValue":1691570,"dayPnl":570,"dayPnlPct":0.03}]}
 {"t":6.375,"type":"tick","patches":[{"id":"MSFT","last":418.23,"mktValue":6398919,"dayPnl":3519,"dayPnlPct":0.06}]}
 {"t":6.5,"type":"tick","patches":[{"id":"V","last":275.82,"mktValue":3034020,"dayPnl":-1980,"dayPnlPct":-0.07}]}
@@ -262,7 +262,7 @@
 {"t":7.4,"type":"flag","patches":[{"id":"MSFT","flag":"watch"}]}
 {"t":7.5,"type":"tick","patches":[{"id":"ABBV","last":177.97,"mktValue":1690715,"dayPnl":-285,"dayPnlPct":-0.02}]}
 {"t":7.625,"type":"tick","patches":[{"id":"AVGO","last":1371.69,"mktValue":5761098,"dayPnl":-34902,"dayPnlPct":-0.6}]}
-{"t":7.7,"type":"commentary","patches":[{"id":"TSLA","analyst":"Recovered intraday but red vs cost basis. Beta to book is 1.8 — largest single contributor to today's vol."}]}
+{"t":7.7,"type":"commentary","patches":[{"id":"TSLA","analyst":"Recovered intraday but red vs cost basis. Beta to book is 1.8, the largest single contributor to today's vol."}]}
 {"t":7.75,"type":"tick","patches":[{"id":"UNH","last":497.55,"mktValue":2587260,"dayPnl":-2340,"dayPnlPct":-0.09}]}
 {"t":7.875,"type":"tick","patches":[{"id":"META","last":510.71,"mktValue":4596390,"dayPnl":-11610,"dayPnlPct":-0.25}]}
 {"t":8,"type":"tick","patches":[{"id":"KO","last":61.94,"mktValue":1610440,"dayPnl":-1560,"dayPnlPct":-0.1},{"id":"COST","last":877.77,"mktValue":2984418,"dayPnl":-7582,"dayPnlPct":-0.25}]}
@@ -322,7 +322,7 @@
 {"t":13.4,"type":"flag","patches":[{"id":"JPM","flag":"hold"}]}
 {"t":13.5,"type":"tick","patches":[{"id":"WMT","last":67.99,"mktValue":1155830,"dayPnl":-170,"dayPnlPct":-0.01}]}
 {"t":13.625,"type":"tick","patches":[{"id":"XOM","last":112.22,"mktValue":2468840,"dayPnl":4840,"dayPnlPct":0.2}]}
-{"t":13.7,"type":"commentary","patches":[{"id":"UNH","analyst":"Headline risk on a regulatory probe. Flagged for review — drawdown breached the 2σ stop band."}]}
+{"t":13.7,"type":"commentary","patches":[{"id":"UNH","analyst":"Headline risk on a regulatory probe. Flagged for review: drawdown breached the 2σ stop band."}]}
 {"t":13.75,"type":"tick","patches":[{"id":"NVDA","last":869.96,"mktValue":10874500,"dayPnl":-500,"dayPnlPct":0},{"id":"MSFT","last":416.98,"mktValue":6379794,"dayPnl":-15606,"dayPnlPct":-0.24}]}
 {"t":13.875,"type":"tick","patches":[{"id":"AVGO","last":1369.31,"mktValue":5751102,"dayPnl":-44898,"dayPnlPct":-0.77}]}
 {"t":14,"type":"tick","patches":[{"id":"UNH","last":497.43,"mktValue":2586636,"dayPnl":-2964,"dayPnlPct":-0.11},{"id":"GOOGL","last":177.53,"mktValue":2840480,"dayPnl":-7520,"dayPnlPct":-0.26}]}

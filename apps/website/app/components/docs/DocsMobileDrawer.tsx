@@ -15,7 +15,7 @@ import { GITHUB_URL, HEADER_LINKS } from "../chrome/site-links";
 import { CloseIcon, GitHubIcon, MenuIcon } from "../ui/icons";
 import { Logo } from "../ui/Logo";
 import { useHydrated } from "../useHydrated";
-import { useModalDialog } from "./useModalDialog";
+import { useModalDialog } from "../useModalDialog";
 
 /** The reader is in the docs already, so the site links leave that one out. */
 const SITE_LINKS = HEADER_LINKS.filter(({ href }) => !href.startsWith("/docs"));
@@ -59,8 +59,8 @@ export function DocsMobileDrawer({ children }: { children: ReactNode }) {
         // The button paints from the SSR markup, but `setOpen` is only attached
         // once this component hydrates; until then a press is accepted by the
         // browser and dropped. Publish that readiness so it is observable
-        // instead of guessed at — same contract as the hero drawer handle's
-        // `data-hydrated` and the grid's `data-pretable-hydrated`.
+        // instead of guessed at — same contract as the grid's
+        // `data-pretable-hydrated`.
         data-hydrated={isHydrated ? "true" : "false"}
         onClick={() => setOpen(true)}
         ref={triggerRef}
