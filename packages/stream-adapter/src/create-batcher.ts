@@ -1,4 +1,4 @@
-import { buildTransactions, type BatchOperation } from "./build-transactions";
+import { buildTransactions, type BatchCall } from "./build-transactions";
 import type { BatcherOptions, RowModelLike, TransactionBatcher } from "./types";
 
 /**
@@ -7,9 +7,11 @@ import type { BatcherOptions, RowModelLike, TransactionBatcher } from "./types";
  * Use this when driving a row model from a stream that emits faster than the
  * browser can render.
  *
- * Calls for the same row within a frame are merged, in call order. A frame
- * takes more than one transaction only when one cannot express it, such as
- * removing a row and adding it back.
+ * Calls for the same row within a frame are merged, in call order, using the
+ * model's own `getRowId`. A frame takes more than one transaction only when one
+ * cannot express it, such as adding a row and removing it. That flush is not
+ * atomic: if the model rejects a transaction, the ones before it stay applied
+ * and the rest are dropped.
  *
  * @example
  * ```ts
@@ -28,10 +30,10 @@ export function createBatcher<
   rowModel: RowModelLike<TRow, TRowId>,
   options: BatcherOptions<TRow, TRowId> = {},
 ): TransactionBatcher<TRow, TRowId> {
-  const getRowId =
-    options.getRowId ??
-    ((row: TRow) => (row as TRow & { readonly id: TRowId }).id);
-  let buffer: BatchOperation<TRow, TRowId>[] = [];
+  const getRowId = options.getRowId ?? rowModel.getRowId;
+  let buffer: BatchCall<TRow, TRowId>[] = [];
+  let applying = false;
+  let flushAgain = false;
   let rafId: number | null = null;
   let disposed = false;
   let rejectError!: (error: unknown) => void;
@@ -82,11 +84,28 @@ export function createBatcher<
   }
 
   function applyBuffered(): void {
-    if (buffer.length === 0) return;
-    const operations = buffer;
-    buffer = [];
-    for (const transaction of buildTransactions(operations, getRowId)) {
-      rowModel.applyTransaction(transaction);
+    // Applying a transaction runs subscribers. One that flushes must not get
+    // ahead of the transactions still pending, so its calls go after them.
+    if (applying) {
+      flushAgain = true;
+      return;
+    }
+    applying = true;
+    try {
+      do {
+        flushAgain = false;
+        const calls = buffer;
+        buffer = [];
+        for (const transaction of buildTransactions(calls, getRowId)) {
+          rowModel.applyTransaction(transaction);
+          if (disposed) return;
+        }
+      } while (flushAgain);
+    } finally {
+      applying = false;
+      // Only a failure leaves a requested flush unmade. Its calls still count.
+      if (flushAgain && buffer.length > 0) scheduleFlush();
+      flushAgain = false;
     }
   }
 
@@ -107,18 +126,18 @@ export function createBatcher<
     },
     add(rows) {
       if (disposed) return;
-      for (const row of rows) buffer.push({ kind: "add", row });
+      if (rows.length > 0) buffer.push({ kind: "add", rows: [...rows] });
       scheduleFlush();
     },
     update(patches) {
       if (disposed) return;
-      for (const { id, changes } of patches)
-        buffer.push({ kind: "update", id, changes });
+      if (patches.length > 0)
+        buffer.push({ kind: "update", patches: [...patches] });
       scheduleFlush();
     },
     remove(ids) {
       if (disposed) return;
-      for (const id of ids) buffer.push({ kind: "remove", id });
+      if (ids.length > 0) buffer.push({ kind: "remove", ids: [...ids] });
       scheduleFlush();
     },
     flush() {

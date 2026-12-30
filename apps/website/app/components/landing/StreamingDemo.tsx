@@ -119,6 +119,7 @@ function StreamingRun({
       };
     };
     const batcher = createBatcher<Finding, string>({
+      getRowId: rowModel.getRowId,
       applyTransaction(transaction) {
         tally(0, 1);
         return rowModel.applyTransaction(transaction);

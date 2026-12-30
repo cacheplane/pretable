@@ -454,6 +454,11 @@ export interface PretableRowModel<
    * it never changes this presentation fallback or its identity.
    */
   getColumns(): TColumns;
+  /**
+   * Reads a row's ID with the accessor this model was created with. It does not
+   * use `this`, so it can be passed on by itself.
+   */
+  getRowId?(row: TRow): TRowId;
   /** Single presentation authorized to supply displayed text. @internal */
   readonly ɵquickFilter?: {
     readonly grant: PretableQuickFilter<

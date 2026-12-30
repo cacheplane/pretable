@@ -9,6 +9,12 @@ export interface RowModelLike<
   TRow extends object,
   TRowId extends string | number,
 > {
+  /**
+   * Reads a row's ID. A Pretable row model publishes the one it was created
+   * with. A batcher needs it to merge calls for the same row; without it, calls
+   * are sent in order and only neighbours of the same kind are joined.
+   */
+  readonly getRowId?: (row: TRow) => TRowId;
   readonly applyTransaction: (transaction: {
     add?: TRow[];
     update?: {
@@ -35,8 +41,8 @@ export interface BatcherOptions<
 > {
   /**
    * Reads an added row's ID, so later calls in the same frame can be merged
-   * into it. Defaults to `row.id`. Pass the row model's own `getRowId` when it
-   * uses a different key.
+   * into it. Defaults to the row model's `getRowId`; pass it for a custom model
+   * that does not have one.
    */
   readonly getRowId?: (row: TRow) => TRowId;
 }

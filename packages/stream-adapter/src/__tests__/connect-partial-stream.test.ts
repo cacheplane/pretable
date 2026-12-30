@@ -125,9 +125,15 @@ describe("connectPartialStream", () => {
     await conn.done;
 
     const allUpdates = grid.calls.flatMap((c) => c.update ?? []);
-    expect(allUpdates).toEqual([
-      { id: "row-1", changes: { id: "row-1", name: "Alice", score: 100 } },
-    ]);
+    expect(allUpdates).toHaveLength(3);
+    expect(allUpdates[0]).toEqual({
+      id: "row-1",
+      changes: { id: "row-1", name: "Al" },
+    });
+    expect(allUpdates[2]).toEqual({
+      id: "row-1",
+      changes: { id: "row-1", name: "Alice", score: 100 },
+    });
   });
 
   test("rowId is injected into each partial", async () => {
@@ -164,7 +170,7 @@ describe("connectPartialStream", () => {
     await conn.done;
 
     const allUpdates = grid.calls.flatMap((c) => c.update ?? []);
-    expect(allUpdates).toEqual([{ id: "row-1", changes: { name: "Ali" } }]);
+    expect(allUpdates).toHaveLength(3);
   });
 
   test("done resolves when iterable completes", async () => {

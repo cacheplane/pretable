@@ -5,7 +5,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { createLocalRowModel } from "@pretable/core";
+import { createColumnHelper, createLocalRowModel } from "@pretable/core";
 import { createBatcher } from "@pretable/stream-adapter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -166,7 +166,7 @@ describe("the streaming feed", () => {
     dispose();
   });
 
-  it("ends where one call at a time would, for every legal order", () => {
+  it("ends where one call at a time would, for every order", () => {
     const [first, other] = finishedRows() as [Finding, Finding];
     const orders = (length: number): string[] =>
       length === 0
@@ -174,12 +174,14 @@ describe("the streaming feed", () => {
         : orders(length - 1).flatMap((order) =>
             ["a", "u", "r"].map((step) => order + step),
           );
-    let compared = 0;
+    let failures = 0;
+    // The row is absent at first, and then already in the model.
     for (const opening of [[other], [first, other]])
       for (const order of [1, 2, 3, 4, 5].flatMap(orders)) {
-        const single = batchedModel(opening);
-        const frame = batchedModel(opening);
-        const send = (batcher: typeof single.batcher, index: number) => {
+        const send = (
+          { batcher }: ReturnType<typeof batchedModel>,
+          index: number,
+        ) => {
           const step = order[index];
           if (step === "a") batcher.add([{ ...first, seconds: index }]);
           else if (step === "r") batcher.remove([first.id]);
@@ -188,26 +190,51 @@ describe("the streaming feed", () => {
               { id: first.id, changes: { tokens: index, finding: order } },
             ]);
         };
-        let legal = true;
-        try {
-          for (let index = 0; index < order.length; index += 1) {
-            send(single.batcher, index);
-            single.batcher.flush();
+        /** Runs the order, and says where it ended and what was reported. */
+        const run = (flushEach: boolean) => {
+          const target = batchedModel(opening);
+          let error: unknown = null;
+          try {
+            for (let index = 0; index < order.length; index += 1) {
+              send(target, index);
+              if (flushEach) target.batcher.flush();
+            }
+            target.batcher.flush();
+          } catch (reported) {
+            error = reported;
           }
-        } catch {
-          legal = false; // Added while already present.
-        }
-        if (legal) {
-          compared += 1;
-          for (let index = 0; index < order.length; index += 1)
-            send(frame.batcher, index);
-          frame.batcher.flush();
-          expect(frame.rows(), order).toEqual(single.rows());
-        }
-        single.dispose();
-        frame.dispose();
+          const result = { rows: target.rows(), failed: error !== null };
+          target.dispose();
+          return result;
+        };
+        const single = run(true);
+        if (single.failed) failures += 1;
+        expect(run(false), `${order} on ${opening.length}`).toEqual(single);
       }
-    expect(compared).toBeGreaterThan(100);
+    expect(failures).toBeGreaterThan(100);
+  });
+
+  it("finds rows by the model's own key, not a field called id", () => {
+    type Part = { sku: number; id: number; stock: number };
+    const column = createColumnHelper<Part>();
+    const model = createLocalRowModel({
+      rows: [{ sku: 5, id: 900, stock: 1 }],
+      columns: [column.accessor("stock", { header: "Stock", type: "number" })],
+      getRowId: (row) => row.sku,
+    });
+    const batcher = createBatcher<Part, number>(model);
+    batcher.add([{ sku: 7, id: 5, stock: 1 }]);
+    batcher.remove([5]);
+    batcher.update([{ id: 7, changes: { stock: 2 } }]);
+    batcher.flush();
+    const { snapshot } = model.getState();
+    expect(
+      snapshot
+        .range(0, snapshot.visibleRowCount)
+        .map((entry) => (entry.kind === "data" ? entry.row : null)),
+    ).toEqual([{ sku: 7, id: 5, stock: 2 }]);
+    batcher.dispose();
+    model.dispose();
   });
 
   it("offers to play from the finished state under reduced motion", () => {

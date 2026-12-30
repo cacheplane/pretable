@@ -53,6 +53,7 @@ export interface RowModelLike<TRow extends object, TRowId extends string | numbe
             readonly rowId?: TRowId;
         }[];
     };
+    readonly getRowId?: (row: TRow) => TRowId;
 }
 
 // @public

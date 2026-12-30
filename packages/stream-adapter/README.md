@@ -1,6 +1,6 @@
 # @pretable/stream-adapter
 
-RAF-batched streaming integration for [Pretable](https://pretable.dev/). It bridges async sources such as SSE, WebSockets, and partial JSON into an ID-generic row model with one atomic transaction per animation frame.
+RAF-batched streaming integration for [Pretable](https://pretable.dev/). It bridges async sources such as SSE, WebSockets, and partial JSON into an ID-generic row model with one transaction per animation frame in the ordinary case.
 
 ## When to reach for this
 
@@ -73,7 +73,9 @@ batcher.remove([7]);
 // The scheduled RAF flushes automatically; flush() is also available.
 ```
 
-Calls for the same row within a frame are merged in call order, so you can add a row and patch it straight away. Removing a row and adding it back takes two transactions in the same flush. The batcher reads an added row's ID from `row.id`; if the row model uses another key, pass the same accessor: `createBatcher(rowModel, { getRowId: (row) => row.sku })`.
+Calls for the same row within a frame are merged in call order, so you can add a row and patch it straight away. The batcher finds an added row's ID with the row model's own `getRowId`, whatever the key. A custom `RowModelLike` can provide `getRowId`, or you can pass it: `createBatcher(rowModel, { getRowId: (row) => row.sku })`. With neither, nothing is merged by ID: calls are sent in order, and only neighbours of the same kind share a transaction.
+
+One transaction cannot name a row twice, so adding a row and removing it, or removing it and adding it back, takes two in the same flush. **A flush that needs several transactions is not atomic.** Subscribers see each one, and if the model rejects one, those before it stay applied and the rest of the flush is dropped. Calls made by a subscriber during a flush are applied after the transactions already pending.
 
 The batcher preserves string and number IDs. It detaches the transaction payload before publication, clears the published batch before calling the model, and remains usable if `applyTransaction` throws.
 
