@@ -1,0 +1,66 @@
+name: Batch editing profile
+on:
+  push:
+    branches: [blove/batch-editing-stacks-589629db]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 589629dbcf0ba5c06ddb058c5185012abff61610
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 589629dbcf0ba5c06ddb058c5185012abff61610
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          const origin = 'scripts/bench-batch-editing-commands.mjs'
+          const profiled = readFileSync(origin,'utf8')
+          .replace('const model = createLocalRowModel({','const model = createLocalRowModel({getRowId: firstId,')
+          .replace('await time("publish", () => f.model.ɵpublishBatchRows(next));',`
+            const a=process.resourceUsage(); const t=performance.now(); bound=0;
+            await time("publish", () => {begin=performance.now();f.model.ɵpublishBatchRows(next)});
+            const end=performance.now(), b=process.resourceUsage();
+            if(collecting) spans.push([t,begin,bound,end,b.minorPageFault-a.minorPageFault,b.involuntaryContextSwitches-a.involuntaryContextSwitches]);`)
+          .replace('const bench = await setup(size);',`
+          import {Session} from 'node:inspector/promises';
+          const inspector=new Session(), spans=[];
+          let begin=0,bound=0;
+          function firstId(row){if(!bound)bound=performance.now();return row.id}
+          const bench=await setup(size);`)
+          .replace('collecting = true;',`
+          inspector.connect()
+          await inspector.post("Profiler.enable")
+          await inspector.post("Profiler.setSamplingInterval",{interval:150})
+          const startProfile=performance.now()
+          await inspector.post("Profiler.start")
+          collecting=true;`)
+          .replace('for (let i = 0; i < 5; i++) {',`
+          const {profile:p}=await inspector.post('Profiler.stop')
+          inspector.disconnect()
+          const nodes=new Map()
+          for (const n of p.nodes) {
+           const call=n.callFrame.functionName+':'+n.callFrame.lineNumber
+           const stack=[call,...(nodes.get(n.id)??[])].slice(0,6)
+           nodes.set(n.id,stack);for(const id of n.children??[])nodes.set(id,stack)
+          }
+          let timeP=startProfile;const samples=p.samples.map((id,i)=>[timeP+=p.timeDeltas[i]/1000,nodes.get(id)])
+          for(const [i,[t,s,b,e,f,cs]] of spans.entries()){
+           console.log('phase',i+1,s.toFixed(1),'total',(e-s).toFixed(2),'scan',(b-s).toFixed(2),'draft',(e-b).toFixed(2),'pf',f,'cs',cs)
+           if(e-s>4){const counts=new Map();for(const [j,name] of samples)if(j>=s && j<e){const key=name.join(' <- '); counts.set(key,(counts.get(key)||0)+1)}for(const [stack,count] of counts)if(count>=2) console.log('hits',count,stack)}
+          }
+          for(let i=0;i<5;i++){`)
+          writeFileSync("scripts/bench-traced.mjs",profiled)
+          NODE
+          node --max-old-space-size=8192 --expose-gc --import tsx scripts/bench-traced.mjs 1000000 nested rows
