@@ -20,13 +20,13 @@ applications are a proving ground, not the product boundary.
 
 ## Current baseline
 
-The aligned public-package baseline is `0.35.0`. The shipped grid includes local
+The aligned public-package baseline is `0.36.0`. The shipped grid includes local
 sorting and typed filtering, selection, keyboard navigation, copy and validated
 bulk paste, typed asynchronous editing, column virtualization and layout,
 configurable row grouping and aggregation, variable-height rows, and batched
 streaming transactions. It also includes native number and canonical calendar-date
 formatting, a configurable tool panel and replaceable UI components.
-Local grids support undo and redo, summaries, and pivot tables with up to four
+Local grids support [undo and redo][history], summaries, and pivots with up to four
 measures and drill-through for each value and total. Complete local tables
 can show selection statistics independently of report totals and use
 [Find](https://pretable.ai/docs/grid/find) to visit matching cells without
@@ -37,8 +37,10 @@ IDs across filter changes and stay independent of cell ranges. With history enab
 a reader can [apply a value][range-guide] to 2–16 cells in one local column
 or use [Fill Down][down-guide] to copy the top value to the cells below.
 An optional [vertical fill handle][handle-guide] opens the same review
-when a reader drags one cell down. Either edit takes one Undo. Complete
-tables and applied pivots can be exported to a single typed Excel worksheet.
+when a reader drags one cell down. Each operation takes one Undo.
+[Local batch editing][batch-guide] lets readers review up to 16 individual
+cell changes and save or discard them together. Complete tables and applied
+pivots can be exported to a single typed Excel worksheet.
 For server data, applications can supply a flat window of rows or use a
 managed remote model for read-only grouped browsing with optional live values.
 
@@ -217,6 +219,23 @@ See the current [core changelog](packages/core/CHANGELOG.md),
   correct frame took about 750–787 ms across both ownership modes. All 15
   [example checks][group-checks] passed locally in Chromium, Firefox and
   WebKit. All 10 Chromium and WebKit checks passed on the release deployment.
+- **0.36.0** added [local batch editing][batch-guide] in
+  [#707](https://github.com/cacheplane/pretable/pull/707).
+  [#708](https://github.com/cacheplane/pretable/pull/708) released all four
+  packages. Enable `batchEdit` with compatible history on a complete local
+  table using application-owned rows or a local model. Review up to 16
+  changed cells, confirm hidden edits and resolve conflicts before saving.
+  A failed check blocks the entire write. One Undo or Redo covers the batch.
+  In Orders, stage Ready on 0002, $55 on 0003 and High on 0005. All five
+  Pending orders and both $160 totals remain unchanged during review.
+  Save once to see four Pending orders, $175 matching and $195 overall.
+  The [isolated run][batch-bench] passed all 12 flat and grouped cases
+  from 10,002 to one million records across both ownership modes. The
+  highest command p95 was 4.023 ms and the longest uninterrupted CPU turn
+  was 4.006 ms, both within 8 ms. These include grid publication. Host
+  array creation and [time to the correct frame][batch-checks] were
+  measured separately. All eight Chromium and WebKit checks passed on
+  the [release deployment][batch-release].
 
 ## Grouped remote browsing
 
@@ -270,63 +289,63 @@ overall rate together. The grouped orders example still uses manual Refresh.
 
 ## Recommended next feature
 
-**Local batch editing** would let people review several changes and
-save or discard them together. A dispatcher changes order 0002 from Pending
-to Ready, corrects the amount on 0003 and changes the priority of 0005.
-Today the first save can remove 0002 from the Pending report before the
-dispatcher finishes. With batch editing, all three corrections remain
-in the review until the dispatcher chooses **Save 3 changes** or **Discard**.
+**Per-row selection eligibility for local tables.** A dispatcher can read
+12 pending orders in West, but two are on hold. Checking the closed West
+group should check the ten eligible orders and show **10 of 10 eligible**
+alongside **2 on hold**. All 12 still count toward the report and its totals.
 
-[Apply to selection][range-guide] and Fill Down already handle one value
-across a range. Paste handles a prepared block. Batch editing covers
-corrections made one at a time across unrelated cells. It builds on
-Pretable's typed editors, atomic writes and [local history][history].
-It works without a server write protocol and does not depend on checked
-rows. Checking West must never give permission to edit its orders.
+Today [matching checks][group-guide] require every supplied row to be
+checkable. Filtering out held orders changes the report. Rejecting them
+only after selection gives the dispatcher a misleading count. An eligibility
+rule would solve both problems and work with the existing group counts,
+stable IDs and selection controls. [AG Grid applies eligibility][row-eligibility]
+to both the UI and API, including Select all.
 
 ### Proposed scope for design review
 
-1. **Start with explicit local drafts.** Opt in on complete, history-enabled
-   tables with either ownership model. Mark each changed cell. Show the
-   number of changes and a keyboard-accessible review of original and
-   proposed values, including any hidden by filtering or collapse.
-   Reverting a cell to its original value removes its draft.
-2. **Keep the report consistent.** Follow [AG Grid's batch model][batch]
-   for calculations. Show drafts in cells while sorting, filters, groups
-   and totals use committed values. Label that distinction. Start with
-   committed exports and make Copy's source explicit. Decide how Find,
-   selection statistics, paste and range commands interact with drafts
-   before expanding the workflow.
-3. **Save once or leave data intact.** Recheck permissions, row versions
-   and validation for every change. If a row changed elsewhere, identify
-   the conflict and let the user correct or discard it. Never write a
-   subset. Clear protected drafts on access loss. On success, publish one
-   consistent report and create one Undo entry. Discard leaves history alone.
-4. **Prove recovery and performance.** Test stale async validation, locked
-   or removed rows, hidden drafts, keyboard recovery, grouped totals and
-   Undo after a row leaves the filter. Bound the first release by a measured
-   draft limit. Keep command p95 and the longest processing turn within
-   8 ms each. Report validation wait and time to the correct frame separately.
+1. **Start with matching checks.** Add an opt-in rule for complete local
+   tables with either ownership model, grouped or flat. Evaluate saved
+   records. Keep the default checkbox mode, which can reflect cell-range
+   coverage, unchanged. Exclude manual windows, managed remote data and pivots.
+2. **Use one rule everywhere.** Show a disabled checkbox with an accessible
+   explanation on ineligible records. Skip them in Shift-click spans and
+   group and header actions. Apply the same rule to Shift+Space, imperative
+   commands and controlled values. With no eligible matches, disable the
+   scope. Keep ordinary cell focus, selection and copying independent.
+3. **Reconcile changes before acting.** A draft leaves eligibility alone.
+   If Save or a data update puts a checked order on hold, remove its check
+   and update ancestor counts, including inside closed groups. An eligible
+   order hidden only by a filter keeps its check. Returning to eligibility
+   never rechecks an order automatically, even on Undo. Reject stale
+   proposals. Preserve the [visibility rules for selected CSV][checked-csv]
+   and row copy. Applications still authorize every bulk action.
+4. **Prove correctness at scale.** Test mixed and empty groups, filter
+   changes, refusal by a controlled host, cancellation and stale results.
+   Compare counts and exported IDs with a reference set. Repeat the
+   [group selection workloads][group-bench] through one million rows.
+   Keep command p95 and the longest CPU turn within 8 ms each. Report
+   time to the correct frame and retained memory separately.
 
-### What follows batch editing
+### What follows selection eligibility
 
-1. **Selection eligibility.** Let applications mark readable rows as
-   [ineligible for selection][row-eligibility]. Keep group and header
-   counts consistent across clicks, keyboard gestures and API calls.
-   Decide separately whether selecting filtered-out descendants is safe.
-2. **Deeper analysis.** Add a second [pivot dimension][pivot] on one axis,
-   with bounded output and drill-through for every subtotal. Follow with
-   [type-ahead expressions][advanced-filter] in the filter builder.
+1. **Deeper local analysis.** Let readers break down Region by City against
+   Quarter with a second [pivot dimension][pivot], bounded output and
+   drill-through for each subtotal. Consider [percent of parent or grand
+   total][relative-values] next. Both require precise subtotal definitions.
+2. **Editing and filtering.** Consider [staging a pasted block][batch]
+   once review can explain overlapping drafts, invalid cells and the
+   16-cell limit without silently dropping values. Evaluate [type-ahead
+   filter expressions][advanced-filter] alongside the existing builder.
 3. **Remote selection and updates.** Selecting [unloaded records][remote-selection]
    requires the server to interpret group rules and exceptions against one
    result version. Keep the loaded-row scope explicit until then. Profile
    live responses before adding structural updates. Remote writes also
    need conflict handling, retry and resynchronization.
 
-Treat wider [drag fill][fill] as a separate design decision. Numeric series,
-horizontal fill and clearing cells on shrink each change the meaning of
-the gesture. AG Grid skips noneditable destinations. Pretable checks every
-destination, including matches, and blocks the whole fill on a lock.
+Treat selecting filtered-out descendants and wider [drag fill][fill] as
+separate decisions. Numeric series, horizontal fill and clearing on shrink
+each change the gesture. Preserve the current guarantee that a lock blocks
+the whole fill, even when the locked cell already matches.
 
 **Saved views remain deferred.** Portable documents, migrations, storage and
 view management are outside this sequence.
@@ -364,6 +383,10 @@ view management are outside this sequence.
   NVDA with Firefox and VoiceOver with Safari. Repeat disclosure, checking
   and scrolling on touch hardware. Verify native IME input cannot toggle
   a branch accidentally.
+- **Verify [batch review and recovery][batch-checks] on real devices.**
+  Check announcements for hidden edits and conflicts, focus after a saved
+  row leaves the filter and cancellation during validation with NVDA and
+  VoiceOver. Repeat staging with native IME input and review on touch hardware.
 - **Stabilize the [Excel transport test][transport-test].** The first
   [0.35.0 release preparation run][release-retry] failed while waiting for
   another cell read after a worker acknowledgement. The same commit passed
@@ -398,18 +421,20 @@ This comparison covers AG Grid Community and Enterprise. Links in the last
 column describe AG Grid capabilities. The order below groups related gaps.
 The [recommended sequence](#recommended-next-feature) sets the priorities.
 
-| Area                           | Pretable 0.35.0                                                                                                | Remaining gap                                                                                                                                                             |
+| Area                           | Pretable 0.36.0                                                                                                | Remaining gap                                                                                                                                                             |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Find                           | Local Find with highlights, counts and keyboard navigation across offscreen rows and columns                   | [Case-sensitive search, direct jumps by match number and API events][find]                                                                                                |
 | Quick Filter                   | All terms across approved visible columns before grouping on complete local tables                             | [Custom parsing, matching and filtering before or after pivot aggregation][quick-filter]. Hidden fields stay excluded by design.                                          |
 | Column filters                 | Typed column menus, a nested AND/OR builder and pivot filter descriptions                                      | [Type-ahead expressions][advanced-filter], [filters below headers][floating-filter] and provider-specific operator controls                                               |
 | Selection statistics           | Distinct cell and numeric counts across authorized local ranges, plus four metrics for a single numeric column | [Configurable aggregate lists and custom status panels][status]. Remote and pivot statistics need separate scope and access rules.                                        |
 | Range editing                  | [Apply][range-guide], [Fill Down][down-guide] and optional downward drag in one column, plus tiled paste       | [Horizontal fill, multiple sources and series][fill], [clearing ranges and multi-column edits][cells] and larger atomic selections                                        |
-| Other editing                  | Typed cell saves, atomic range writes, validated paste and local undo/redo                                     | [Batch edits][batch], [full-row edits][full-row], [cross-field validation][row-validation], [cut][clipboard], [row reordering][row-drag] and [group edits][group-edit]    |
-| Local group selection          | Matching records in closed or open groups, mixed states and counts. Checks survive filter changes.             | [All descendants regardless of filter, group-only and total-row selection][group-selection] and [per-row eligibility][row-eligibility]                                    |
+| Batch editing                  | [Review][batch-guide] up to 16 changes. Field checks use the proposed row. Copy and exports use saved values.  | [Staged paste and draft-aware clipboard and fill operations][batch]. Pretable pauses grid paste and fill during a batch.                                                  |
+| Other editing                  | Typed cell saves, atomic range writes, validated paste and local undo/redo                                     | [Full-row editors][full-row], [row-level validation errors][row-validation], [cut][clipboard], [row reordering][row-drag] and [group edits][group-edit]                   |
+| Local row selection            | Matching checks include closed groups and survive filters. Every supplied row must be checkable.               | [Per-row eligibility][row-eligibility], [all descendants regardless of filter, group-only and total-row selection][group-selection]                                       |
 | Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection.               | [Selection of unloaded rows and groups][remote-selection] with explicit exceptions, server interpretation and a stable result version                                     |
 | Remote updates                 | Bounded ranges, server grouping, explicit Refresh and opt-in verified value updates                            | [Refresh individual groups][refresh] and [apply server-side transactions][transactions] without reopening the entire result                                               |
-| Analytics                      | One local row dimension, one column dimension and one to four measures with totals and drill-through           | Multiple [pivot dimensions][pivot], [custom pivot aggregations][custom-aggregation], [server pivots][remote-pivot] and version-bound server drill-through                 |
+| Local analytics                | One row dimension, one column dimension and one to four measures with totals and drill-through                 | Multiple [pivot dimensions][pivot], [custom pivot aggregations][custom-aggregation] and [percent of parent or grand total][relative-values]                               |
+| Remote analytics               | Server aggregates and totals for grouped browsing                                                              | [Server pivots][remote-pivot] and drill-through tied to the same result version                                                                                           |
 | Export                         | Local and remote CSV, plus a typed single-sheet workbook for complete local tables and applied pivots          | [Multiple worksheets][excel-sheets], [Excel tables][excel-tables] and [PDF export][pdf]. Server-generated workbooks need a separate provider contract.                    |
 | Layout                         | Grouped headers on record grids, column pinning, resizing, reordering and variable row heights                 | [Row numbers][row-numbers], [row pinning][row-pinning], spanning [rows][row-spanning] or [columns][spanning] and [grouped headers][column-groups] in managed remote grids |
 | Hierarchy                      | Grouping by field values and pivot record inspection                                                           | [Parent-child trees][tree] and [embedded detail grids][detail]                                                                                                            |
@@ -423,6 +448,11 @@ scope. Additional framework renderers require a separate product decision.
 [statistics-review]: status/milestones/2026-12-26-selection-statistics/README.md#visual-and-browser-review
 [find-bench]: status/milestones/2026-12-27-find/README.md#isolated-runner-results
 [find-review]: status/milestones/2026-12-27-find/README.md#orders-walkthrough
+[batch-guide]: https://pretable.ai/docs/grid/editing#batch-editing
+[batch-bench]: https://github.com/cacheplane/pretable/actions/runs/52708929356
+[batch-checks]: status/milestones/2026-12-29-local-batch-editing/README.md#mounted-grid
+[batch-release]: https://github.com/cacheplane/pretable/actions/runs/52717313136
+[relative-values]: https://www.ag-grid.com/react-data-grid/aggregation-show-values-as/
 [group-guide]: https://pretable.ai/docs/grid/selection#group-selection
 [checked-csv]: https://pretable.ai/docs/grid/export#selected-csv-with-group-selection
 [group-bench]: https://github.com/cacheplane/pretable/actions/runs/52648473963
