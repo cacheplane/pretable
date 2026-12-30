@@ -1,0 +1,28 @@
+name: Batch editing GC
+on:
+  push:
+    branches: [blove/batch-editing-gc-589629db]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 589629dbcf0ba5c06ddb058c5185012abff61610
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 589629dbcf0ba5c06ddb058c5185012abff61610
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          sed '/await time("publish"/a\    console.log("publication",cpu.publish?.length,performance.now(),cpu.publish?.at(-1));' scripts/bench-batch-editing-commands.mjs > scripts/bench-traced.mjs
+          echo 'import { PerformanceObserver } from "node:perf_hooks"; new PerformanceObserver(l=>{for(const e of l.getEntries()) if(e.duration>1)console.log("GC",e.startTime,e.startTime+e.duration,e.duration,e.detail.kind)}).observe({entryTypes:["gc"]})' > scripts/observe.mjs
+          node --import ./scripts/observe.mjs --max-old-space-size=8192 --expose-gc --import tsx scripts/bench-traced.mjs 1000000 nested rows
