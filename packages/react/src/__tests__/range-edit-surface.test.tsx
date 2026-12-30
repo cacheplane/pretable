@@ -1301,6 +1301,12 @@ test("does not turn a lock refusal into a retry when data later changes", async 
   render(<PretableSurface {...shared} />);
   fireEvent.click(await reviewFill());
   await screen.findByRole("button", { name: "Close" });
+  // The refusal replaces the preview, so the dialog must stop naming it.
+  const ids = screen
+    .getByRole("dialog", { name: "Fill Down" })
+    .getAttribute("aria-describedby")!
+    .split(" ");
+  expect(ids.filter((id) => !document.getElementById(id))).toEqual([]);
   act(() => {
     shared.model.applyTransaction({
       update: [{ id: 2, changes: { status: "Urgent" } }],
