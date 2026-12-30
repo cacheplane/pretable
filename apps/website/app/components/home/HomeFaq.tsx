@@ -60,7 +60,7 @@ const ITEMS: readonly FAQItem[] = [
   {
     question: "What does it cost?",
     answer:
-      "Nothing. pretable is open source under the MIT licence. It is also before version 1.0, so an update can change the API.",
+      "Nothing. pretable is open source under the MIT license. It is also before version 1.0, so an update can change the API.",
   },
 ];
 

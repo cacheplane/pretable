@@ -78,13 +78,15 @@ export function AgentBehaviours() {
         {BEHAVIOURS.map(({ id, title, body, link, demo }, index) => (
           <Card
             as="article"
-            className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12"
+            className="grid items-center gap-6 md:gap-8 lg:grid-cols-12 lg:gap-12"
             id={id}
             key={id}
           >
             <div
               className={cx(
-                "min-w-0 lg:col-span-5",
+                // The padding stands in for the row under the grid, so the text
+                // centres on the grid itself.
+                "min-w-0 lg:col-span-5 lg:pb-14",
                 index % 2 === 1 && "lg:order-2",
               )}
             >

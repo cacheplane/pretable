@@ -3,24 +3,31 @@
 import { PretableSurface } from "@pretable/react";
 import { useMemo } from "react";
 
+import { cx } from "../ui/cx";
 import { DemoStage } from "../ui/Panel";
 import { makeScaleColumns, makeScaleRows, TOTAL_CELLS } from "./scaleData";
-import { SHOWCASE_GRID_HEIGHT, SHOWCASE_STAGE_HEIGHT } from "./stage";
+import { GridPlaceholder } from "./GridPlaceholder";
+import {
+  MOUNT_AHEAD,
+  SHOWCASE_GRID_HEIGHT,
+  SHOWCASE_STAGE_HEIGHT,
+  STAGE_FOOTER,
+} from "./stage";
 import { useInView } from "./useInView";
 import { useRenderedCellCount } from "./useRenderedCellCount";
 
 export function ScaleGrid() {
-  const [mountRef, inView] = useInView<HTMLDivElement>();
+  const [mountRef, inView] = useInView<HTMLDivElement>(MOUNT_AHEAD);
   const { ref, count } = useRenderedCellCount(inView);
   return (
     <div className="min-w-0" ref={mountRef}>
       <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
         <div className="h-full" ref={ref}>
-          {inView ? <ScaleSurface /> : null}
+          {inView ? <ScaleSurface /> : <GridPlaceholder />}
         </div>
       </DemoStage>
       <p
-        className="mt-3 flex min-h-11 items-center text-caption text-muted tabular-nums"
+        className={cx(STAGE_FOOTER, "text-caption text-muted tabular-nums")}
         data-testid="scale-counter"
       >
         <span>
@@ -34,7 +41,7 @@ export function ScaleGrid() {
           >
             {count.toLocaleString("en-US")}
           </strong>{" "}
-          in the page right now
+          in the page now
         </span>
       </p>
     </div>

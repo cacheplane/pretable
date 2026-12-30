@@ -176,7 +176,7 @@ export function StreamingDemo() {
         toolbar={
           <>
             <p
-              className="w-full px-1 text-caption text-secondary tabular-nums md:mr-auto md:w-auto"
+              className="w-full px-2 pt-2 pb-1 text-caption text-secondary md:px-1 md:py-0 tabular-nums md:mr-auto md:w-auto"
               data-testid="stream-counts"
             >
               {events > 0

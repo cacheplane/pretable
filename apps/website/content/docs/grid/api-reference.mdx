@@ -8,7 +8,7 @@ The generated `react.api.md` and `core.api.md` reports contain every declaration
 
 ## Putting it together
 
-Typed columns via `createColumnHelper`, rows mode, a controlled `PretableSelectionFor<typeof columns>` on `onSelectionChange`, and the row-selection checkbox column on its own `onRowSelectionChange` — the two are separate slices, as [Selection](/docs/grid/selection) explains — all in the shapes documented below:
+Typed columns via `createColumnHelper`, rows mode, a controlled `PretableSelectionFor<typeof columns>` on `onSelectionChange`, and the row-selection checkbox column on its own `onRowSelectionChange` (the two are separate slices, as [Selection](/docs/grid/selection) explains), all in the shapes documented below:
 
 <Example id="range-selection" />
 
@@ -87,7 +87,7 @@ query, aggregate, precedence, SSR, and migration rules.
 
 `rows` and `model` are mutually exclusive. Rows mode diffs each new `rows` prop into its long-lived local model. Explicit-model mode makes the supplied model the only data/derivation owner; compatible `columns` may override presentation only.
 
-Rows with a conventional string or number `id` do not require `getRowId`. Otherwise it is required, and omitting it is a compile error rather than a runtime failure. This is one contract across every entry point that takes rows — `<Pretable>`, `<PretableSurface>`, `usePretable`, `useLocalRowModel`, and `createLocalRowModel` all treat the accessor the same way. Identity survives row-array replacements and is used by selection, focus, editing, expansion, and transactions.
+Rows with a conventional string or number `id` do not require `getRowId`. Otherwise it is required, and omitting it is a compile error rather than a runtime failure. This is one contract across every entry point that takes rows: `<Pretable>`, `<PretableSurface>`, `usePretable`, `useLocalRowModel`, and `createLocalRowModel` all treat the accessor the same way. Identity survives row-array replacements and is used by selection, focus, editing, expansion, and transactions.
 
 The two local modes share props including `ariaLabel`, `viewportHeight`, `overscan`, `locale`, `state`, `onSelectionChange`, `onRowSelectionChange`, `onFocusChange`, `onPaste`, `onCopy`, `copyToClipboard`, `csvOptions`, `onExport`, `saveFile`, `groupPanel`, `groupColumn`, `hideGroupedColumns`, `summaries`, and cell/header/row render hooks. Rows mode alone accepts the exact controlled `query`/`onQueryChange` pair, `onRowChange`, `initialExpansion`, and `aggregateFilteredRows`. Explicit-model mode alone accepts `beforeRowChange`.
 
@@ -136,7 +136,7 @@ The snapshot exposes `visibleRowCount`, `rowAt`, `range`, `indexOf`, data-row na
 
 ## Selection and focus
 
-`PretableSelectionState` (from `@pretable/core`) stores an anchor plus indexed cell ranges with `string` column ids; `PretableSelectionFor<TColumns>` (from `@pretable/react`) is the same shape narrowed to a column tuple, for hand-declaring controlled selection state — the example above threads exactly this type through `useState` and `onSelectionChange`. Both are the CELL-RANGE slice only: the `rowSelectionColumn` checkbox set is a separate engine slice, with its own `PretableRowSelectionState` type, its own `state.rowSelection` slice, and its own `onRowSelectionChange` callback. See [Selection](/docs/grid/selection#selection-model) for the full model. Focus and range endpoints use discriminated data/group row references so an application row ID cannot collide with a derived group ID. The surface's `state` prop controls interaction and layout slices; it does not mirror rows or the row-model query.
+`PretableSelectionState` (from `@pretable/core`) stores an anchor plus indexed cell ranges with `string` column ids; `PretableSelectionFor<TColumns>` (from `@pretable/react`) is the same shape narrowed to a column tuple, for hand-declaring controlled selection state. The example above threads exactly this type through `useState` and `onSelectionChange`. Both are the CELL-RANGE slice only: the `rowSelectionColumn` checkbox set is a separate engine slice, with its own `PretableRowSelectionState` type, its own `state.rowSelection` slice, and its own `onRowSelectionChange` callback. See [Selection](/docs/grid/selection#selection-model) for the full model. Focus and range endpoints use discriminated data/group row references so an application row ID cannot collide with a derived group ID. The surface's `state` prop controls interaction and layout slices; it does not mirror rows or the row-model query.
 
 ## Copy types
 
@@ -159,18 +159,18 @@ interface SerializeRangesArgs<TRow, TRowId, TColumns> {
 
 ## Hooks and components
 
-- `PretableSurface` — full surface for rows, an explicit local model or a [remote dataset](/docs/server-data/remote).
-- `Pretable` — concise declarative preset.
-- `usePretable` — surface internals for advanced custom rendering.
-- `PretableBadge`, `PretableDelta`, `PretableEntity`, `PretableStatus` — shared cell presentations.
-- `PretableButton`, `PretableIconButton`, `PretableSelect`, `PretableTextInput`, `PretableTextarea`, `PretableCheckbox` — [shared controls](/docs/grid/components#the-components), with corresponding `Props` and `Component` types.
-- `PretableComponents` — the [replacement map](/docs/grid/components#replacing-a-component) accepted by the surface's `components` prop.
-- `PretableSite` / `PretableBuiltInSite` — control placement names for styling and replacement logic.
-- `PretableOverlayProvider` / `PretableOverlayProviderProps` — [popup portal scope](/docs/grid/components#overlay-scope) for application-owned hosts and local themes.
-- `getDensityHeights` — public density-aware sizing for custom renderers.
-- `serializeRanges` / `defaultCoerceForCopy` — clipboard primitives.
-- `numberFormats.money` / `numberFormats.accounting` — native numeric option helpers.
-- `isValidDateValue` / `PretableDateFormatOptions` — strict calendar-date validation and native display options.
+- `PretableSurface`: full surface for rows, an explicit local model or a [remote dataset](/docs/server-data/remote).
+- `Pretable`: concise declarative preset.
+- `usePretable`: surface internals for advanced custom rendering.
+- `PretableBadge`, `PretableDelta`, `PretableEntity`, `PretableStatus`: shared cell presentations.
+- `PretableButton`, `PretableIconButton`, `PretableSelect`, `PretableTextInput`, `PretableTextarea`, `PretableCheckbox`: [shared controls](/docs/grid/components#the-components), with corresponding `Props` and `Component` types.
+- `PretableComponents`: the [replacement map](/docs/grid/components#replacing-a-component) accepted by the surface's `components` prop.
+- `PretableSite` / `PretableBuiltInSite`: control placement names for styling and replacement logic.
+- `PretableOverlayProvider` / `PretableOverlayProviderProps`: [popup portal scope](/docs/grid/components#overlay-scope) for application-owned hosts and local themes.
+- `getDensityHeights`: public density-aware sizing for custom renderers.
+- `serializeRanges` / `defaultCoerceForCopy`: clipboard primitives.
+- `numberFormats.money` / `numberFormats.accounting`: native numeric option helpers.
+- `isValidDateValue` / `PretableDateFormatOptions`: strict calendar-date validation and native display options.
 
 For framework-independent control, see the [headless API](/docs/headless/api-reference).
 

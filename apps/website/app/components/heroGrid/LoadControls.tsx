@@ -2,6 +2,7 @@
 
 import type { KeyboardEvent } from "react";
 
+import { PlaybackButton } from "../showcase/PlaybackButton";
 import { cx } from "../ui/cx";
 import { useHydrated } from "../useHydrated";
 import { useControlState, type RateTier } from "./controlState";
@@ -19,20 +20,6 @@ const STEP: Record<string, number | undefined> = {
   ArrowLeft: -1,
   ArrowUp: -1,
 };
-
-function PauseGlyph({ paused }: { paused: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      fill="currentColor"
-      height="16"
-      viewBox="0 0 16 16"
-      width="16"
-    >
-      <path d={paused ? "M5 3l8 5-8 5z" : "M4 3h3v10H4zM9 3h3v10H9z"} />
-    </svg>
-  );
-}
 
 /** Pause, load tier and live frame numbers for the hero's market replay. */
 export function LoadControls() {
@@ -61,14 +48,13 @@ export function LoadControls() {
       role="toolbar"
     >
       <div className="flex items-center gap-1">
-        <button
-          aria-label={isPaused ? "Resume market" : "Pause market"}
-          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-pill text-ink transition-colors duration-150 hover:bg-surface-hover"
-          onClick={() => setIsPaused(!isPaused)}
-          type="button"
-        >
-          <PauseGlyph paused={isPaused} />
-        </button>
+        {/* Pulled out so the glyph lines up with the grid's own text. */}
+        <PlaybackButton
+          className="-ml-1.5 md:-ml-2.5"
+          onToggle={() => setIsPaused(!isPaused)}
+          paused={isPaused}
+          subject="market"
+        />
         <div
           aria-label="Market activity"
           className="flex items-center"
@@ -79,7 +65,7 @@ export function LoadControls() {
             return (
               <button
                 aria-checked={active}
-                className="group flex h-11 cursor-pointer items-center px-0.5"
+                className="group flex h-11 cursor-pointer items-center rounded-pill px-0.5"
                 key={value}
                 onClick={() => setRatePerSec(value)}
                 onKeyDown={(event) => onTierKey(event, index)}
@@ -103,7 +89,7 @@ export function LoadControls() {
         </div>
       </div>
       <p
-        className="flex min-h-7 items-center gap-x-2 pl-2 text-caption md:gap-x-4 whitespace-nowrap text-muted tabular-nums md:ml-auto md:pl-0"
+        className="flex min-h-7 items-center gap-x-2 pl-2 text-caption whitespace-nowrap text-muted tabular-nums md:mr-1 md:ml-auto md:gap-x-4 md:pl-0"
         data-testid="stream-stats"
       >
         <span>{isPlaying ? ratePerSec : 0} ticks/s</span>
@@ -111,7 +97,8 @@ export function LoadControls() {
           {p95Ms > 0 ? p95Ms.toFixed(1) : "0.0"} ms p95
           <span className="hidden md:inline"> frame</span>
         </span>
-        <span>{fps} fps</span>
+        {/* Room for two digits, so a change here moves nothing beside it. */}
+        <span className="min-w-[3em] md:text-right">{fps} fps</span>
       </p>
     </div>
   );

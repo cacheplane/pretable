@@ -13,7 +13,7 @@ describe("DocsBreadcrumb", () => {
       root: section.items[0],
     })),
   )(
-    "renders $sectionTitle section roots as one breadcrumb item",
+    "puts Docs before the one structured item of the $sectionTitle root",
     ({ sectionTitle, root }) => {
       if (!root) throw new Error(`Missing root item for ${sectionTitle}`);
       const items = getDocsBreadcrumbItems({
@@ -26,9 +26,16 @@ describe("DocsBreadcrumb", () => {
       );
 
       expect(items).toEqual([{ name: sectionTitle, path: root.href }]);
-      expect(container.textContent).toBe(sectionTitle);
-      expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
-      expect(container.querySelector("a")).toBeNull();
+      expect(container.textContent).toBe(`Docs${sectionTitle}`);
+      expect(
+        container.querySelector('[aria-current="page"]')?.textContent,
+      ).toBe(sectionTitle);
+      // The docs' first page is where "Docs" leads, so it does not link itself.
+      expect(container.querySelector("a")?.getAttribute("href")).toBe(
+        root.href === "/docs/getting-started"
+          ? undefined
+          : "/docs/getting-started",
+      );
     },
   );
 

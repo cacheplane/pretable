@@ -14,7 +14,7 @@ export default function HomePage() {
   return (
     <>
       <JsonLd data={buildPageSchema(HOME_PAGE_DESCRIPTOR)} />
-      <main>
+      <main className="home">
         <Hero />
         <AgentBehaviours />
         <LayoutByMath />

@@ -5,7 +5,7 @@ import { Arrow, Card, Section, SectionHeading } from "../ui";
 const STEPS = [
   [
     "Text",
-    "Text widths come from the browser's canvas. Wrapping is then arithmetic, with no page layout involved.",
+    "Text widths come from the browser’s canvas. Wrapping is then arithmetic, with no page layout involved.",
   ],
   [
     "Layout",

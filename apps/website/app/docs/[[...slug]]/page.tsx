@@ -11,7 +11,9 @@ import {
   type PageDescriptor,
 } from "../../../lib/seo/page";
 import { getDocsBreadcrumbItems } from "../../components/docs/DocsBreadcrumb";
+import { DocsOnThisPage } from "../../components/docs/DocsOnThisPage";
 import { DocsPageHeader } from "../../components/docs/DocsPageHeader";
+import { DocsPageFooter } from "../../components/docs/DocsPageFooter";
 import { DocsPrevNext } from "../../components/docs/DocsPrevNext";
 import { DocsArticle } from "../../components/docs/DocsShell";
 import { DocsTOC } from "../../components/docs/DocsTOC";
@@ -96,7 +98,12 @@ export default async function Page({ params }: { params: Promise<Params> }) {
         description={result.frontmatter.description}
         path={path}
       />
+      {/* An API reference opens with its own index. */}
+      {slug.at(-1) === "api-reference" ? null : (
+        <DocsOnThisPage headings={result.headings} />
+      )}
       <div className="docs-prose">{result.content}</div>
+      <DocsPageFooter file={result.file} />
       <DocsPrevNext prev={prev} next={next} />
     </DocsArticle>
   );

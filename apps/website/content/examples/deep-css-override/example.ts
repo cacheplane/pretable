@@ -10,4 +10,6 @@ export default defineExample({
     "columns.ts",
     "data.ts",
   ],
+  height: 340,
+  compactHeight: 436,
 });

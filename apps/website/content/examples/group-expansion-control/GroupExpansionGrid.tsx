@@ -31,7 +31,7 @@ export function GroupExpansionGrid() {
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         The <code>through-depth</code> expansion policy (depth 0) opens only the
-        top level here — sector groups start collapsed. Click a ▾ twisty, or
+        top level here; sector groups start collapsed. Click a ▾ twisty, or
         focus a group row and press <kbd>Arrow Right</kbd>, to expand a sector
         and see its positions.
       </p>

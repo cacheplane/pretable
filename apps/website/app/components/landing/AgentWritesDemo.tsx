@@ -13,7 +13,7 @@ import {
 } from "./agentRun";
 import { usePlayback } from "./usePlayback";
 
-const STAGE_HEIGHT = 384;
+const STAGE_HEIGHT = 392;
 
 const rowId = (row: Invoice) => row.id;
 
@@ -48,7 +48,7 @@ export function AgentWritesDemo({
         toolbar={
           <>
             <p
-              className="w-full px-1 text-caption text-secondary md:mr-auto md:w-auto"
+              className="w-full px-2 pt-2 pb-1 text-caption text-secondary md:px-1 md:py-0 md:w-auto md:min-w-0 md:flex-1"
               data-testid="agent-writes-status"
               role="status"
             >
@@ -64,15 +64,22 @@ export function AgentWritesDemo({
                 "An agent matching invoices to purchase orders. Sample data."
               )}
             </p>
-            <Button disabled={bad} onClick={toggle} size="lg" variant="outline">
+            <Button
+              className="max-md:px-3.5"
+              disabled={bad}
+              onClick={toggle}
+              size="lg"
+              variant="outline"
+            >
               {finished ? "Run again" : playing ? "Pause" : "Play"}
             </Button>
             <Button
+              className="max-md:px-3.5"
               onClick={() => setBad((current) => !current)}
               size="lg"
               variant={bad ? "primary" : "outline"}
             >
-              {bad ? "Send corrected batch" : "Send a bad batch"}
+              {bad ? "Fix the batch" : "Send a bad batch"}
             </Button>
           </>
         }

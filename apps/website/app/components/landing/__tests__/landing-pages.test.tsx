@@ -108,7 +108,7 @@ it("shows and copies the same setup prompt, whose links resolve", async () => {
 
 it("fills every cell of the /compare feature table", () => {
   render(<ComparePage />);
-  const table = screen.getByRole("region", { name: "Features of four grids" });
+  const table = screen.getByRole("table", { name: "Features of four grids" });
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.length).toBeGreaterThan(5);
   for (const row of rows) {

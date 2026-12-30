@@ -36,7 +36,7 @@ export function makePositionColumns(deps: PositionColumnsDeps) {
   return [
     column.accessor("symbol", (row) => `${row.symbol} ${row.name}`, {
       header: "Symbol",
-      widthPx: 146,
+      widthPx: 140,
       pinned: "left",
       type: "text",
       render: ({ row }) => (
@@ -45,7 +45,7 @@ export function makePositionColumns(deps: PositionColumnsDeps) {
     }),
     column.accessor("sector", {
       header: "Sector",
-      widthPx: 110,
+      widthPx: 104,
       type: "enum",
     }),
     column.accessor("qty", {
@@ -101,7 +101,7 @@ export function makePositionColumns(deps: PositionColumnsDeps) {
     }),
     column.accessor("mktValue", {
       header: "Mkt Val",
-      widthPx: 96,
+      widthPx: 112,
       type: "number",
       aggregate: "sum",
       format: ({ value }) => fmtCompactUsd(value),
@@ -126,7 +126,7 @@ export function makePositionColumns(deps: PositionColumnsDeps) {
     }),
     column.accessor("weight", {
       header: "Wt",
-      widthPx: 64,
+      widthPx: 96,
       type: "number",
       format: ({ value }) => `${value.toFixed(1)}%`,
     }),
@@ -135,7 +135,7 @@ export function makePositionColumns(deps: PositionColumnsDeps) {
         header: "AI Analyst",
         // No widthPx: the renderer ignores flex when widthPx is set; the old width lives on as the floor.
         flex: 1,
-        minWidthPx: 320,
+        minWidthPx: 284,
         wrap: true,
         type: "text",
         render: ({ row }) => (

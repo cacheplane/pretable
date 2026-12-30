@@ -8,7 +8,7 @@ nav: Grid
 
 <Example id="pretable-drop-in" />
 
-That's the complete recipe — `createColumnHelper` plus `as const` for a typed column tuple, then rows, columns, `ariaLabel`, and `getRowId`:
+That's the complete recipe, `createColumnHelper` plus `as const` for a typed column tuple, then rows, columns, `ariaLabel`, and `getRowId`:
 
 ```tsx title="People.tsx"
 import { createColumnHelper } from "@pretable/core";
@@ -42,7 +42,7 @@ Row identity is never derived from array position. `Person` above has a conventi
 
 ## Props
 
-In rows mode, `columns`, `rows`, and `ariaLabel` are required, and so is `getRowId` unless the row has a conventional string or number `id` — `ariaLabel` is the grid's accessible name, so give it something a screen reader user would recognize as this table's contents (e.g. `"People directory"`, not a generic placeholder). The concise preset also forwards row activation and selection callbacks, row changes, clipboard hooks, tab behavior, messages, the components slot, the optional selection column, and column width/order/pinning callbacks. Use [`<PretableSurface>`](/docs/grid/pretable-surface) for controlled query and interaction state, grouping controls, custom renderers, explicit row-model ownership, telemetry, or a custom viewport height.
+In rows mode, `columns`, `rows`, and `ariaLabel` are required, and so is `getRowId` unless the row has a conventional string or number `id`. `ariaLabel` is the grid's accessible name, so give it something a screen reader user would recognize as this table's contents (e.g. `"People directory"`, not a generic placeholder). The concise preset also forwards row activation and selection callbacks, row changes, clipboard hooks, tab behavior, messages, the components slot, the optional selection column, and column width/order/pinning callbacks. Use [`<PretableSurface>`](/docs/grid/pretable-surface) for controlled query and interaction state, grouping controls, custom renderers, explicit row-model ownership, telemetry, or a custom viewport height.
 
 ## Server-side data
 
@@ -51,7 +51,7 @@ and either a `remoteProvider` with a `remoteQuery` or your own `remoteModel`.
 The preset supplies the viewport height. See [remote controls](/docs/grid/pretable-surface#remote-datasets)
 for server totals and CSV options.
 
-In rows mode, the preset forwards the server-data props directly. `processing` declares which of filtering and sorting the caller applies rather than the engine, `resultMeta` carries the matching total and the dataset identity, and `dataState` names the lifecycle phase the request is in. `onQueryChange` reports the query the engine now holds — `<Pretable>` never accepts `query`, so this is the observed shape rather than a controlled one, and owning the reader's intent still means reaching for [`<PretableSurface>`](/docs/grid/pretable-surface).
+In rows mode, the preset forwards the server-data props directly. `processing` declares which of filtering and sorting the caller applies rather than the engine, `resultMeta` carries the matching total and the dataset identity, and `dataState` names the lifecycle phase the request is in. `onQueryChange` reports the query the engine now holds; `<Pretable>` never accepts `query`, so this is the observed shape rather than a controlled one, and owning the reader's intent still means reaching for [`<PretableSurface>`](/docs/grid/pretable-surface).
 
 `renderBodyState` is not among them. Consumer-owned loading, empty, and error bodies belong to `<PretableSurface>`; the preset renders the built-in ones. See [Server-side data](/docs/server-data) for what each prop obliges you to supply.
 
@@ -60,7 +60,7 @@ In rows mode, the preset forwards the server-data props directly. `processing` d
 In rows mode, `<Pretable>` wraps the surface with these defaults.
 
 - **Viewport height:** 320px.
-- **Cell rendering:** the plain formatted value — no built-in label or wrapper.
+- **Cell rendering:** the plain formatted value, with no built-in label or wrapper.
 - **Header rendering:** column label plus a sort-direction glyph once a column is sorted.
 - **Indexed rows ownership:** rows are reconciled into one long-lived local row model.
 - **No controlled query or filter UI:** use `<PretableSurface>` when application code must own those behaviors.
@@ -78,12 +78,12 @@ The grid uses the active theme's surface tones, gridlines, semantic colors, and 
 
 The preset intentionally does not expose a custom viewport height, filter or grouping UI, controlled state, telemetry, custom cell/header components, or explicit row-model mode. Those belong to [`<PretableSurface>`](/docs/grid/pretable-surface). Drop to the [headless engine](/docs/headless) only when you also need to own rendering.
 
-One piece of configuration UI ships on by default: the [tool panel](/docs/grid/tool-panel), the rail at the grid's right edge whose Columns section hides, pins, and reorders columns, whose Filters section builds the query's filter tree, and whose Grouping section manages the group-by levels, expansion, and aggregates. The preset forwards `toolPanel` verbatim — pass `toolPanel={false}` to remove it, or a `PretableToolPanelConfig` to control which section is open.
+One piece of configuration UI ships on by default: the [tool panel](/docs/grid/tool-panel), the rail at the grid's right edge whose Columns section hides, pins, and reorders columns, whose Filters section builds the query's filter tree, and whose Grouping section manages the group-by levels, expansion, and aggregates. The preset forwards `toolPanel` verbatim; pass `toolPanel={false}` to remove it, or a `PretableToolPanelConfig` to control which section is open.
 
 ## Where to go next
 
-- [`<PretableSurface>`](/docs/grid/pretable-surface) — the complete indexed React surface.
-- [Custom rendering](/docs/grid/custom-rendering) — typed cell presentations and render hooks.
-- [Density helpers](/docs/grid/density-helpers) — token-aware sizing.
-- [API reference](/docs/grid/api-reference) — public row, column, and ownership types.
-- [Theming overview](/docs/theming) — skin the grid.
+- [`<PretableSurface>`](/docs/grid/pretable-surface): the complete indexed React surface.
+- [Custom rendering](/docs/grid/custom-rendering): typed cell presentations and render hooks.
+- [Density helpers](/docs/grid/density-helpers): token-aware sizing.
+- [API reference](/docs/grid/api-reference): public row, column, and ownership types.
+- [Theming overview](/docs/theming): skin the grid.

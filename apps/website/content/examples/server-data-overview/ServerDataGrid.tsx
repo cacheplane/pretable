@@ -66,7 +66,7 @@ export function ServerDataGrid() {
     <div>
       <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
         Phase: <code>{dataState.phase}</code>
-        {dataState.phase === "error" ? ` — ${dataState.message}` : ""}. Click a
+        {dataState.phase === "error" ? ` (${dataState.message})` : ""}. Click a
         header or open a funnel: each one is a request, and the server decides
         the rows.
       </p>

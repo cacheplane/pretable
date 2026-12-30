@@ -6,6 +6,7 @@ import { LANDING_PAGE_DESCRIPTORS } from "../lib/seo/landing";
 const WITH_DEMO = ["/agents", "/streaming", "/compare"];
 
 const WIDTHS = [
+  { width: 320, height: 568 },
   { width: 390, height: 844 },
   { width: 1280, height: 800 },
 ];
@@ -69,7 +70,7 @@ test("/agents refuses a bad batch and recovers", async ({ page }) => {
   }).toPass();
   await expect(rows).toHaveCount(5);
 
-  await page.getByRole("button", { name: "Send corrected batch" }).click();
+  await page.getByRole("button", { name: "Fix the batch" }).click();
   await expect(status).not.toContainText("rejected");
 });
 

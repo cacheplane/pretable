@@ -56,7 +56,7 @@ export function Card({
   return (
     <Link
       href={href}
-      className="block min-w-0 rounded-docs-card bg-surface p-6 text-ink transition-colors duration-150 hover:bg-surface-hover"
+      className="docs-card block min-w-0 rounded-docs-card bg-surface p-6 text-ink transition-colors duration-150 hover:bg-surface-hover"
     >
       <span className="block text-[18px] leading-[1.4] font-semibold">
         {title}

@@ -20,10 +20,10 @@ afterEach(cleanup);
  */
 /**
  * Three tables on the page name every grid, so each query goes through the May
- * scroll table's own region.
+ * scroll table itself.
  */
 function rowHeightCellFor(label: string): HTMLElement {
-  const table = screen.getByRole("region", { name: "May 2026 scroll results" });
+  const table = screen.getByRole("table", { name: "May 2026 scroll results" });
   const row = within(table)
     .getByRole("rowheader", { name: label })
     .closest("tr")!;

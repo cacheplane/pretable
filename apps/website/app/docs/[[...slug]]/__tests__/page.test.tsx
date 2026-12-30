@@ -72,7 +72,7 @@ describe("docs catch-all page", () => {
     ]);
   });
 
-  it("renders a section root as one visible and structured breadcrumb item", async () => {
+  it("renders a section root as one structured breadcrumb item, under Docs", async () => {
     const params = Promise.resolve({ slug: ["grid"] });
     const ui = await Page({ params });
     const { container } = render(ui as React.ReactElement);
@@ -93,7 +93,34 @@ describe("docs catch-all page", () => {
       },
     ]);
     const visible = container.querySelector('nav[aria-label="Breadcrumb"]');
-    expect(visible?.textContent).toBe("Grid");
-    expect(visible?.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(visible?.textContent).toBe("DocsGrid");
+  });
+
+  it("folds the page's sections and links to its source", async () => {
+    const params = Promise.resolve({ slug: ["grid", "filtering"] });
+    const { container } = render(
+      (await Page({ params })) as React.ReactElement,
+    );
+    const links = container.querySelectorAll(
+      'details nav[aria-label="On this page"] a',
+    );
+    expect(links[0]).toHaveAttribute("href", "#column-config");
+    expect(
+      screen.getByRole("link", { name: "Edit this page on GitHub" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/cacheplane/pretable/edit/main/apps/website/content/docs/grid/filtering.mdx",
+    );
+  });
+
+  it("leaves the fold off an API reference, which has its own index", async () => {
+    const params = Promise.resolve({ slug: ["grid", "api-reference"] });
+    const { container } = render(
+      (await Page({ params })) as React.ReactElement,
+    );
+    expect(container.querySelector("details")).toBeNull();
+    expect(
+      screen.getByRole("navigation", { name: "Reference sections" }),
+    ).toBeInTheDocument();
   });
 });

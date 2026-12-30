@@ -77,8 +77,8 @@ export function DataStateGrid() {
       </form>
       <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
         Phase: <code>{dataState.phase}</code>
-        {dataState.phase === "error" ? ` — ${dataState.message}` : ""}. Rows
-        stay clickable and sortable throughout — try the column header, even
+        {dataState.phase === "error" ? ` (${dataState.message})` : ""}. Rows
+        stay clickable and sortable throughout; try the column header, even
         during an error.
       </p>
       <PretableSurface<Order>

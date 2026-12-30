@@ -14,7 +14,10 @@ export interface CopyCommandProps {
   className?: string;
 }
 
-/** A shell command in a surface pill with a copy button. */
+/**
+ * A shell command in a surface pill with a copy button. Wraps instead of
+ * truncating on the narrowest phones.
+ */
 export function CopyCommand({
   command,
   label = "Copy install command",
@@ -38,11 +41,11 @@ export function CopyCommand({
   return (
     <div
       className={cx(
-        "inline-flex h-11 max-w-full items-center rounded-pill bg-surface pl-4",
+        "inline-flex h-11 max-w-full items-center rounded-pill bg-surface pl-4 max-[374px]:h-auto max-[374px]:rounded-code max-[374px]:text-left",
         className,
       )}
     >
-      <code className="min-w-0 truncate font-mono text-caption text-ink">
+      <code className="min-w-0 truncate font-mono text-caption text-ink max-[374px]:py-2.5 max-[374px]:whitespace-normal">
         {command}
       </code>
       <button

@@ -36,7 +36,7 @@ export function TokenOverrideGrid() {
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         Both buttons redefine <code>--pretable-*</code> tokens on the wrapper{" "}
-        <code>div</code> below, not at <code>:root</code> — a docs-site
+        <code>div</code> below, not at <code>:root</code>, a docs-site
         adaptation so toggling them doesn&apos;t also repaint every other grid
         on this page. A real app writes the same declarations in its own
         stylesheet at <code>:root</code>, after the theme import.

@@ -7,7 +7,7 @@ export function ClosingCta() {
         <h2 className="text-h2-home text-balance" id="closing-title">
           Give your agent a table
         </h2>
-        <p className="mx-auto mt-5 max-w-[46ch] text-lede text-pretty text-muted">
+        <p className="mx-auto mt-5 max-w-[46ch] text-lede text-balance text-muted">
           Install two packages, pass in your rows and start streaming.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-x-6">

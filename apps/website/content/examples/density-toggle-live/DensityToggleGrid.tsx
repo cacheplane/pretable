@@ -58,7 +58,7 @@ export function DensityToggleGrid() {
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         The buttons set <code>data-density</code> on the wrapper{" "}
-        <code>div</code> below, not on <code>&lt;html&gt;</code> — a docs-site
+        <code>div</code> below, not on <code>&lt;html&gt;</code>, a docs-site
         adaptation so switching tiers doesn&apos;t resize every other grid on
         this page. Both numbers in the caption follow it.
       </p>
@@ -90,9 +90,9 @@ export function DensityToggleGrid() {
       </div>
       <p style={{ margin: "8px 0 0", fontSize: 13 }}>
         <code>--pretable-cell-padding-x</code> on the wrapper:{" "}
-        <code>{paddingX || "…"}</code> — plain CSS inheritance, the browser
+        <code>{paddingX || "…"}</code>, by plain CSS inheritance, the browser
         resolving the token where it paints. Rendered row height:{" "}
-        <code>{rowPx ?? "…"}px</code> — one of three tokens{" "}
+        <code>{rowPx ?? "…"}px</code>, from one of three tokens{" "}
         <a href="/docs/theming/density#the-engine-bridge">
           read by the engine in JavaScript
         </a>

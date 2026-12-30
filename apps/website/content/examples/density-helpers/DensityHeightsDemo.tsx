@@ -26,7 +26,7 @@ export function DensityHeightsDemo() {
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         These buttons set <code>data-density</code> on the boxed wrapper below,
-        not on <code>&lt;html&gt;</code> — a docs-site adaptation so this demo
+        not on <code>&lt;html&gt;</code>, a docs-site adaptation so this demo
         does not re-theme the rest of the page. &quot;Boxed wrapper&quot; is the{" "}
         <code>useDensityHeights</code> recipe above given that element;
         &quot;Page root&quot; is the identical hook given <code>null</code>, so

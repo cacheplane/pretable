@@ -15,7 +15,9 @@ export function DefinitionRows({ rows }: { rows: readonly DefinitionRow[] }) {
           key={title}
         >
           <h3 className="max-w-[24ch] text-card-title">{title}</h3>
-          <div className="max-w-[60ch] text-secondary">{detail}</div>
+          <div className="max-w-[60ch] text-pretty text-secondary">
+            {detail}
+          </div>
         </div>
       ))}
     </div>

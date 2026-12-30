@@ -28,7 +28,7 @@ export function MultiColumnSortGrid() {
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         Click <strong>Status</strong> to sort by it. <kbd>Shift</kbd>+click{" "}
         <strong>Region</strong>, then <kbd>Shift</kbd>+click{" "}
-        <strong>Total</strong> — each sorted header grows a priority badge. Now{" "}
+        <strong>Total</strong>; each sorted header grows a priority badge. Now{" "}
         <kbd>Shift</kbd>+click <strong>Region</strong> twice more (desc → asc →
         removed) and watch <strong>Total</strong>&rsquo;s badge renumber from 3
         to 2.

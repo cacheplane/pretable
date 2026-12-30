@@ -6,7 +6,7 @@ nav: Grid
 
 Each column decides for itself how its cells are displayed, through native
 `dateFormat` / `numberFormat` configuration and three optional hooks on
-`PretableColumn<TRow>`. The grid below reaches for one of them — `render` — on
+`PretableColumn<TRow>`. The grid below reaches for one of them, `render`, on
 every column it has:
 
 <Example id="cell-presentations" />
@@ -20,7 +20,7 @@ four components does.
 The three hooks are `format` (value → string), `render` (returns `ReactNode`),
 and `renderHeader` (returns `ReactNode`). A `format` callback wins over native
 date and number formatting, and the resolved string reaches `render` as
-`formattedValue` — the handoff the Day P&L column above is built on. Every cell
+`formattedValue`, the handoff the Day P&L column above is built on. Every cell
 is wrapped in `React.memo` with a custom equality check, so unchanged cells skip
 re-render even when other parts of the grid update.
 
@@ -84,7 +84,7 @@ const columns: PretableColumn<Order>[] = [
 ];
 ```
 
-`format` is also used by `Cmd+C` copy serialization — set it once and both
+`format` is also used by `Cmd+C` copy serialization: set it once and both
 display, clipboard, and CSV get consistent output. It outranks `dateFormat` and
 `numberFormat` when a column supplies them. Native date and number formatting
 are likewise shared without constructing a formatter inside the per-cell
@@ -92,13 +92,13 @@ callback.
 
 ## `render`
 
-Per-column ReactNode renderer for full UI control. Use it when you need a badge, a button, an icon, or any non-text content — `@pretable/react` ships four ready-made presentations for exactly this, all four visible in the grid above: `PretableDelta`, `PretableStatus`, `PretableBadge` and `PretableEntity`, covered in [Cell presentations](/docs/grid/cell-presentations).
+Per-column ReactNode renderer for full UI control. Use it when you need a badge, a button, an icon, or any non-text content. `@pretable/react` ships four ready-made presentations for exactly this, all four visible in the grid above: `PretableDelta`, `PretableStatus`, `PretableBadge` and `PretableEntity`, covered in [Cell presentations](/docs/grid/cell-presentations).
 
 `render` receives `{ value, row, column, formattedValue, rowId, rowIndex,
 isFocused, isSelected, pinned }`. The `formattedValue` is the resolved string
 from `format`, native `dateFormat`, native `numberFormat`, or the default
 formatter, so renderers do not need to repeat formatting. `pinned` is the column's live pin side (`"left" |
-"right" | null`) taken from the engine's column plan — use it instead of
+"right" | null`) taken from the engine's column plan; use it instead of
 `column.pinned`, which only reflects what the `columns` prop declared and goes
 stale once a pin is set through controlled state, `grid.setColumnPinned`, or
 drag-to-pin.
@@ -137,7 +137,7 @@ Every cell is wrapped in `React.memo` with a custom equality check. The cell ski
 | `renderRef`         | `column.render` reference (or `null`)                          |
 | `fallbackRenderRef` | grid-level `renderBodyCell` reference (or `null`)              |
 
-`format` and `column.value` are **not** in the memo key. They run unconditionally at the parent every render — but their cost is bounded by the cheapness contract:
+`format` and `column.value` are **not** in the memo key. They run unconditionally at the parent every render, but their cost is bounded by the cheapness contract:
 
 - `column.value` is typically a property access. Nanoseconds.
 - `column.format` is typically a status lookup or a date/domain conversion.
@@ -151,7 +151,7 @@ The memo bails out further down: if value didn't change AND `format` is pure, `f
 The most common perf cliff is inline column definitions in a parent that re-renders frequently. Each render creates a new `column.render` reference, busting the per-cell memo for every cell.
 
 ```tsx
-// ❌ inline — every parent render busts memo
+// ❌ inline: every parent render busts memo
 function MyGrid({ orders }) {
   return (
     <PretableSurface
@@ -164,7 +164,7 @@ function MyGrid({ orders }) {
   );
 }
 
-// ✅ stable — memo bails out across parent re-renders
+// ✅ stable: memo bails out across parent re-renders
 const columns: PretableColumn<Order>[] = [
   { id: "total", render: ({ value }) => <strong>{value as number}</strong> },
 ];
@@ -173,7 +173,7 @@ function MyGrid({ orders }) {
   return <PretableSurface columns={columns} rows={orders} /* ... */ />;
 }
 
-// ✅ also stable — the surface compiles the column option for its locale
+// ✅ also stable: the surface compiles the column option for its locale
 const moneyColumns: PretableColumn<Order>[] = [
   {
     id: "total",
@@ -199,9 +199,9 @@ Header memoization is parallel: `<MemoizedHeaderContent>` keyed on `(columnId, l
 
 `<PretableSurface>` retains its existing grid-level `renderBodyCell` and `renderHeaderCell` props. Lookup precedence per cell:
 
-1. `column.render` — if present, used.
-2. Grid-level `renderBodyCell` — if (1) absent, used.
-3. Default — `formattedValue` as plain text.
+1. `column.render`: if present, used.
+2. Grid-level `renderBodyCell`: if (1) absent, used.
+3. Default: `formattedValue` as plain text.
 
 Same for headers (`column.renderHeader` → `renderHeaderCell` → default label + sort indicator).
 
@@ -213,11 +213,11 @@ input includes raw `value`, `row`, and `column` alongside the already resolved
 
 ## Synthetic row-select column
 
-The built-in row-selection checkbox column (id `__pretable_row_select__`, enabled via `rowSelectionColumn={{ enabled: true }}`) is non-overridable in v1. `format`, `render`, and `renderHeader` set on a column with that id are ignored — the synthetic column always renders the built-in three-state checkbox.
+The built-in row-selection checkbox column (id `__pretable_row_select__`, enabled via `rowSelectionColumn={{ enabled: true }}`) is non-overridable in v1. `format`, `render`, and `renderHeader` set on a column with that id are ignored; the synthetic column always renders the built-in three-state checkbox.
 
 ### Telling it apart in the DOM
 
-It renders as an ordinary cell and header — `[data-pretable-cell]` and `[data-pretable-header-cell]` both match it — but it is not one of your columns, and it is **left-pinned by default, so it is the first match for either selector**. A rule or a `querySelector` that means "a data column" and does not say so lands on the checkbox column instead.
+It renders as an ordinary cell and header (`[data-pretable-cell]` and `[data-pretable-header-cell]` both match it), but it is not one of your columns, and it is **left-pinned by default, so it is the first match for either selector**. A rule or a `querySelector` that means "a data column" and does not say so lands on the checkbox column instead.
 
 What identifies it is not symmetric between the header and the body, which is the part that catches people:
 
@@ -226,7 +226,7 @@ What identifies it is not symmetric between the header and the body, which is th
 | Header     | **absent**                           | `data-pretable-row-select-header`      |
 | Body cells | present, `"__pretable_row_select__"` | `data-pretable-row-select-cell="true"` |
 
-So `[data-pretable-column-id]` narrows headers to real columns but does **nothing** for cells — every cell has an id, the checkbox column's included. Use the modifiers, which work on both sides:
+So `[data-pretable-column-id]` narrows headers to real columns but does **nothing** for cells: every cell has an id, the checkbox column's included. Use the modifiers, which work on both sides:
 
 ```css
 /* Every data column, checkbox column excluded */
@@ -240,7 +240,7 @@ So `[data-pretable-column-id]` narrows headers to real columns but does **nothin
 }
 ```
 
-The same applies when you are reading the DOM rather than styling it — in an end-to-end test, say. `document.querySelector("[data-pretable-header-cell]")` returns the checkbox header, whose inline layout differs from a data column's, so a test sampling "a header cell" is not sampling one of yours.
+The same applies when you are reading the DOM rather than styling it (in an end-to-end test, say). `document.querySelector("[data-pretable-header-cell]")` returns the checkbox header, whose inline layout differs from a data column's, so a test sampling "a header cell" is not sampling one of yours.
 
 ## Cell editing
 
@@ -254,8 +254,8 @@ validation, custom editors, and the controlled commit lifecycle.
 
 ## See also
 
-- [Selection](/docs/grid/selection) — how `isSelected` is derived from cell-range selection.
-- [Keyboard](/docs/grid/keyboard) — how `isFocused` works.
-- [Clipboard](/docs/grid/clipboard) — `format` is reused as the copy serializer.
-- [Date formatting](/docs/grid/date-formatting) — canonical values and native presentation.
-- [API reference](/docs/grid/api-reference) — full type signatures for `PretableColumn`, `PretableCellRenderInput`, `PretableHeaderRenderInput`, `PretableFormatInput`.
+- [Selection](/docs/grid/selection): how `isSelected` is derived from cell-range selection.
+- [Keyboard](/docs/grid/keyboard): how `isFocused` works.
+- [Clipboard](/docs/grid/clipboard): `format` is reused as the copy serializer.
+- [Date formatting](/docs/grid/date-formatting): canonical values and native presentation.
+- [API reference](/docs/grid/api-reference): full type signatures for `PretableColumn`, `PretableCellRenderInput`, `PretableHeaderRenderInput`, `PretableFormatInput`.

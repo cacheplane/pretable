@@ -35,16 +35,16 @@ describe("useStepLoop", () => {
   it("waits off screen, then steps, holds and starts again", () => {
     const step = run(false);
     tick(500);
-    expect(step.current).toBe(2);
+    expect(step.current.step).toBe(2);
     act(() => setOnScreen(true));
     tick(100);
-    expect(step.current).toBe(3);
+    expect(step.current.step).toBe(3);
     tick(100);
-    expect(step.current).toBe(4);
+    expect(step.current.step).toBe(4);
     tick(900);
-    expect(step.current).toBe(4);
+    expect(step.current.step).toBe(4);
     tick(100);
-    expect(step.current).toBe(2);
+    expect(step.current.step).toBe(2);
   });
 
   it("stops where it is when it leaves the screen", () => {
@@ -53,13 +53,29 @@ describe("useStepLoop", () => {
     tick(100);
     act(() => setOnScreen(false));
     tick(5000);
-    expect(step.current).toBe(3);
+    expect(step.current.step).toBe(3);
   });
 
-  it("shows the finished state and never moves with reduced motion", () => {
+  it("pauses on the current step and resumes from it", () => {
+    const step = run(false);
+    act(() => setOnScreen(true));
+    tick(100);
+    act(() => step.current.toggle());
+    tick(5000);
+    expect(step.current).toMatchObject({ step: 3, paused: true });
+    act(() => step.current.toggle());
+    tick(100);
+    expect(step.current).toMatchObject({ step: 4, paused: false });
+  });
+
+  it("with reduced motion shows the finished state until it is started", () => {
     const step = run(true);
     act(() => setOnScreen(true));
     tick(5000);
-    expect(step.current).toBe(4);
+    expect(step.current).toMatchObject({ step: 4, paused: true });
+    act(() => step.current.toggle());
+    expect(step.current.step).toBe(2);
+    tick(100);
+    expect(step.current.step).toBe(3);
   });
 });

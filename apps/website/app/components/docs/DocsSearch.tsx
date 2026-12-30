@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -54,6 +55,27 @@ function rankResults(query: string, idx: SearchEntry[]): SearchEntry[] {
   return out.slice(0, 8);
 }
 
+const never = () => () => {};
+const readShortcut = () =>
+  /mac|iphone|ipad|ipod/i.test(navigator.platform) ? "⌘K" : "Ctrl K";
+const unknownShortcut = () => null;
+
+/**
+ * The key hint for the reader's platform. The server cannot know it, so the
+ * space is held and the hint appears on hydration.
+ */
+function ShortcutHint() {
+  const shortcut = useSyncExternalStore(never, readShortcut, unknownShortcut);
+  return (
+    <kbd
+      aria-hidden="true"
+      className="ml-auto min-w-10 text-right font-sans text-caption"
+    >
+      {shortcut}
+    </kbd>
+  );
+}
+
 /** Opens the search dialog. The full form looks like the field it leads to. */
 export function DocsSearchTrigger({ compact = false }: { compact?: boolean }) {
   return (
@@ -79,9 +101,7 @@ export function DocsSearchTrigger({ compact = false }: { compact?: boolean }) {
       {compact ? null : (
         <>
           Search docs
-          <kbd aria-hidden="true" className="ml-auto font-sans text-caption">
-            ⌘K
-          </kbd>
+          <ShortcutHint />
         </>
       )}
     </button>

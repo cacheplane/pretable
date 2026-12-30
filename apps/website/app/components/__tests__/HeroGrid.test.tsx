@@ -138,6 +138,21 @@ describe("HeroGrid", () => {
     expect(visibleRowIds().length).toBeGreaterThan(5);
   });
 
+  it("opens paused with reduced motion, and can still be started", () => {
+    stubMatchMedia(true);
+    renderHeroGrid();
+    expect(screen.getByTestId("stream-stats")).toHaveTextContent("0 ticks/s");
+    // The finished book, so the notes are in it.
+    expect(
+      document.querySelector(
+        '[data-pretable-row] [data-pretable-column-id="analyst"]',
+      ),
+    ).not.toBeEmptyDOMElement();
+    expect(screen.getAllByTestId("summary-alert").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Resume market" }));
+    expect(screen.getByTestId("stream-stats")).toHaveTextContent("60 ticks/s");
+  });
+
   it("draws the book ranked by weight, largest first", () => {
     // The hero's stated default: largest positions first. It was lost once
     // already — the ranking moved into a local array that stopped being
@@ -183,7 +198,7 @@ describe("HeroGrid", () => {
     expect(document.querySelectorAll("[data-pretable-group-row]")).toHaveLength(
       0,
     );
-    expect(screen.getByTestId("summary-nav")).toHaveTextContent("$66.1M");
+    expect(screen.getByTestId("summary-nav")).toHaveTextContent("$66.0M");
     expect(
       screen.getByRole("grid", { name: /live portfolio positions/i }),
     ).toHaveAttribute("aria-rowcount", "21");

@@ -116,7 +116,7 @@ export function TotalsGrid() {
       </fieldset>
       <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
         Reported:{" "}
-        <code data-testid="reported-total">{JSON.stringify(total)}</code> — an
+        <code data-testid="reported-total">{JSON.stringify(total)}</code>. An
         export of this grid would be scoped{" "}
         <code data-testid="export-scope">{scope}</code>, and the grid announces{" "}
         <code>aria-rowcount</code>{" "}

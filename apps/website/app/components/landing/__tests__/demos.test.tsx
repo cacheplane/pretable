@@ -65,9 +65,7 @@ describe("the agent run", () => {
     expect(screen.getByRole("grid")).toBeTruthy();
     expect(screen.queryByText("Overwritten by a bad batch.")).toBeNull();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Send corrected batch" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Fix the batch" }));
     await vi.waitFor(() =>
       expect(status.textContent).not.toContain("rejected"),
     );

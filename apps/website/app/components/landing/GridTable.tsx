@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { cx } from "../ui";
 
 export interface GridTableProps {
-  /** Names the table and its scroll region. Shown below as the caption. */
+  /** Accessible name of the table. */
   label: string;
+  /** Shown below the table. */
   caption?: ReactNode;
   /** The first is the row-heading column. */
   columns: readonly string[];
@@ -14,14 +15,18 @@ export interface GridTableProps {
     id: string;
     cells: readonly ReactNode[];
   }[];
-  /** Sets the cells in mono with even digits. For measurements. */
+  /** Sets the cells in mono with even digits, on the right. For measurements. */
   numeric?: boolean;
+  /** Columns of a numeric table that hold words instead. */
+  textColumns?: readonly string[];
   className?: string;
 }
 
 /**
- * A hairline table. On narrow screens it scrolls sideways inside its own
- * region, with the row headings held in place.
+ * A hairline table. Below 768px each row becomes a block: its heading, then one
+ * line per column with the column's name on the left, so nothing scrolls
+ * sideways. The roles are written out because browsers drop them from a table
+ * whose `display` changes.
  */
 export function GridTable({
   label,
@@ -29,66 +34,89 @@ export function GridTable({
   columns,
   rows,
   numeric = false,
+  textColumns = [],
   className,
 }: GridTableProps) {
+  const isNumber = (column: string) => numeric && !textColumns.includes(column);
   return (
     <figure className={cx("min-w-0", className)}>
-      <div
+      <table
         aria-label={label}
-        className="overflow-x-auto"
-        role="region"
-        tabIndex={0}
+        className="block w-full table-fixed border-b border-rule text-left text-ui md:table"
+        role="table"
       >
-        <table className="w-full min-w-[840px] table-fixed border-b border-rule text-left text-ui">
-          <colgroup>
-            <col className="w-36 md:w-[22%]" />
-            {columns.slice(1).map((column) => (
-              <col key={column} />
+        <colgroup className="hidden md:table-column-group">
+          <col className="w-[22%]" />
+          {columns.slice(1).map((column) => (
+            <col
+              className={numeric && !isNumber(column) ? "w-[30%]" : undefined}
+              key={column}
+            />
+          ))}
+        </colgroup>
+        <thead className="max-md:sr-only" role="rowgroup">
+          <tr role="row">
+            {columns.map((column, index) => (
+              <th
+                className={cx(
+                  "py-3 align-bottom font-semibold",
+                  index > 0 &&
+                    (isNumber(column)
+                      ? "pl-6 text-right"
+                      : numeric
+                        ? "pl-12"
+                        : "pl-6"),
+                )}
+                key={column}
+                role="columnheader"
+                scope="col"
+              >
+                {column}
+              </th>
             ))}
-          </colgroup>
-          <thead>
-            <tr>
-              {columns.map((column, index) => (
-                <th
-                  className={cx(
-                    "py-3 pr-4 align-bottom font-semibold",
-                    index === 0 && "sticky left-0 bg-page",
-                  )}
-                  key={column}
-                  scope="col"
-                >
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ id, heading, cells }) => (
-              <tr className="border-t border-rule" key={id}>
-                <th
-                  className="sticky left-0 bg-page py-4 pr-4 align-top font-semibold"
-                  scope="row"
-                >
-                  {heading}
-                </th>
-                {cells.map((cell, index) => (
+          </tr>
+        </thead>
+        <tbody className="block md:table-row-group" role="rowgroup">
+          {rows.map(({ id, heading, cells }) => (
+            <tr
+              className="block border-t border-rule py-4 md:table-row md:py-0"
+              key={id}
+              role="row"
+            >
+              <th
+                className="block pb-2 align-top font-semibold md:table-cell md:py-4"
+                role="rowheader"
+                scope="row"
+              >
+                {heading}
+              </th>
+              {cells.map((cell, index) => {
+                const column = columns[index + 1]!;
+                const number = isNumber(column);
+                return (
                   <td
                     className={cx(
-                      "py-4 pr-4 align-top text-secondary",
-                      numeric && "font-mono text-code tabular-nums",
+                      "flex items-baseline gap-4 py-1 align-top text-secondary md:table-cell md:py-4",
+                      "before:w-34 before:shrink-0 before:font-sans before:text-left before:text-caption before:text-muted before:content-[attr(data-label)] md:before:content-none",
+                      numeric && "max-md:justify-between max-md:text-right",
+                      number &&
+                        "font-mono text-code tabular-nums md:text-right",
+                      numeric && !number ? "md:pl-12" : "md:pl-6",
                     )}
-                    key={columns[index + 1]}
+                    data-label={column}
+                    key={column}
+                    role="cell"
                   >
-                    {cell}
+                    <span className="min-w-0 max-md:text-balance">{cell}</span>
                   </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
       {caption ? (
-        <figcaption className="mt-4 max-w-[80ch] text-caption text-muted">
+        <figcaption className="mt-4 max-w-[80ch] text-caption text-pretty text-muted">
           {caption}
         </figcaption>
       ) : null}

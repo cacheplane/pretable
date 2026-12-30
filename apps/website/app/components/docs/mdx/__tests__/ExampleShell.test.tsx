@@ -474,6 +474,17 @@ describe("ExampleShell", () => {
     const { container } = renderShell({ height: 300 });
     const pane = container.querySelector<HTMLElement>("[data-example-pane]");
     expect(pane?.style.height).toBe("300px");
+    expect(pane).not.toHaveAttribute("data-compact-height");
+  });
+
+  it("offers a compact height to the phone stylesheet", () => {
+    const { container } = renderShell({ height: 300, compactHeight: 420 });
+    const pane = container.querySelector<HTMLElement>("[data-example-pane]");
+    expect(pane?.style.height).toBe("300px");
+    expect(pane).toHaveAttribute("data-compact-height", "420");
+    expect(pane?.style.getPropertyValue("--example-compact-height")).toBe(
+      "420px",
+    );
   });
 
   it("names a multi-file example's active file exactly once — in its tab", () => {

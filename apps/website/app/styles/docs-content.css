@@ -8,6 +8,9 @@
 
 :root {
   --docs-code-leading: 1.7;
+  /* The width of running text: about 77 characters a line. Code, tables and examples use the article's
+     full width. */
+  --docs-measure: 592px;
 }
 
 /* Docs examples show the shipped theme, fonts included, because the token
@@ -32,6 +35,27 @@
   font-size: var(--pt-fs-body);
   line-height: 1.75;
   overflow-wrap: break-word;
+}
+
+/* Running text stops at a readable length. The API index and the prose share
+   the rule through the wrapper ApiReference adds. */
+:is(.docs-prose, [data-api-reference])
+  > :is(p, ul, ol, blockquote, .docs-callout) {
+  max-width: var(--docs-measure);
+}
+
+/* Whatever follows a heading sits at the heading's own distance: 20, 16 or
+   12px. Headings that follow one another keep the larger gap. */
+:is(.docs-prose, [data-api-reference])
+  > :is(h2, h3, h4):not([class])
+  + :not(h2, h3, h4) {
+  margin-top: 0;
+}
+
+/* A symbol is what the reader types: no ligatures turning `!==` or `=>` into
+   one glyph. */
+.docs-prose :is(code, pre, kbd) {
+  font-variant-ligatures: none;
 }
 
 .docs-prose
@@ -166,8 +190,13 @@
     :where([data-example-pane] *, dialog *, [data-pretable-summaries] *)
   ) {
   margin: 24px 0;
-  padding-left: 20px;
-  border-left: 2px solid var(--pt-rule-strong);
+  padding: 24px;
+  border-radius: var(--pt-radius-docs-card);
+  background: var(--pt-surface);
+}
+
+.docs-prose blockquote:not([class]) code:not([class]) {
+  background: var(--pt-page);
 }
 
 .docs-prose blockquote:not([class]) > :first-child {
@@ -197,12 +226,15 @@
   code:not([class]):not(
     :where(pre *, [data-example-pane] *, dialog *, [data-pretable-summaries] *)
   ) {
-  padding: 0.15em 0.35em;
+  padding: 0.15em 0.3em;
   border-radius: 6px;
+  /* A name that breaks over two lines keeps its padding on both. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   background: var(--pt-surface);
   color: var(--pt-ink);
   font-family: var(--pt-font-mono);
-  font-size: 0.875em;
+  font-size: 0.85em;
   overflow-wrap: anywhere;
 }
 
@@ -288,9 +320,19 @@
 }
 
 @media (max-width: 767.98px) {
-  .docs-callout {
+  .docs-callout,
+  .docs-prose blockquote:not([class]) {
     padding: 20px;
   }
+}
+
+/* A card outside a <CardGroup>. */
+.docs-prose > .docs-card {
+  margin-bottom: 24px;
+}
+
+.docs-prose > :not(h2, h3, h4) + .docs-card {
+  margin-top: 24px;
 }
 
 /* --- Tables ----------------------------------------------------------- */
@@ -303,7 +345,8 @@
   width: 100%;
   border-collapse: collapse;
   font-size: var(--pt-fs-caption);
-  line-height: 1.6;
+  /* A length, so a mono cell shares its row's baseline. */
+  line-height: 22px;
 }
 
 .docs-table :is(th, td) {
@@ -340,58 +383,79 @@
   background: none;
 }
 
-/* API reference: property tables. */
-[data-api-reference] .docs-table td:first-child {
-  font-family: var(--pt-font-mono);
-  font-size: 13px;
+/* API reference: the name column stays narrower than what describes it. */
+[data-api-reference] .docs-table th:first-child:nth-last-child(2) {
+  width: 40%;
 }
 
-/* On a phone each row becomes a block: the name, then a labelled value per
-   column. Table.tsx restates the roles that `display` removes. */
+/* A table that scrolls sideways shows its scrollbar, which macOS otherwise
+   hides until the reader is already scrolling. */
+.docs-table::-webkit-scrollbar {
+  height: 8px;
+}
+
+.docs-table::-webkit-scrollbar-thumb {
+  border-radius: var(--pt-radius-pill);
+  background: var(--pt-rule-strong);
+}
+
+/* On a phone each row becomes a block: the name, then each value beside its
+   column's heading. Table.tsx restates the roles that `display` removes. */
 @media (max-width: 767.98px) {
-  [data-api-reference] .docs-table :is(table, tbody, tr, td) {
-    display: block;
-  }
-
-  [data-api-reference] .docs-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  [data-api-reference] .docs-table {
+  .docs-table:is(.docs-table-stack, [data-api-reference] *) {
     position: relative;
     border-top: 1px solid var(--pt-rule);
+
+    :is(table, tbody, tr, td) {
+      display: block;
+    }
+
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tr {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--pt-rule);
+    }
+
+    code:not([class]) {
+      overflow-wrap: anywhere;
+    }
+
+    td {
+      padding: 0;
+      border: 0;
+      overflow-wrap: anywhere;
+    }
+
+    td + td {
+      margin-top: 8px;
+    }
   }
 
-  [data-api-reference] .docs-table tr {
-    padding: 16px 0;
-    border-bottom: 1px solid var(--pt-rule);
-  }
+  .docs-table.docs-table-stack {
+    --label: 104px;
 
-  [data-api-reference] .docs-table code:not([class]) {
-    overflow-wrap: anywhere;
-  }
+    td + td {
+      display: flow-root;
+      padding-left: var(--label);
+    }
 
-  [data-api-reference] .docs-table td {
-    padding: 0;
-    border: 0;
-    overflow-wrap: anywhere;
-  }
-
-  [data-api-reference] .docs-table td + td {
-    margin-top: 8px;
-  }
-
-  [data-api-reference] .docs-table td + td::before {
-    content: attr(data-label);
-    content: attr(data-label) / "";
-    display: block;
-    color: var(--pt-text-muted);
-    font-family: var(--pt-font-sans);
-    font-size: 13px;
+    /* A float, so that the value beside it wraps as ordinary text. */
+    td + td::before {
+      content: attr(data-label);
+      content: attr(data-label) / "";
+      float: left;
+      width: calc(var(--label) - 12px);
+      margin-left: calc(-1 * var(--label));
+      color: var(--pt-text-muted);
+      font-size: 13px;
+    }
   }
 }
 
@@ -466,6 +530,14 @@
 @media (min-width: 768px) {
   .pretable-example-code .line {
     padding-inline: 24px;
+  }
+}
+
+/* --- Example pane ----------------------------------------------------- */
+
+@media (max-width: 767.98px) {
+  [data-example-pane][data-compact-height] {
+    height: var(--example-compact-height) !important;
   }
 }
 
@@ -557,6 +629,31 @@
     background-color: var(--pt-page);
 
     &:is(button):hover {
+      background-color: var(--pt-surface);
+    }
+  }
+
+  /* The same for plain buttons an example puts in a tool panel section of its
+     own. The panel's own buttons all carry one of these attributes. */
+  .docs-stage
+    [data-pretable-tool-layout]
+    button:not(
+      [class],
+      [role],
+      [aria-label],
+      [aria-expanded],
+      [data-pretable-button],
+      [data-pretable-icon-button],
+      [data-pretable-checkbox],
+      [data-pretable-select]
+    ) {
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid var(--pt-rule-strong);
+    border-radius: var(--pt-radius-input);
+    background-color: var(--pt-page);
+
+    &:hover {
       background-color: var(--pt-surface);
     }
   }

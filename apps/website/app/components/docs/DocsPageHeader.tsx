@@ -16,8 +16,8 @@ export function DocsPageHeader({
       <div className="hidden lg:block">
         <DocsBreadcrumb path={path} title={title} />
       </div>
-      <h1 className="text-h2 lg:mt-2">{title}</h1>
-      <p className="mt-3 text-[17px] leading-[1.55] text-pretty text-secondary">
+      <h1 className="docs-title lg:mt-2">{title}</h1>
+      <p className="mt-3 max-w-(--docs-measure) text-[17px] leading-[1.55] text-pretty text-secondary">
         {description}
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">

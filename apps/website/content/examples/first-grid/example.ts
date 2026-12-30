@@ -5,4 +5,5 @@ export default defineExample({
   description:
     "Three columns and five rows rendered with the Pretable drop-in component, no controlled state required.",
   files: ["demo.tsx", "columns.ts", "data.ts"],
+  height: 344,
 });

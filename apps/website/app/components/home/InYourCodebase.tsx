@@ -21,7 +21,10 @@ export async function InYourCodebase() {
         title="In your codebase"
       />
       <div className="grid gap-card-gap lg:grid-cols-2">
-        <CodeBlock code={source} filename={SHOWN} />
+        {/* Long lines wrap on a phone, so no code hides past the edge. */}
+        <div className="grid min-w-0 max-md:[&_code]:whitespace-pre-wrap">
+          <CodeBlock code={source} filename={SHOWN} />
+        </div>
         <Panel className="flex flex-col">
           {/* Pretable's own default height, plus the stage's border. */}
           <DemoStage height={{ base: 322 }}>
@@ -29,8 +32,11 @@ export async function InYourCodebase() {
               <Demo />
             </MountInView>
           </DemoStage>
-          <div className="flex flex-1 flex-wrap items-center justify-between gap-x-4 px-3 pt-2 md:px-4">
-            <p className="text-caption text-muted">That code, running.</p>
+          <div className="flex flex-1 flex-col items-start justify-between gap-2 px-4 pt-4">
+            <p className="text-secondary text-pretty">
+              That code, running. Its two other files hold three columns and
+              five rows.
+            </p>
             <TextLink href="/docs/getting-started">
               Build your first grid
             </TextLink>

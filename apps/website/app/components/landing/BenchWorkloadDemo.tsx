@@ -14,8 +14,13 @@ const STAGE_HEIGHT = 440;
 
 const rowId = (row: ScenarioRow) => String(row.id);
 
+/** Keeps the pinned column from covering a phone-sized stage. */
+const PINNED_MAX_ON_PHONE = 136;
+
 function Workload() {
   const { columns, rows } = useMemo(() => {
+    // Mounts in the browser only, once in view.
+    const phone = window.innerWidth < 768;
     const dataset = createScenarioDataset("S2", { scale: "hypothesis" });
     return {
       rows: dataset.rows,
@@ -30,7 +35,10 @@ function Workload() {
           id,
           header,
           wrap,
-          widthPx,
+          widthPx:
+            phone && pinned && widthPx
+              ? Math.min(widthPx, PINNED_MAX_ON_PHONE)
+              : widthPx,
           pinned,
           value: (row) => row[id],
         }),
@@ -56,7 +64,7 @@ export function BenchWorkloadDemo() {
   return (
     <Panel
       toolbar={
-        <p className="px-1 text-caption text-secondary">
+        <p className="px-2 pt-2 pb-1 text-caption text-secondary md:px-1 md:py-0">
           The table we benchmark: 3,000 rows and 40 columns, three of them
           wrapped. Scroll it.
         </p>

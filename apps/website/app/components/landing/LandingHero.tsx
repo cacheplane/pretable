@@ -27,7 +27,7 @@ export function LandingHero({
       <Container>
         <div className="mx-auto max-w-[960px] text-center">
           <h1 className="mx-auto max-w-[20ch] text-h1">{title}</h1>
-          <p className="mx-auto mt-6 max-w-[52ch] text-lede text-pretty text-muted">
+          <p className="mx-auto mt-6 max-w-[52ch] text-lede text-balance text-muted">
             {lede}
           </p>
           {actions ? (

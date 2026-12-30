@@ -5,11 +5,12 @@ import { type ColorToken, readColorTokens } from "../../lib/brand/tokens";
 import { LEDE, TAGLINE } from "../../lib/positioning";
 import { BRAND_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
 import { resolvePageMetadata } from "../../lib/seo/page";
+import { DefinitionRows } from "../components/landing/DefinitionRows";
+import { LandingHero } from "../components/landing/LandingHero";
 import {
   Arrow,
   Button,
   Card,
-  Container,
   CopyCommand,
   cx,
   DemoStage,
@@ -69,9 +70,17 @@ const TYPE_SCALE = [
     spec: "42 to 64px, 30 to 40 on phones",
     sample: TAGLINE,
   },
-  { utility: "text-h2-home", spec: "36 to 56px", sample: "Home section title" },
-  { utility: "text-h2", spec: "30 to 40px", sample: "Section title" },
-  { utility: "text-h3", spec: "28px", sample: "Card headline" },
+  {
+    utility: "text-h2-home",
+    spec: "36 to 56px, 26 to 34 on phones",
+    sample: "Home section title",
+  },
+  {
+    utility: "text-h2",
+    spec: "30 to 40px, 26 to 34 on phones",
+    sample: "Section title",
+  },
+  { utility: "text-h3", spec: "28px, 22 on phones", sample: "Card headline" },
   { utility: "text-card-title", spec: "22px", sample: "Small card title" },
   { utility: "text-lede", spec: "19px, 17 on phones", sample: LEDE },
   {
@@ -119,13 +128,10 @@ export default function BrandPage() {
 
   return (
     <main>
-      <Container className="pt-16 md:pt-24">
-        <h1 className="max-w-[16ch] text-h1">How pretable looks</h1>
-        <p className="mt-6 max-w-[52ch] text-lede text-muted">
-          The wordmark, colours, type and parts this site is built from. Values
-          on this page are read from the stylesheet.
-        </p>
-      </Container>
+      <LandingHero
+        lede="The wordmark, colours, type and parts this site is built from. Values on this page are read from the stylesheet."
+        title="How pretable looks"
+      />
 
       <Section>
         <SectionHeading
@@ -159,7 +165,7 @@ export default function BrandPage() {
             const { role, utility } = COLOR_ROLES[name as ColorToken];
             return (
               <li
-                className="flex min-w-0 items-center gap-4 border-t border-rule py-4"
+                className="flex min-w-0 items-center gap-3 border-t border-rule py-4"
                 key={name}
               >
                 <span
@@ -169,8 +175,10 @@ export default function BrandPage() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{role}</p>
                   <p className="text-caption text-muted">
-                    <code className="font-mono wrap-anywhere">
-                      --pt-{name}, {utility}
+                    <code className="font-mono text-code wrap-anywhere">
+                      --pt-{name}
+                      <br />
+                      {utility}
                     </code>
                   </p>
                 </div>
@@ -191,7 +199,7 @@ export default function BrandPage() {
           lede="Hanken Grotesk for all text. JetBrains Mono for code and nothing else."
           title="Type"
         />
-        <dl>
+        <dl className="border-b border-rule">
           {TYPE_SCALE.map(({ utility, spec, sample }) => (
             <div
               className="grid gap-x-8 gap-y-2 border-t border-rule py-6 lg:grid-cols-[1fr_3fr]"
@@ -223,14 +231,14 @@ export default function BrandPage() {
                 className={cx("h-24 border border-rule bg-surface", utility)}
               />
               <p className="mt-3 font-semibold">{use}</p>
-              <p className="text-caption text-muted">
-                <code className="font-mono wrap-anywhere">{utility}</code>, {px}
-                px
+              <p className="flex flex-wrap gap-x-2 text-caption text-muted">
+                <code className="font-mono wrap-anywhere">{utility}</code>
+                {px}px
               </p>
             </li>
           ))}
         </ul>
-        <table className="mt-12 w-full text-left text-caption md:text-ui">
+        <table className="mt-12 w-full border-b border-rule text-left text-caption md:text-ui">
           <thead>
             <tr className="text-muted">
               <th className="py-3 pr-3 font-medium" scope="col">
@@ -268,16 +276,11 @@ export default function BrandPage() {
           lede="Primary buttons are ink. Standalone links carry a chevron, and links in a sentence are underlined."
           title="Actions"
         />
-        <div className="grid gap-card-gap md:grid-cols-2">
-          {(["lg", "md"] as const).map((size) => (
-            <div
-              className="rounded-card border border-rule p-card-pad"
-              key={size}
-            >
-              <h3 className="text-card-title">
-                {size === "lg" ? "Large, 44px" : "Medium, 36px"}
-              </h3>
-              <div className="mt-6 flex flex-wrap gap-3">
+        <DefinitionRows
+          rows={(["lg", "md"] as const).map((size) => ({
+            title: size === "lg" ? "Large, 44px" : "Medium, 36px",
+            detail: (
+              <div className="flex flex-wrap gap-2">
                 {BUTTON_VARIANTS.map((variant) => (
                   <Button key={variant} size={size} variant={variant}>
                     {variant[0].toUpperCase() + variant.slice(1)}
@@ -287,9 +290,9 @@ export default function BrandPage() {
                   Disabled
                 </Button>
               </div>
-            </div>
-          ))}
-        </div>
+            ),
+          }))}
+        />
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
           <CopyCommand command="npm install @pretable/react" />
           <TextLink href="/docs/getting-started">Read the docs</TextLink>
@@ -307,7 +310,7 @@ export default function BrandPage() {
         <div className="grid items-center gap-card-gap md:grid-cols-[1fr_auto_1fr]">
           <Card>
             <h3 className="text-h3">Text</h3>
-            <p className="mt-3 text-secondary">
+            <p className="mt-3 text-pretty text-secondary">
               Cards are a surface colour with 28px corners. They have no border.
             </p>
           </Card>
@@ -319,14 +322,14 @@ export default function BrandPage() {
           />
           <Card>
             <h3 className="text-h3">Layout</h3>
-            <p className="mt-3 text-secondary">
+            <p className="mt-3 text-pretty text-secondary">
               Padding is 48px on desktop, 32px on tablets and 24px on phones.
             </p>
           </Card>
         </div>
       </Section>
 
-      <Section size="wide">
+      <Section>
         <SectionHeading
           lede="A surface panel holds a white stage of fixed height, so a grid that loads late moves nothing."
           title="Demo stage"
@@ -343,7 +346,7 @@ export default function BrandPage() {
             </>
           }
         >
-          <DemoStage height={{ base: 280 }}>
+          <DemoStage height={{ base: 320 }}>
             <SampleGrid />
           </DemoStage>
         </Panel>
@@ -366,7 +369,9 @@ export default function BrandPage() {
               key={title}
             >
               <p className="font-semibold">{title}</p>
-              <p className="mt-1 text-ui text-secondary">{detail}</p>
+              <p className="mt-1 text-ui text-pretty text-secondary">
+                {detail}
+              </p>
             </li>
           ))}
         </ul>
@@ -410,7 +415,7 @@ export default function BrandPage() {
       </Section>
 
       <Section>
-        <SectionHeading size="home" title="Questions" />
+        <SectionHeading title="Questions" />
         <FAQ
           className="mx-auto max-w-[820px]"
           items={[

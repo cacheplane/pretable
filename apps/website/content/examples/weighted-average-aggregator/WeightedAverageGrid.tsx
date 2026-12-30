@@ -29,7 +29,7 @@ export function WeightedAverageGrid() {
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         Grouped by desk. <strong>Avg price</strong> is the built-in{" "}
         <code>&quot;avg&quot;</code> preset; <strong>VWAP</strong> is the custom
-        reducer above, weighted by <strong>Shares</strong> — compare the two
+        reducer above, weighted by <strong>Shares</strong>. Compare the two
         numbers on a group row to see the weighting actually change the result,
         not just relabel it. Drag <strong>Sector</strong> onto the panel to add
         a second level.

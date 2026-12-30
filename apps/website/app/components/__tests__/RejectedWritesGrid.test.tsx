@@ -132,4 +132,15 @@ describe("RejectedWritesGrid", () => {
     expect(firstId).toBe("AAPL");
     expect(duplicatedId(second)).toBe("NVDA");
   });
+
+  it("pauses, and still corrupts on request", async () => {
+    render(<RejectedWritesGrid {...FAST} />);
+    fireEvent.click(screen.getByRole("button", { name: "Pause positions" }));
+    const { sent } = readTicks();
+    await new Promise((resolve) => setTimeout(resolve, FAST.tickMs * 4));
+    expect(readTicks().sent).toBe(sent);
+    fireEvent.click(screen.getByTestId("rw-corrupt"));
+    await screen.findByTestId("rw-banner");
+    expect(readTicks()).toEqual({ sent: sent + 1, grid: sent });
+  });
 });

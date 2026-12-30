@@ -19,7 +19,8 @@ export function SelectionSection({
   return (
     <section aria-label="Selection">
       <p className="text-muted">Selection</p>
-      {summary && (
+      {/* Two lines fit here, and a paste can take both. */}
+      {summary && !paste && (
         <p className="font-semibold">
           {summary.rows} × {summary.cols} selected · ⌘C to copy
           {copied && <span className="text-ok"> · Copied</span>}

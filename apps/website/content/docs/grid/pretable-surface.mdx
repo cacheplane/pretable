@@ -12,7 +12,7 @@ native date and number formatting, and custom presentation hooks.
 
 <Example id="live-events-grid" />
 
-That's the whole recipe — typed columns, `rows`, and `ariaLabel`:
+That's the whole recipe (typed columns, `rows`, and `ariaLabel`):
 
 ```tsx title="EventGrid.tsx"
 import { createColumnHelper } from "@pretable/core";
@@ -46,7 +46,7 @@ The surface creates one local row model for its lifetime and reconciles later `r
 
 ## Explicit-model mode
 
-Use explicit ownership for streaming or other imperative producers. Below, a chat grid owns its row model directly and connects it to a stream with `connectElementStream` — the same explicit-model shape, applied to `@pretable/stream-adapter`'s highest-frequency case:
+Use explicit ownership for streaming or other imperative producers. Below, a chat grid owns its row model directly and connects it to a stream with `connectElementStream`, the same explicit-model shape, applied to `@pretable/stream-adapter`'s highest-frequency case:
 
 <Example id="streaming-chat-grid" />
 
@@ -87,22 +87,22 @@ filters go through the remote query.
 
 The table below applies to the local rows and explicit local model modes.
 
-| Area               | Props                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------ |
-| Geometry           | `viewportHeight`, `viewportStyle`, `overscan`                                              |
-| Rendering          | `renderBodyCell`, `renderHeaderCell`, row/cell/header class and prop callbacks             |
-| Components         | `components` — replace a kit component everywhere; see [Components](/docs/grid/components) |
-| Value presentation | `locale`; column `dateFormat`, `numberFormat`, `format`, and `formatAggregate`             |
-| Controlled UI      | `state`, `onSelectionChange`, `onFocusChange`                                              |
-| Row selection      | `rowSelectionColumn`, `state.rowSelection`, `onRowSelectionChange` — its own slice         |
-| Rows-mode query    | the exact `query`, `onQueryChange` pair                                                    |
-| Editing            | rows mode: `onRowChange`; model mode: `beforeRowChange`; shared: `onPaste`, `history`      |
-| Clipboard          | `onCopy`, `copyToClipboard`, `copyWithHeaders`, `messages`                                 |
-| Grouping           | `groupPanel`, `groupColumn`, `hideGroupedColumns`, `initialExpansion`                      |
-| Local analysis     | `pivot` — [local pivots and drill-through](#local-pivots-and-drill-through)                |
-| Workbook           | `excelExport` — [Excel export](/docs/grid/excel-export) for local tables and pivots        |
-| Tool panel         | `toolPanel` — on by default; see [Tool panel](/docs/grid/tool-panel)                       |
-| Observation        | `onGridReady`, `onTelemetryChange`, `onRejectedWriteChange`                                |
+| Area               | Props                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------- |
+| Geometry           | `viewportHeight`, `viewportStyle`, `overscan`                                             |
+| Rendering          | `renderBodyCell`, `renderHeaderCell`, row/cell/header class and prop callbacks            |
+| Components         | `components`: replace a kit component everywhere; see [Components](/docs/grid/components) |
+| Value presentation | `locale`; column `dateFormat`, `numberFormat`, `format`, and `formatAggregate`            |
+| Controlled UI      | `state`, `onSelectionChange`, `onFocusChange`                                             |
+| Row selection      | `rowSelectionColumn`, `state.rowSelection`, `onRowSelectionChange` (its own slice)        |
+| Rows-mode query    | the exact `query`, `onQueryChange` pair                                                   |
+| Editing            | rows mode: `onRowChange`; model mode: `beforeRowChange`; shared: `onPaste`, `history`     |
+| Clipboard          | `onCopy`, `copyToClipboard`, `copyWithHeaders`, `messages`                                |
+| Grouping           | `groupPanel`, `groupColumn`, `hideGroupedColumns`, `initialExpansion`                     |
+| Local analysis     | `pivot`: [local pivots and drill-through](#local-pivots-and-drill-through)                |
+| Workbook           | `excelExport`: [Excel export](/docs/grid/excel-export) for local tables and pivots        |
+| Tool panel         | `toolPanel`, on by default; see [Tool panel](/docs/grid/tool-panel)                       |
+| Observation        | `onGridReady`, `onTelemetryChange`, `onRejectedWriteChange`                               |
 
 Rows-mode edit callbacks are proposals: update your `rows` value and let the next prop reconcile. Explicit-model edits validate the batch and publish one row-model transaction.
 
@@ -299,7 +299,7 @@ this API.
 
 ## Server-applied filtering and sorting
 
-`processing` declares whether filter and sort work was performed by the local engine or an external authority; `resultMeta` then describes the result those rows came from, and `dataState` says where its request stands. Both are acted on in rows mode: the surface stops the engine applying `query.filters` and `query.sort` while continuing to publish them, so the funnel, `onQueryChange`, and `aria-sort` are unchanged. All of it — query ownership, totals, the lifecycle phases, and `renderBodyState` — is documented against a live endpoint in [Server-side data](/docs/server-data).
+`processing` declares whether filter and sort work was performed by the local engine or an external authority; `resultMeta` then describes the result those rows came from, and `dataState` says where its request stands. Both are acted on in rows mode: the surface stops the engine applying `query.filters` and `query.sort` while continuing to publish them, so the funnel, `onQueryChange`, and `aria-sort` are unchanged. All of it (query ownership, totals, the lifecycle phases, and `renderBodyState`) is documented against a live endpoint in [Server-side data](/docs/server-data).
 
 ## Telemetry
 
@@ -309,11 +309,11 @@ Telemetry distinguishes source/logical rows from the currently rendered viewport
 | ------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | `focusedRowId`     | `TRowId \| PretableGroupId \| null`                                      | The focused row, the focused **group** row's id under grouping, or `null` when nothing is focused. |
 | `loadedRowCount`   | `number`                                                                 | Source rows loaded into the row model.                                                             |
-| `renderedRowCount` | `number`                                                                 | Rows currently in the DOM — the viewport range plus overscan.                                      |
+| `renderedRowCount` | `number`                                                                 | Rows currently in the DOM: the viewport range plus overscan.                                       |
 | `rowModelRowCount` | `number`                                                                 | Visible rows the model holds after filtering, group rows included.                                 |
 | `selectedRowId`    | `TRowId \| null`                                                         | Start row of the first selection range, or `null`.                                                 |
 | `totalHeight`      | `number`                                                                 | Scroll height of every row, in px.                                                                 |
-| `totalRowCount`    | `number`                                                                 | Source rows before filtering — today the same number `loadedRowCount` reports.                     |
+| `totalRowCount`    | `number`                                                                 | Source rows before filtering; today the same number `loadedRowCount` reports.                      |
 | `visibleRowCount`  | `number`                                                                 | Rows intersecting the viewport, overscan excluded.                                                 |
 | `visibleRowRange`  | `{ end: number; start: number }`                                         | Half-open row-index range of those rows; `{ start: 0, end: 0 }` when none are visible.             |
 | `windowGap`        | `{ readonly direction: "before" \| "after"; readonly rowCount: number }` | Optional; the near-edge signal for [windowed datasets](/docs/server-data/windowing).               |
@@ -322,11 +322,11 @@ Telemetry distinguishes source/logical rows from the currently rendered viewport
 
 An invalid `rows`, `derivations`, or `query` update is a rejected write: the
 grid keeps its last-good value and stays alive rather than unmounting. The
-console warning that accompanies a rejection latches per fault kind — it fires
-once and stays quiet — so it is a debugging aid, not a signal your code can
+console warning that accompanies a rejection latches per fault kind (it fires
+once and stays quiet), so it is a debugging aid, not a signal your code can
 act on. The programmatic signal is the rejected-writes record:
 `onRejectedWriteChange` fires on every transition, including recovery, with a
-per-kind record — `{ rows, derivations, query }`, each `null` when that slot
+per-kind record: `{ rows, derivations, query }`, each `null` when that slot
 is in sync or a `PretableRejectedWrite` (`kind`, `code`, `message`, and
 `columnId` when one column is at fault) describing the most recent rejection.
 Nothing latches: every rejection replaces the record, and a slot clears on its
@@ -355,8 +355,8 @@ function Positions({ rows }: { rows: readonly Position[] }) {
 
 In explicit-model mode the same record is `model.rejectedWrites` on
 `usePretable`'s return, and rejections inside `useLocalRowModel` surface
-through it too. Fatal faults — a disposed model, reentrant mutation, or a
-foreign error — still throw; only recoverable prop and model writes become
+through it too. Fatal faults (a disposed model, reentrant mutation, or a
+foreign error) still throw; only recoverable prop and model writes become
 rejections.
 
 ## Streaming guidance

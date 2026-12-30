@@ -34,6 +34,7 @@ export function makeScaleColumns(): PretableColumn<ScaleRow>[] {
     columns.push({
       id: `c${c + 1}`,
       header: `C${c + 1}`,
+      type: "number",
       widthPx: 90,
       value: (row) => synthCell(row.i, colIndex),
       format: ({ value }) => (value as number).toFixed(1),

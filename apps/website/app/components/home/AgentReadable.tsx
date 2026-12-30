@@ -3,7 +3,7 @@ import { Section } from "../ui";
 import { AGENT_PROMPT } from "./agent-prompt";
 
 const LINK =
-  "rounded-input font-semibold text-accent-strong underline underline-offset-[3px] hover:text-accent-strong-hover";
+  "relative rounded-input font-semibold whitespace-nowrap text-accent-strong underline underline-offset-[3px] before:absolute before:inset-x-0 before:-inset-y-3 hover:text-accent-strong-hover";
 
 const POINTS = [
   {
@@ -29,7 +29,7 @@ const POINTS = [
   {
     title: "Every example, ready to paste",
     detail:
-      "Copy for agent puts all of an example's files on your clipboard, with a link back to the source.",
+      "Copy for agent puts all of an example’s files on your clipboard, with a link back to the source.",
   },
 ] as const;
 

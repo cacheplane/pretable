@@ -8,7 +8,7 @@ import { Ridgeline } from "./Ridgeline";
 import { FOOTER_COLUMNS, GITHUB_URL, NPM_URL } from "./site-links";
 
 const LINK =
-  "inline-flex min-h-11 items-center rounded-input text-ui text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline lg:min-h-9";
+  "inline-flex min-h-11 min-w-11 items-center rounded-input text-ui text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline lg:min-h-9";
 
 export function SiteFooter() {
   return (

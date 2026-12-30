@@ -24,7 +24,7 @@ export function RegionalSalesGrid() {
         Revenue uses <code>numberFormats.money</code>, Refunds uses{" "}
         <code>numberFormats.accounting</code> (negative values print
         parenthesized), and Margin is a raw percent <code>numberFormat</code>.
-        Grouped by region — every aggregate row below inherits its own
+        Grouped by region: every aggregate row below inherits its own
         column&apos;s format with no <code>formatAggregate</code> callback.
       </p>
       <PretableSurface<Order>

@@ -1,11 +1,21 @@
 "use client";
 
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useState } from "react";
+
+/** Client only: call it from an effect, an event or a component that mounts late. */
+export const prefersReducedMotion = () =>
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+export interface StepLoop {
+  step: number;
+  paused: boolean;
+  toggle: () => void;
+}
 
 /**
- * Counts from firstStep to lastStep, holds, and starts again. Runs only while `ref` is on
- * screen. With reduced motion it stays on the last step, which is the complete
- * picture.
+ * Counts from firstStep to lastStep, holds, and starts again. Runs only while
+ * `ref` is on screen. With reduced motion it opens paused on the last step,
+ * which is the complete picture, and runs only if the reader starts it.
  */
 export function useStepLoop(
   ref: RefObject<Element | null>,
@@ -15,12 +25,9 @@ export function useStepLoop(
     stepMs,
     holdMs = 5000,
   }: { firstStep: number; lastStep: number; stepMs: number; holdMs?: number },
-): number {
-  const [still] = useState(
-    () =>
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
-  );
-  const [step, setStep] = useState(still ? lastStep : firstStep);
+): StepLoop {
+  const [paused, setPaused] = useState(prefersReducedMotion);
+  const [step, setStep] = useState(paused ? lastStep : firstStep);
   const [onScreen, setOnScreen] = useState(false);
 
   useEffect(() => {
@@ -34,14 +41,20 @@ export function useStepLoop(
   }, [ref]);
 
   useEffect(() => {
-    if (still || !onScreen) return;
+    if (paused || !onScreen) return;
     const done = step >= lastStep;
     const timer = setTimeout(
       () => setStep(done ? firstStep : step + 1),
       done ? holdMs : stepMs,
     );
     return () => clearTimeout(timer);
-  }, [still, onScreen, step, firstStep, lastStep, stepMs, holdMs]);
+  }, [paused, onScreen, step, firstStep, lastStep, stepMs, holdMs]);
 
-  return step;
+  const toggle = useCallback(() => {
+    // Resuming a finished run starts it over, so the press shows a result.
+    if (paused && step >= lastStep) setStep(firstStep);
+    setPaused(!paused);
+  }, [paused, step, firstStep, lastStep]);
+
+  return { step, paused, toggle };
 }

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { JsonLd } from "../../lib/seo/JsonLd";
 import { STREAMING_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
 import { buildPageSchema, resolvePageMetadata } from "../../lib/seo/page";
-import { CodePanel } from "../components/landing/CodePanel";
+import { CodeSplit } from "../components/landing/CodePanel";
 import { CtaSection } from "../components/landing/CtaSection";
 import { loadSample } from "../components/landing/highlight";
 import { LandingHero } from "../components/landing/LandingHero";
@@ -52,7 +52,7 @@ export default async function StreamingPage() {
         <div className="grid gap-card-gap md:grid-cols-2">
           <Card>
             <h3 className="text-h3">Rows arrive</h3>
-            <p className="mt-3 text-secondary">
+            <p className="mt-3 text-pretty text-secondary">
               Each value is a whole row, and{" "}
               <code className="font-mono text-code text-ink wrap-anywhere">
                 connectElementStream
@@ -68,7 +68,7 @@ export default async function StreamingPage() {
           </Card>
           <Card>
             <h3 className="text-h3">One row grows</h3>
-            <p className="mt-3 text-secondary">
+            <p className="mt-3 text-pretty text-secondary">
               Each value is a patch to one row, and{" "}
               <code className="font-mono text-code text-ink wrap-anywhere">
                 connectPartialStream
@@ -85,32 +85,28 @@ export default async function StreamingPage() {
       </Section>
 
       <Section>
-        <div className="grid gap-10 lg:grid-cols-[2fr_3fr] lg:gap-16">
-          <div className="lg:py-6">
-            <h2 className="text-h2">From JSON text to rows</h2>
-            <p className="mt-4 text-lede text-pretty text-muted">
-              The model sends pieces of a JSON array. The parser hands over each
-              object as it closes, and the row is on screen before the array
-              ends.
-            </p>
-            <ul className="mt-8">
-              {[
-                "The row model holds the data. The grid subscribes to it.",
-                "Disposing the connection stops the stream when the grid unmounts.",
-                "The done promise rejects if the source fails or the JSON is broken.",
-              ].map((point) => (
-                <li
-                  className="border-t border-rule py-3.5 text-secondary"
-                  key={point}
-                >
-                  {point}
-                </li>
-              ))}
-            </ul>
-            <TextLink href="/docs/streaming/parsers">Parsers</TextLink>
-          </div>
-          <CodePanel html={sample} title="FindingsGrid.tsx" />
-        </div>
+        <CodeSplit html={sample} title="FindingsGrid.tsx">
+          <h2 className="text-h2">From JSON text to rows</h2>
+          <p className="mt-4 text-lede text-pretty text-muted">
+            The model sends pieces of a JSON array. The parser hands over each
+            object as it closes, and the row is on screen before the array ends.
+          </p>
+          <ul className="mt-8">
+            {[
+              "The row model holds the data. The grid subscribes to it.",
+              "Disposing the connection stops the stream when the grid unmounts.",
+              "The done promise rejects if the source fails or the JSON is broken.",
+            ].map((point) => (
+              <li
+                className="border-t border-rule py-3.5 text-secondary"
+                key={point}
+              >
+                {point}
+              </li>
+            ))}
+          </ul>
+          <TextLink href="/docs/streaming/parsers">Parsers</TextLink>
+        </CodeSplit>
       </Section>
 
       <Section>
@@ -162,7 +158,7 @@ export default async function StreamingPage() {
       </Section>
 
       <Section>
-        <div className="grid gap-10 lg:grid-cols-2 lg:gap-16">
+        <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
           <h2 className="max-w-[18ch] text-h2">How much it can take</h2>
           <div className="max-w-[60ch] space-y-4 text-secondary">
             <p>
@@ -181,7 +177,13 @@ export default async function StreamingPage() {
       </Section>
 
       <CtaSection
-        lede="Install the grid, then add @pretable/stream-adapter when your rows start to stream."
+        lede={
+          <>
+            Install the grid, then add{" "}
+            <span className="whitespace-nowrap">@pretable/stream-adapter</span>{" "}
+            when your rows start to stream.
+          </>
+        }
         title="Connect your first stream"
       />
     </main>

@@ -4,7 +4,7 @@ description: "Type signatures for @pretable/stream-adapter."
 nav: Streaming
 ---
 
-See the generated `stream-adapter.api.md` for complete declarations. Putting the pieces together — an explicit `rowModel`, a `StreamConnection` from `connectElementStream`, disposed on unmount:
+See the generated `stream-adapter.api.md` for complete declarations. Putting the pieces together, with an explicit `rowModel` and a `StreamConnection` from `connectElementStream`, disposed on unmount:
 
 <Example id="streaming-chat-grid" />
 
@@ -33,6 +33,6 @@ Scheduled work coalesces into one transaction per animation frame. Calls are app
 
 ## Connectors and parsers
 
-- [Element streams](/docs/streaming/element-streams) — `connectElementStream(rowModel, stream)`
-- [Partial streams](/docs/streaming/partial-streams) — `connectPartialStream(rowModel, stream, options)`
-- [Parsers](/docs/streaming/parsers) — `parseElementStream` / `parsePartialStream`
+- [Element streams](/docs/streaming/element-streams): `connectElementStream(rowModel, stream)`
+- [Partial streams](/docs/streaming/partial-streams): `connectPartialStream(rowModel, stream, options)`
+- [Parsers](/docs/streaming/parsers): `parseElementStream` / `parsePartialStream`

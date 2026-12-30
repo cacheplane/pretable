@@ -39,7 +39,7 @@ export function FactsList({ items, className }: FactsListProps) {
           ) : (
             <p className="font-semibold">{title}</p>
           )}
-          <p className="mt-1 text-ui text-muted">{detail}</p>
+          <p className="mt-1 text-ui text-pretty text-muted">{detail}</p>
         </li>
       ))}
     </ul>

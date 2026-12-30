@@ -20,7 +20,7 @@ export function ExportCsvGrid() {
   return (
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Nothing is checked below, so the button exports every row — check a few
+        Nothing is checked below, so the button exports every row. Check a few
         first to see <code>onlySelected</code> narrow the file instead.
       </p>
       <button

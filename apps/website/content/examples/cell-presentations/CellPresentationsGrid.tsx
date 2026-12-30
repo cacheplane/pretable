@@ -14,7 +14,7 @@ export function CellPresentationsGrid() {
         <strong>Position</strong> is a <code>PretableEntity</code>,{" "}
         <strong>Day P&amp;L</strong> a <code>PretableDelta</code>,{" "}
         <strong>Settlement</strong> a <code>PretableStatus</code>, and{" "}
-        <strong>Flag</strong> a <code>PretableBadge</code> — none of the four
+        <strong>Flag</strong> a <code>PretableBadge</code>; none of the four
         speaks in colour alone.
       </p>
       <PretableSurface<Position>

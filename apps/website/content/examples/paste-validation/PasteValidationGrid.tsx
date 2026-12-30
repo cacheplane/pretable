@@ -133,7 +133,7 @@ export function PasteValidationGrid() {
           {result.rejected.map((cell) => (
             <li key={`${cell.rowId}:${cell.columnId}`}>
               {rows.find((row) => row.id === cell.rowId)?.product ?? cell.rowId}
-              : “{cell.raw}” —{" "}
+              : “{cell.raw}”.{" "}
               {cell.message ??
                 (cell.reason === "not-editable"
                   ? "This cell is read-only"

@@ -4,7 +4,7 @@ description: "Read density tokens (compact, standard, spacious) into JavaScript 
 nav: Grid
 ---
 
-Density is defined in CSS — `--pretable-row-height` and `--pretable-header-height`, switched by `data-density` on `<html>`, or on any wrapper element when one region of the page runs at its own density. See [Theming > Density](/docs/theming/density) for the tokens themselves.
+Density is defined in CSS: `--pretable-row-height` and `--pretable-header-height`, switched by `data-density` on `<html>`, or on any wrapper element when one region of the page runs at its own density. See [Theming > Density](/docs/theming/density) for the tokens themselves.
 
 Sometimes you need those two values as **numbers in JavaScript**: to size a custom virtualizer, to position an overlay over a row, to assert a height in a test. `getDensityHeights` from `@pretable/ui` is the public way to read them.
 
@@ -25,11 +25,11 @@ import { getDensityHeights, type DensityHeights } from "@pretable/ui";
 // Reads the document root.
 const { rowHeight, headerHeight } = getDensityHeights();
 
-// Reads whatever `element` paints under — a wrapper's `data-density` included.
+// Reads whatever `element` paints under, a wrapper's `data-density` included.
 const scoped = getDensityHeights(element);
 ```
 
-A synchronous snapshot with the signature `getDensityHeights(element?: Element | null): DensityHeights`. It reads the two variables off the given element's computed style — or off `document.documentElement`'s when you pass nothing — and parses them into numbers:
+A synchronous snapshot with the signature `getDensityHeights(element?: Element | null): DensityHeights`. It reads the two variables off the given element's computed style (or off `document.documentElement`'s when you pass nothing) and parses them into numbers:
 
 ```ts
 interface DensityHeights {
@@ -38,15 +38,15 @@ interface DensityHeights {
 }
 ```
 
-Nothing else is in the package — `getDensityHeights` and `DensityHeights` are the whole of `@pretable/ui`'s JavaScript surface. The rest of it is CSS.
+Nothing else is in the package: `getDensityHeights` and `DensityHeights` are the whole of `@pretable/ui`'s JavaScript surface. The rest of it is CSS.
 
 ### Which element to pass
 
-These are CSS custom properties, so they inherit. Passing an element resolves the value that element actually paints under, which is what a `data-density` scoped to a wrapper (`<div data-density="compact">…`) sets — the root's own computed style never sees it. Passing nothing reads the root, which is right only when the attribute lives on `<html>`.
+These are CSS custom properties, so they inherit. Passing an element resolves the value that element actually paints under, which is what a `data-density` scoped to a wrapper (`<div data-density="compact">…`) sets; the root's own computed style never sees it. Passing nothing reads the root, which is right only when the attribute lives on `<html>`.
 
 Pass the element whose geometry you are computing: your own grid chrome's DOM node, or any descendant of the scoping wrapper. `@pretable/react` passes the grid's scroll viewport internally, which is why a wrapper-scoped `<Pretable>` measures at the density it paints at.
 
-A detached element resolves nothing in most browsers, so read it after mount, never during the render that creates it. The first render has no element to hand over, and `null` is the honest answer there — it falls back to the root, which is what the grid draws with until the real element exists.
+A detached element resolves nothing in most browsers, so read it after mount, never during the render that creates it. The first render has no element to hand over, and `null` is the honest answer there; it falls back to the root, which is what the grid draws with until the real element exists.
 
 ### What it parses, and what it falls back to
 
@@ -61,21 +61,21 @@ These are the same fallbacks the grid itself uses, so a value it cannot parse pr
 
 ### SSR
 
-Safe to call on the server: with no `document`, it returns the fallbacks. That is a real answer rather than a guess, because the fallbacks are what the grid renders with before CSS is resolved — server output and the first client paint agree.
+Safe to call on the server: with no `document`, it returns the fallbacks. That is a real answer rather than a guess, because the fallbacks are what the grid renders with before CSS is resolved, so server output and the first client paint agree.
 
 ### It is a snapshot, not a subscription
 
-`getDensityHeights` reads once. It does not watch anything, so a value you captured at mount is stale the moment the consumer flips `data-density` or swaps themes. That is deliberate — most callers want one read at one moment, and a subscription they did not ask for costs a `getComputedStyle` on every render.
+`getDensityHeights` reads once. It does not watch anything, so a value you captured at mount is stale the moment the consumer flips `data-density` or swaps themes. That is deliberate: most callers want one read at one moment, and a subscription they did not ask for costs a `getComputedStyle` on every render.
 
 The grid does not need you to do anything about this: `<Pretable>` and `<PretableSurface>` track density changes internally and re-render themselves. You only need the recipe below if **your own** component's layout depends on the heights.
 
 ## Recipe: making it reactive
 
-If you are rendering your own grid chrome with [`usePretable`](/docs/grid/custom-rendering) and need heights that follow a density or theme swap, wrap the snapshot in a store subscription — this is the recipe the demo above runs, unmodified, for both of its readings. It takes the element to resolve against, so it picks up a wrapper-scoped `data-density` for the same reason `getDensityHeights` does.
+If you are rendering your own grid chrome with [`usePretable`](/docs/grid/custom-rendering) and need heights that follow a density or theme swap, wrap the snapshot in a store subscription. This is the recipe the demo above runs, unmodified, for both of its readings. It takes the element to resolve against, so it picks up a wrapper-scoped `data-density` for the same reason `getDensityHeights` does.
 
 <Callout type="warning">
   **This is example code, not API.** Copy it into your project and it is yours
-  to change. Pretable ships nothing called `useDensityHeights` — the hook the
+  to change. Pretable ships nothing called `useDensityHeights`; the hook the
   grid uses internally is deliberately unexported, so its re-render behaviour
   stays ours to change without breaking you. Paste this; do not import it.
 </Callout>
@@ -89,7 +89,7 @@ const SERVER_SNAPSHOT: DensityHeights = { rowHeight: 32, headerHeight: 36 };
 // Every element whose attributes could change what `element` resolves to: the
 // element itself, then each ancestor up to `<html>`. The density tokens are
 // inherited custom properties, so a `data-density` anywhere on that chain is
-// what the element paints under — watching the root alone would miss a swap on
+// what the element paints under; watching the root alone would miss a swap on
 // a wrapper, and watching the wrapper alone would miss one on the root.
 function scopeChain(element: Element | null): Element[] {
   const chain: Element[] = [];
@@ -159,13 +159,13 @@ export function useDensityHeights(element: Element | null): DensityHeights {
 
 Four things worth understanding before you rely on it:
 
-- **Hold the element in state, not a ref.** `subscribe` and `getSnapshot` have to change identity when the element does, or `useSyncExternalStore` keeps the old subscription and the old reading. A ref's `.current` mutating does not re-render, so the demo above uses `ref={setWrapper}` — a callback ref into `useState` — and passes that value. Until it lands, the element is `null` and the hook reports the root, which is the right answer for a component that has not mounted its DOM yet.
-- **The `MutationObserver` filter is a guess about how themes change.** It fires on `data-density`, `data-theme`, `class` and `style` changes anywhere on the scope chain. If your theme switcher works some other way — a stylesheet swap, a variable set on an element outside that chain — extend the filter or the observed set.
+- **Hold the element in state, not a ref.** `subscribe` and `getSnapshot` have to change identity when the element does, or `useSyncExternalStore` keeps the old subscription and the old reading. A ref's `.current` mutating does not re-render, so the demo above uses `ref={setWrapper}` (a callback ref into `useState`) and passes that value. Until it lands, the element is `null` and the hook reports the root, which is the right answer for a component that has not mounted its DOM yet.
+- **The `MutationObserver` filter is a guess about how themes change.** It fires on `data-density`, `data-theme`, `class` and `style` changes anywhere on the scope chain. If your theme switcher works some other way (a stylesheet swap, a variable set on an element outside that chain), extend the filter or the observed set.
 - **It cannot see a plain stylesheet change.** Nothing observes CSS itself. The attribute change is the signal; if the value changes without one, nothing re-renders.
 - **Hydration reads the fallbacks first.** React uses the server snapshot for the hydrating render and re-checks immediately after, so the first painted frame uses `32` / `36` and the real values land on the next commit. That is what keeps server and client markup identical; it also means you should not assume the CSS values are available on the very first render.
 
 ## Where to go next
 
-- [Theming > Density switching](/docs/theming/density) — the tokens, the tiers, and wiring `data-density` from React state.
-- [Custom rendering](/docs/grid/custom-rendering) — `usePretable` with your own header and rows.
-- [Token reference](/docs/theming/token-reference) — every `--pretable-*` variable.
+- [Theming > Density switching](/docs/theming/density): the tokens, the tiers, and wiring `data-density` from React state.
+- [Custom rendering](/docs/grid/custom-rendering): `usePretable` with your own header and rows.
+- [Token reference](/docs/theming/token-reference): every `--pretable-*` variable.

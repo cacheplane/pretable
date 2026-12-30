@@ -5,4 +5,5 @@ export default defineExample({
   description:
     "A team search box calls rowModel.distinctValues on every keystroke, cancelling the previous request so a slow early result can never overwrite a faster later one.",
   files: ["DistinctValuesDemo.tsx", "columns.ts", "data.ts"],
+  height: 320,
 });

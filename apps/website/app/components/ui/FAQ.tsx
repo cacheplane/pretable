@@ -19,7 +19,7 @@ export function FAQ({ items, className }: FAQProps) {
     <div className={cx("grid gap-3", className)}>
       {items.map(({ question, answer }) => (
         <details className="group rounded-code bg-surface" key={question}>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-code px-5 py-4 text-[17px] leading-snug font-semibold hover:bg-surface-hover md:px-6 md:py-5 [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-code px-5 py-4 text-[17px] leading-snug font-semibold group-open:rounded-b-none hover:bg-surface-hover md:px-6 md:py-5 [&::-webkit-details-marker]:hidden">
             {question}
             <Chevron
               className="shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"

@@ -4,7 +4,7 @@ description: "Ordered multi-column sort: header cycles, priority badges, control
 nav: Grid
 ---
 
-Every column is sortable **by default**. Click a header to sort by that column; **shift-click** other headers to build an ordered multi-column cascade — later keys break ties left by earlier ones. Set `sortable: false` on a column to opt it out: clicks and shift-clicks on it are no-ops.
+Every column is sortable **by default**. Click a header to sort by that column; **shift-click** other headers to build an ordered multi-column cascade: later keys break ties left by earlier ones. Set `sortable: false` on a column to opt it out: clicks and shift-clicks on it are no-ops.
 
 <Example id="multi-column-sort" />
 
@@ -23,7 +23,7 @@ type Sort = PretableSortEntry[];
 ```
 
 - **Index = priority.** `sort[0]` is the primary key, `sort[1]` breaks its ties, and so on.
-- **`[]` means unsorted** — rows appear in source order.
+- **`[]` means unsorted**: rows appear in source order.
 - **Sorting is stable.** Rows tied on every key keep their source order.
 - **Comparison keys on the column type and values.** Number columns compare numerically; generic values use the existing locale-aware string comparison. A custom column comparator remains authoritative.
 - **Date columns are valid-first.** Canonical `YYYY-MM-DD` values compare chronologically. Every non-date value, including `null`, forms one terminal rank that stays last in ascending and descending order and ignores the date column's `nulls` setting. Ties fall through to later keys, then stable source order. See [Date formatting](/docs/grid/date-formatting#sorting-filtering-and-grouping).
@@ -33,27 +33,27 @@ Under [row grouping](/docs/grid/grouping#sorting-under-grouping) the sort is app
 
 ## Header interactions
 
-**Plain click** cycles a single-column sort: unsorted → `desc` → `asc` → unsorted. It always **replaces** the whole list — clicking a header while a multi-column cascade is active collapses the sort to just that column's next cycle step. (Edge case: if that column was already `asc`, the next step is unsorted, so the whole sort clears.)
+**Plain click** cycles a single-column sort: unsorted → `desc` → `asc` → unsorted. It always **replaces** the whole list: clicking a header while a multi-column cascade is active collapses the sort to just that column's next cycle step. (Edge case: if that column was already `asc`, the next step is unsorted, so the whole sort clears.)
 
-**Shift-click** edits the list in place, one column at a time — this is the gesture the example above walks you through:
+**Shift-click** edits the list in place, one column at a time; this is the gesture the example above walks you through:
 
 - On an **unsorted column**: appends `{ columnId, direction: "desc" }` to the end of the list (lowest priority).
 - On a column already sorted **`desc`**: flips that entry to `asc` without moving it.
-- On a column already sorted **`asc`**: removes just that entry — the other entries keep their relative order, and their priorities renumber.
+- On a column already sorted **`asc`**: removes just that entry; the other entries keep their relative order, and their priorities renumber.
 
 So shift-click walks the same desc → asc → none cycle as a plain click, scoped to one entry of the list.
 
-**By keyboard**, both gestures are the same two keys on a focused header: `↑` from the first data row puts the cursor on that column's header, and `Enter` or `Space` there is the plain click while `Shift + Enter` is the shift-click. The header cell is a real `<button>`, so these run its native activation — the identical `onClick` and therefore the identical cycles above, not a parallel implementation. See [Keyboard § The column header](/docs/grid/keyboard#the-column-header).
+**By keyboard**, both gestures are the same two keys on a focused header: `↑` from the first data row puts the cursor on that column's header, and `Enter` or `Space` there is the plain click while `Shift + Enter` is the shift-click. The header cell is a real `<button>`, so these run its native activation: the identical `onClick` and therefore the identical cycles above, not a parallel implementation. See [Keyboard § The column header](/docs/grid/keyboard#the-column-header).
 
 ### Priority badges
 
-When two or more columns are sorted, each sorted header shows its 1-based priority next to the direction indicator — the small number that appeared on **Status**, then **Region**, then **Total** as you built the cascade above, and that renumbered when a middle entry was removed. The badge is a `<span data-pretable-sort-priority>` whose text is the priority number — style or query it via that attribute. With a single sorted column no badge renders.
+When two or more columns are sorted, each sorted header shows its 1-based priority next to the direction indicator: the small number that appeared on **Status**, then **Region**, then **Total** as you built the cascade above, and that renumbered when a middle entry was removed. The badge is a `<span data-pretable-sort-priority>` whose text is the priority number; style or query it via that attribute. With a single sorted column no badge renders.
 
 Each sorted header also carries `aria-sort="ascending"` or `"descending"` (`"none"` otherwise), keyed to that column's own entry.
 
 ## Controlling the query
 
-Sort is uncontrolled when the query pair is omitted. To seed, observe, or persist it, own the complete typed query and publish every returned query — the example above does exactly this, which is how its caption can echo the live `sort` array as you click:
+Sort is uncontrolled when the query pair is omitted. To seed, observe, or persist it, own the complete typed query and publish every returned query. The example above does exactly this, which is how its caption can echo the live `sort` array as you click:
 
 ```tsx
 import { useState } from "react";
@@ -106,8 +106,8 @@ The transition publishes the new order atomically. Use `sort: []` to restore sou
 
 ## See also
 
-- [Filtering](/docs/grid/filtering) — the neighboring header interaction; sort applies after filters.
-- [Row grouping and aggregation](/docs/grid/grouping) — group ordering and sorting within groups.
-- [`<PretableSurface>`](/docs/grid/pretable-surface) — the `state` prop and the controlled/uncontrolled pattern.
-- [Row grouping](/docs/grid/grouping#sorting-under-grouping) — how sort and group order interact.
-- [API reference](/docs/grid/api-reference) — typed query and controlled surface state.
+- [Filtering](/docs/grid/filtering): the neighboring header interaction; sort applies after filters.
+- [Row grouping and aggregation](/docs/grid/grouping): group ordering and sorting within groups.
+- [`<PretableSurface>`](/docs/grid/pretable-surface): the `state` prop and the controlled/uncontrolled pattern.
+- [Row grouping](/docs/grid/grouping#sorting-under-grouping): how sort and group order interact.
+- [API reference](/docs/grid/api-reference): typed query and controlled surface state.

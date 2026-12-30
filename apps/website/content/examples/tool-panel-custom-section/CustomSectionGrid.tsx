@@ -86,11 +86,11 @@ export function CustomSectionGrid() {
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         The rail carries <strong>Columns</strong>, a custom{" "}
-        <strong>Actions</strong> section, and <strong>Filters</strong> — in that
+        <strong>Actions</strong> section, and <strong>Filters</strong>, in that
         order, with the grouping built-in left off the roster. The Actions pane
         is open on load via{" "}
         <code>defaultActiveSection: &quot;actions&quot;</code>; its buttons
-        reach the grid through the handle <code>onGridReady</code> delivers —
+        reach the grid through the handle <code>onGridReady</code> delivers:
         jump the viewport to either end, or download the grid as CSV.
       </p>
       <PretableSurface<Trade>

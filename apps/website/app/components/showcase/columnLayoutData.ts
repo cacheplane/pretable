@@ -84,6 +84,7 @@ export function makeLayoutColumns({
     {
       id: "qty",
       header: "Qty",
+      type: "number",
       widthPx: 120,
       value: (r) => r.qty,
       format: ({ value }) => (value as number).toLocaleString("en-US"),
@@ -91,6 +92,7 @@ export function makeLayoutColumns({
     {
       id: "last",
       header: "Last",
+      type: "number",
       widthPx: 120,
       value: (r) => r.last,
       format: ({ value }) => usd(value as number),
@@ -98,6 +100,7 @@ export function makeLayoutColumns({
     {
       id: "mktValue",
       header: "Mkt Value",
+      type: "number",
       widthPx: 160,
       value: (r) => r.mktValue,
       format: ({ value }) => usd(value as number),
@@ -105,6 +108,7 @@ export function makeLayoutColumns({
     {
       id: "dayPnl",
       header: "Day P&L",
+      type: "number",
       widthPx: 140,
       value: (r) => r.dayPnl,
       format: ({ value }) => signedUsd(value as number),
@@ -112,6 +116,7 @@ export function makeLayoutColumns({
     {
       id: "weight",
       header: "Weight",
+      type: "number",
       widthPx: 120,
       value: (r) => r.weight,
       format: ({ value }) => `${(value as number).toFixed(1)}%`,

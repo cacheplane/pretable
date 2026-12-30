@@ -35,8 +35,8 @@ export function SectionHeading({
       {lede ? (
         <p
           className={cx(
-            "mt-4 max-w-[46ch] text-lede text-pretty text-muted",
-            centered && "mx-auto",
+            "mt-4 max-w-[46ch] text-lede text-muted",
+            centered ? "mx-auto text-balance" : "text-pretty",
           )}
         >
           {lede}

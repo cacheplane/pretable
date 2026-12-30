@@ -6,4 +6,5 @@ export default defineExample({
     "Four toned badges and a plain badge show how labels retain meaning with or without a tone.",
   files: ["BadgeTonesExample.tsx"],
   height: 240,
+  compactHeight: 252,
 });

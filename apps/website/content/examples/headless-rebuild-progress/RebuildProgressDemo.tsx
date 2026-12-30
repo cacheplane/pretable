@@ -57,7 +57,7 @@ export function RebuildProgressDemo() {
       </button>
       <RebuildProgress rowModel={rowModel} />
       <p style={{ fontSize: 13 }}>
-        {snapshot.visibleRowCount.toLocaleString()} rows indexed — showing the
+        {snapshot.visibleRowCount.toLocaleString()} rows indexed, showing the
         first {PREVIEW_ROWS}
       </p>
       <table>

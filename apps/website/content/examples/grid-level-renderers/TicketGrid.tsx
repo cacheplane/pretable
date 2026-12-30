@@ -32,7 +32,7 @@ export function TicketGrid() {
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         <strong>Priority</strong> and <strong>Status</strong> are drawn by the
         surface's own <code>renderBodyCell</code>, not by a per-column{" "}
-        <code>render</code> hook — useful when a wrapper component owns
+        <code>render</code> hook, which is useful when a wrapper component owns
         presentation for every column it renders, not just one.
       </p>
       <PretableSurface<Ticket>

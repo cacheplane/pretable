@@ -25,7 +25,7 @@ export function DocsShell({
           <div className="sticky top-header flex h-[calc(100dvh-var(--header-h))] flex-col">
             {/* 20px here plus 12px in each row puts the text on the header's
                 32px edge. */}
-            <div className="border-b border-rule px-5 py-6">
+            <div className="border-b border-rule px-5 pt-7 pb-5">
               <DocsSearchTrigger />
             </div>
             <div
@@ -57,7 +57,7 @@ export function DocsArticle({
   children: ReactNode;
 }) {
   return (
-    <div className="grid px-site-gutter lg:pl-6 xl:pl-site-gutter xl:grid-cols-[minmax(0,1fr)_var(--docs-toc-w)] xl:gap-x-12">
+    <div className="grid px-site-gutter lg:pl-6 xl:grid-cols-[minmax(0,var(--docs-article-w))_var(--docs-toc-w)] xl:justify-center xl:gap-x-12 xl:pl-site-gutter">
       <main className="min-w-0 pt-8 pb-section lg:pt-10">
         <article className="mx-auto max-w-(--docs-article-w)">
           {children}

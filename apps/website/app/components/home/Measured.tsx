@@ -4,6 +4,7 @@ import {
   loadAugustBench,
   repoFile,
 } from "../../bench/data";
+import { ScrollRegion } from "../docs/mdx/ScrollRegion";
 import { cx, Section, SectionHeading, TextLink } from "../ui";
 
 const COLUMNS = [
@@ -25,26 +26,34 @@ export function Measured() {
     <Section aria-labelledby="measured-title">
       <SectionHeading
         id="measured-title"
-        lede="Four grids scroll the same 3,000 rows of wrapped text. Lower is better in every column."
+        lede="Four grids scroll the same 3,000 rows of wrapped text. Lower is better throughout."
         size="home"
         title="Measured, with caveats."
       />
-      <div
-        aria-labelledby="measured-title"
-        className="overflow-x-auto"
-        role="region"
-        tabIndex={0}
-      >
-        <table className="w-full min-w-[820px] border-collapse text-left text-ui whitespace-nowrap tabular-nums">
-          <thead>
-            <tr className="border-b border-rule-strong text-caption text-muted">
-              <th className="py-3 pr-4 font-semibold" scope="col">
+      {/* From 768px a table. Below that each grid is a block of labelled rows,
+          and the roles keep it a table to a screen reader. */}
+      <ScrollRegion label="Measured, with caveats.">
+        <table
+          className="w-full border-collapse text-left text-ui tabular-nums max-md:block"
+          role="table"
+        >
+          <thead className="max-md:sr-only" role="rowgroup">
+            <tr
+              className="border-b border-rule-strong text-caption text-muted"
+              role="row"
+            >
+              <th
+                className="py-3 pr-3 align-bottom font-semibold"
+                role="columnheader"
+                scope="col"
+              >
                 Grid
               </th>
               {COLUMNS.map((column) => (
                 <th
-                  className="px-4 py-3 font-semibold"
+                  className="py-3 pl-3 align-bottom font-semibold lg:pl-8"
                   key={column}
+                  role="columnheader"
                   scope="col"
                 >
                   {column}
@@ -52,35 +61,57 @@ export function Measured() {
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody
+            className="max-md:grid max-md:gap-6 md:whitespace-nowrap"
+            role="rowgroup"
+          >
             {rows.map((row) => (
               <tr
                 className={cx(
-                  "border-b border-rule",
+                  "border-rule max-md:block max-md:border-t max-md:pt-4 md:border-b",
                   row.adapter === "pretable" && "font-semibold",
                 )}
                 key={row.adapter}
+                role="row"
               >
-                <th className="py-4 pr-4 font-semibold" scope="row">
+                <th
+                  className="font-semibold max-md:mb-1 max-md:block max-md:text-body md:py-4 md:pr-3"
+                  role="rowheader"
+                  scope="row"
+                >
                   {ADAPTER_LABEL[row.adapter]}
                 </th>
-                <td className="px-4 py-4">{span(row.frameMs, 1)}</td>
-                <td className="px-4 py-4">{row.rowHeightErrorPx} px</td>
-                <td className="px-4 py-4">{row.anchorShiftPx} px</td>
-                <td className="px-4 py-4">
-                  {row.domNodes.toLocaleString("en-US")}
-                </td>
-                <td className="px-4 py-4">{span(row.interactionMs.sort)}</td>
+                {[
+                  span(row.frameMs, 1),
+                  `${row.rowHeightErrorPx} px`,
+                  `${row.anchorShiftPx} px`,
+                  row.domNodes.toLocaleString("en-US"),
+                  span(row.interactionMs.sort),
+                ].map((value, index) => (
+                  <td
+                    className="max-md:flex max-md:justify-between max-md:gap-4 max-md:py-1 md:py-4 md:pl-3 lg:pl-8"
+                    key={COLUMNS[index]}
+                    role="cell"
+                  >
+                    <span
+                      aria-hidden
+                      className="font-normal text-muted md:hidden"
+                    >
+                      {COLUMNS[index]}
+                    </span>
+                    {value}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <div className="mt-8 grid max-w-[68ch] gap-4 text-pretty text-secondary">
         <p>
-          TanStack Table matches pretable&apos;s scroll time on some runs, sorts
+          TanStack Table matches pretable’s scroll time on some runs, sorts
           faster and predicts row heights better. An earlier 20-run test put
-          pretable and MUI X level on scroll time.
+          pretable and MUI&nbsp;X level on scroll time.
         </p>
         <p>
           These numbers are from August 2026, on one machine in Chromium, with

@@ -5,7 +5,7 @@ import { AGENTS_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
 import { buildPageSchema, resolvePageMetadata } from "../../lib/seo/page";
 import { AGENT_PROMPT } from "../components/home/agent-prompt";
 import { AgentWritesDemo } from "../components/landing/AgentWritesDemo";
-import { CodePanel } from "../components/landing/CodePanel";
+import { CodeSplit } from "../components/landing/CodePanel";
 import { CopyButton } from "../components/landing/CopyButton";
 import { CtaSection } from "../components/landing/CtaSection";
 import { DefinitionRows } from "../components/landing/DefinitionRows";
@@ -123,31 +123,28 @@ export default async function AgentsPage() {
       </Section>
 
       <Section>
-        <div className="grid gap-10 lg:grid-cols-[2fr_3fr] lg:gap-16">
-          <div className="lg:py-6">
-            <h2 className="text-h2">A bad write leaves the grid standing</h2>
-            <p className="mt-4 text-lede text-pretty text-muted">
-              When an update to the rows is invalid, pretable keeps showing the
-              last good ones. The grid still scrolls, sorts and selects.
-            </p>
-            <p className="mt-6 text-secondary">
-              <code className="font-mono text-code text-ink wrap-anywhere">
-                onRejectedWriteChange
-              </code>{" "}
-              receives a code and a message. Show them to the reader, or send
-              them back to the agent and ask for the batch again.
-            </p>
-            <p className="mt-4 text-secondary">
-              The record clears itself when a valid update arrives.
-            </p>
-            <div className="mt-4">
-              <TextLink href="/docs/grid/pretable-surface#rejected-writes">
-                Read about rejected writes
-              </TextLink>
-            </div>
+        <CodeSplit html={sample} title="InvoiceGrid.tsx">
+          <h2 className="text-h2">A bad write leaves the grid standing</h2>
+          <p className="mt-4 text-lede text-pretty text-muted">
+            When an update to the rows is invalid, pretable keeps showing the
+            last good ones. The grid still scrolls, sorts and selects.
+          </p>
+          <p className="mt-6 text-secondary">
+            <code className="font-mono text-code text-ink wrap-anywhere">
+              onRejectedWriteChange
+            </code>{" "}
+            receives a code and a message. Show them to the reader, or send them
+            back to the agent and ask for the batch again.
+          </p>
+          <p className="mt-4 text-secondary">
+            The record clears itself when a valid update arrives.
+          </p>
+          <div className="mt-4">
+            <TextLink href="/docs/grid/pretable-surface#rejected-writes">
+              Read about rejected writes
+            </TextLink>
           </div>
-          <CodePanel html={sample} title="InvoiceGrid.tsx" />
-        </div>
+        </CodeSplit>
       </Section>
 
       <Section tint>
@@ -163,7 +160,9 @@ export default async function AgentsPage() {
               key={title}
             >
               <h3 className="font-semibold">{title}</h3>
-              <p className="mt-1 text-ui text-secondary">{detail}</p>
+              <p className="mt-1 text-ui text-pretty text-secondary">
+                {detail}
+              </p>
             </li>
           ))}
         </ul>

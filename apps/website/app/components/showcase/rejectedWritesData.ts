@@ -76,6 +76,7 @@ export function makePositionColumns(): PretableColumn<Position>[] {
     {
       id: "qty",
       header: "Qty",
+      type: "number",
       flex: 1,
       minWidthPx: 88,
       value: (row) => row.qty,
@@ -83,6 +84,7 @@ export function makePositionColumns(): PretableColumn<Position>[] {
     {
       id: "price",
       header: "Price",
+      type: "number",
       flex: 1,
       minWidthPx: 104,
       value: (row) => row.price,
@@ -91,6 +93,7 @@ export function makePositionColumns(): PretableColumn<Position>[] {
     {
       id: "value",
       header: "Value",
+      type: "number",
       flex: 1,
       minWidthPx: 120,
       value: (row) => Math.round(row.qty * row.price * 100) / 100,

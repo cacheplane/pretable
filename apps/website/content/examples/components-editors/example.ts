@@ -9,4 +9,6 @@ export default defineExample({
     "EditorControls.tsx",
     "editor-controls.css",
   ],
+  height: 352,
+  compactHeight: 412,
 });

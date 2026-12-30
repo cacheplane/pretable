@@ -52,3 +52,19 @@ html:has([data-docs-shell]) {
 [data-docs-shell] .docs-prose > :first-child {
   margin-top: 0;
 }
+
+/* The article's title. Longest name in the nav: "<PretableSurface> component",
+   which has to fit 288px. */
+.docs-title {
+  color: var(--pt-ink);
+  font-weight: 600;
+  font-size: clamp(30px, 9.2vw, 36px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+@media (min-width: 768px) {
+  .docs-title {
+    font-size: 44px;
+  }
+}

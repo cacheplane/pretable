@@ -10,7 +10,7 @@ There are two source shapes, and they behave nothing alike. An element stream ap
 
 ## New rows arrive
 
-Each yielded value is a complete row. `connectElementStream` appends one as it arrives — this grid starts empty and fills in:
+Each yielded value is a complete row. `connectElementStream` appends one as it arrives; this grid starts empty and fills in:
 
 <Example id="streaming-chat-grid" />
 
@@ -30,13 +30,13 @@ import { createLocalRowModel } from "@pretable/core";
 const rowModel = createLocalRowModel({ rows: [], columns });
 ```
 
-For ordinary React data, the declarative `rows` prop is enough — the surface owns diffing for you. Reach for explicit row-model ownership, as both grids above do, when a high-frequency producer needs to publish transactions directly.
+For ordinary React data, the declarative `rows` prop is enough: the surface owns diffing for you. Reach for explicit row-model ownership, as both grids above do, when a high-frequency producer needs to publish transactions directly.
 
 ## Pick the connector
 
 <Tabs>
   <Tab label="Element streams">
-    Each element is a complete new row — the shape behind the grid above.
+    Each element is a complete new row, the shape behind the grid above.
 
     ```ts
     import { connectElementStream } from "@pretable/stream-adapter";
@@ -47,7 +47,7 @@ For ordinary React data, the declarative `rows` prop is enough — the surface o
 
   </Tab>
   <Tab label="Partial streams">
-    Each partial updates one fixed row ID — the shape behind the row above. Seed it first or provide `createRow`.
+    Each partial updates one fixed row ID, the shape behind the row above. Seed it first or provide `createRow`.
 
     ```ts
     import { connectPartialStream } from "@pretable/stream-adapter";

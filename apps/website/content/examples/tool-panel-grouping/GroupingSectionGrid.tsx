@@ -27,10 +27,10 @@ export function GroupingSectionGrid() {
         The Grouping pane is open on load, with rows already grouped by{" "}
         <strong>Desk</strong>. <strong>+ Add group</strong> adds{" "}
         <strong>Sector</strong> as a second level; drag a grip to reorder the
-        levels, and ✕ removes one — the strip above the header shows every
+        levels, and ✕ removes one. The strip above the header shows every
         change, because both are projections of one model. Flip{" "}
         <strong>Hide grouped columns</strong> to keep the grouped column in the
-        body, and change <strong>Market value</strong>&apos;s aggregate — its{" "}
+        body, and change <strong>Market value</strong>&apos;s aggregate: its{" "}
         <strong>Default (Sum)</strong> is the prop&apos;s choice, and{" "}
         <strong>None</strong> blanks the group row&apos;s cell without touching
         the prop.

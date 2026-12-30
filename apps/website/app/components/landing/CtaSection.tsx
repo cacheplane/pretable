@@ -13,7 +13,7 @@ export function CtaSection({
 }) {
   return (
     <Section>
-      <SectionHeading className="mb-10" lede={lede} title={title} />
+      <SectionHeading lede={lede} title={title} />
       <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3">
         <Button href="/docs/getting-started" size="lg">
           Get started

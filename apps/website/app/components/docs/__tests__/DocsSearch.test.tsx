@@ -32,7 +32,10 @@ const type = (value: string) =>
 const names = () =>
   screen.getAllByRole("option").map((el) => el.getAttribute("href"));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("DocsSearch", () => {
   it("opens on Cmd+K with the field focused, closes on Esc", async () => {
@@ -53,6 +56,16 @@ describe("DocsSearch", () => {
     await screen.findAllByRole("option");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(trigger).toHaveFocus();
+  });
+
+  it.each([
+    ["MacIntel", "⌘K"],
+    ["Win32", "Ctrl K"],
+    ["Linux x86_64", "Ctrl K"],
+  ])("shows the shortcut for %s", (platform, hint) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    const { container } = setup();
+    expect(container.querySelector("kbd")).toHaveTextContent(hint);
   });
 
   it("filters results by title match", async () => {

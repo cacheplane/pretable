@@ -28,7 +28,7 @@ export function DeepCssOverrideGrid() {
     <div>
       <p style={{ margin: "0 0 8px", fontSize: 13 }}>
         Click a cell to select it. The header is uppercased and the resize
-        handle (hover a column edge) is purple — both plain selectors, no{" "}
+        handle (hover a column edge) is purple. Both are plain selectors with no{" "}
         <code>!important</code>.
       </p>
       <div className="cascade-demo" ref={wrapperRef}>
@@ -43,7 +43,7 @@ export function DeepCssOverrideGrid() {
       <p style={{ margin: "8px 0 0", fontSize: 13 }}>
         The stylesheet above also asks the resize handle for{" "}
         <code>width: 8px</code>. Its computed width is{" "}
-        <code>{handleWidth ?? "…"}</code> — the surface writes{" "}
+        <code>{handleWidth ?? "…"}</code>: the surface writes{" "}
         <code>width: 4px</code> inline, and inline styles beat every stylesheet
         rule.
       </p>

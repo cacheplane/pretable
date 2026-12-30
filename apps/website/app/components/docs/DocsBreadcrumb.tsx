@@ -3,6 +3,16 @@ import Link from "next/link";
 import { docsNav } from "../../docs/_nav";
 import { Chevron } from "../ui/icons";
 
+const DOCS_HOME = "/docs/getting-started";
+const LINK =
+  "rounded-input text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline";
+
+const Separator = () => (
+  <li aria-hidden="true">
+    <Chevron size={14} />
+  </li>
+);
+
 export interface DocsBreadcrumbItem {
   name: string;
   path: string;
@@ -32,6 +42,10 @@ export function getDocsBreadcrumbItems({
   ];
 }
 
+/**
+ * The trail starts at Docs. Without it a section's first page would show one
+ * bare word over its title, which reads as a label rather than a trail.
+ */
 export function DocsBreadcrumb({
   path,
   title,
@@ -47,25 +61,32 @@ export function DocsBreadcrumb({
   return (
     <nav aria-label="Breadcrumb">
       <ol className="flex flex-wrap items-center gap-1.5 text-caption text-muted">
+        <li>
+          {path === DOCS_HOME ? (
+            "Docs"
+          ) : (
+            <Link className={LINK} href={DOCS_HOME}>
+              Docs
+            </Link>
+          )}
+        </li>
+        <Separator />
         {page ? (
           <>
             <li>
-              <Link
-                className="rounded-input text-muted no-underline underline-offset-[3px] hover:text-ink hover:underline"
-                href={group.path}
-              >
+              <Link className={LINK} href={group.path}>
                 {group.name}
               </Link>
             </li>
-            <li aria-hidden="true">
-              <Chevron size={14} />
-            </li>
+            <Separator />
             <li aria-current="page" className="text-ink">
               {page.name}
             </li>
           </>
         ) : (
-          <li aria-current="page">{group.name}</li>
+          <li aria-current="page" className="text-ink">
+            {group.name}
+          </li>
         )}
       </ol>
     </nav>

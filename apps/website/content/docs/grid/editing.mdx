@@ -234,12 +234,12 @@ promise from `onRowChange` to wait for an asynchronous save:
 | ------------- | -------------------------------------------------------------------- |
 | `rowId`       | stable ID of the edited row                                          |
 | `columnId`    | exact ID of the edited column                                        |
-| `value`       | committed value — see the note below on how precisely it's typed     |
+| `value`       | committed value; see the note below on how precisely it's typed      |
 | `previousRow` | immutable row captured when editing began                            |
 | `row`         | complete proposed row                                                |
 | `changes`     | partial row patch produced by the column's direct or computed setter |
 
-How precisely `value` is typed depends on how you declare your columns. A column that declares an `accessor` carries its exact value type through, so `value` is correlated to `columnId` — narrow on `columnId` and `value` narrows with it. A column without one — the plain `PretableColumn<TRow>` shape used throughout these docs — has no static value type to carry, so `value` is `unknown` and you check it yourself:
+How precisely `value` is typed depends on how you declare your columns. A column that declares an `accessor` carries its exact value type through, so `value` is correlated to `columnId`: narrow on `columnId` and `value` narrows with it. A column without one (the plain `PretableColumn<TRow>` shape used throughout these docs) has no static value type to carry, so `value` is `unknown` and you check it yourself:
 
 ```tsx
 onRowChange={({ columnId, value }) => {
@@ -263,7 +263,7 @@ const columns: PretableColumn<Person>[] = [
   {
     id: "email",
     header: "Email",
-    // gate per cell — sync or async (return a Promise<boolean>)
+    // gate per cell, sync or async (return a Promise<boolean>)
     editable: ({ row }) => row.status !== "locked",
   },
 ];
@@ -278,18 +278,18 @@ established editor open with an error; retry checks permission again. See
 
 ## Typed editors
 
-`column.type` — the same field that picks the [filter](/docs/grid/filtering) operator family — also selects the built-in editor:
+`column.type`, the same field that picks the [filter](/docs/grid/filtering) operator family, also selects the built-in editor:
 
-| `type`                  | Editor                                                             |
-| ----------------------- | ------------------------------------------------------------------ |
-| `"text"` (default)      | single-line text input                                             |
-| `"text"` + `wrap: true` | auto-growing multi-line textarea                                   |
-| `"number"`              | right-aligned decimal input with steppers                          |
-| `"boolean"`             | in-cell checkbox — toggles and commits directly, no editor popover |
-| `"enum"` + `options`    | strict combobox with a typeahead-filtered option list              |
-| `"date"`                | strict `YYYY-MM-DD` field with a month-grid calendar popover       |
+| `type`                  | Editor                                                                |
+| ----------------------- | --------------------------------------------------------------------- |
+| `"text"` (default)      | single-line text input                                                |
+| `"text"` + `wrap: true` | auto-growing multi-line textarea                                      |
+| `"number"`              | right-aligned decimal input with steppers                             |
+| `"boolean"`             | in-cell checkbox that toggles and commits directly, no editor popover |
+| `"enum"` + `options`    | strict combobox with a typeahead-filtered option list                 |
+| `"date"`                | strict `YYYY-MM-DD` field with a month-grid calendar popover          |
 
-An `enum` column **without** `options` falls back to the plain text editor — with no options to pick from there is nothing to be strict about.
+An `enum` column **without** `options` falls back to the plain text editor: with no options to pick from there is nothing to be strict about.
 
 ```tsx
 const columns: PretableColumn<Task>[] = [
@@ -334,19 +334,19 @@ A `wrap: true` text column edits in a textarea that auto-grows with the draft. `
 
 ### Numbers
 
-`type: "number"` opens a right-aligned decimal input. `ArrowUp` / `ArrowDown` step the draft by `column.step` (default `1`), and a pair of clickable stepper buttons does the same — stepping edits the draft, it never commits. On commit, built-in parsing runs before your `validate`: a non-numeric draft is rejected with an inline **"Not a number"** and the editor stays open; an empty draft commits `null`.
+`type: "number"` opens a right-aligned decimal input. `ArrowUp` / `ArrowDown` step the draft by `column.step` (default `1`), and a pair of clickable stepper buttons does the same; stepping edits the draft, it never commits. On commit, built-in parsing runs before your `validate`: a non-numeric draft is rejected with an inline **"Not a number"** and the editor stays open; an empty draft commits `null`.
 
 <Example id="editor-number" />
 
 ### Booleans
 
-`type: "boolean"` cells never open an editor. The cell renders a checkbox that toggles and commits immediately — click it, or press `Enter` or `Space` on the focused cell — through the same async lifecycle as every other edit: an async `editable` still gates it, `validate` and `onRowChange` still await, and while the commit is in flight the control dims and disables. `F2` and type-to-replace don't apply (there's no draft to seed), and non-editable boolean columns render the same checkbox disabled.
+`type: "boolean"` cells never open an editor. The cell renders a checkbox that toggles and commits immediately (click it, or press `Enter` or `Space` on the focused cell) through the same async lifecycle as every other edit: an async `editable` still gates it, `validate` and `onRowChange` still await, and while the commit is in flight the control dims and disables. `F2` and type-to-replace don't apply (there's no draft to seed), and non-editable boolean columns render the same checkbox disabled.
 
-When a boolean commit fails — `validate` returned a string, or `onRowChange` threw — the cell shows the inline error just like the field editors do. Click the checkbox again to retry the toggle, or press `Escape` to cancel the failed edit.
+When a boolean commit fails (`validate` returned a string, or `onRowChange` threw), the cell shows the inline error just like the field editors do. Click the checkbox again to retry the toggle, or press `Escape` to cancel the failed edit.
 
-Non-boolean cell values are **coerced**, by the same rule the [boolean filter](/docs/grid/filtering) uses: `"true"` / `1` / `"1"` are checked, `"false"` / `0` / `"0"` are unchecked, and anything else falls back to plain truthiness. So a cell holding `1` renders checked, matches the **True** filter, and toggles to `false`. Storing real booleans is still the better idea — a commit always writes one, so the first edit converts the cell anyway.
+Non-boolean cell values are **coerced**, by the same rule the [boolean filter](/docs/grid/filtering) uses: `"true"` / `1` / `"1"` are checked, `"false"` / `0` / `"0"` are unchecked, and anything else falls back to plain truthiness. So a cell holding `1` renders checked, matches the **True** filter, and toggles to `false`. Storing real booleans is still the better idea: a commit always writes one, so the first edit converts the cell anyway.
 
-A boolean column may declare `options` to **relabel** its two states — `[{ value: "true", label: "Yes" }, { value: "false", label: "No" }]` — but the values must stay `"true"` and `"false"`. Matching happens on the coerced boolean, which is only ever one of those two strings, so an option carrying any other `value` would render in the filter checklist and then match no rows.
+A boolean column may declare `options` to **relabel** its two states (`[{ value: "true", label: "Yes" }, { value: "false", label: "No" }]`), but the values must stay `"true"` and `"false"`. Matching happens on the coerced boolean, which is only ever one of those two strings, so an option carrying any other `value` would render in the filter checklist and then match no rows.
 
 <Example id="editor-boolean" />
 
@@ -365,13 +365,13 @@ as text for an explicit selection, or the typed query for text entry.
 
 For a creatable or multi-select control, use [`renderEditor`](#custom-editors).
 
-An `enum` column with **no** `options` gets the plain text editor and no strictness — the draft commits as typed.
+An `enum` column with **no** `options` gets the plain text editor and no strictness; the draft commits as typed.
 
 <Example id="editor-enum" />
 
 ### Dates
 
-`type: "date"` opens a strict `YYYY-MM-DD` text field with a month-grid calendar in a popover anchored to the cell. The calendar starts weeks on **Monday**, marks today and the currently highlighted day, and dims days from the neighbouring months. A commit always produces the canonical string `YYYY-MM-DD` (or `null`) — the same shape the [date filter](/docs/grid/filtering) operators compare against.
+`type: "date"` opens a strict `YYYY-MM-DD` text field with a month-grid calendar in a popover anchored to the cell. The calendar starts weeks on **Monday**, marks today and the currently highlighted day, and dims days from the neighbouring months. A commit always produces the canonical string `YYYY-MM-DD` (or `null`), the same shape the [date filter](/docs/grid/filtering) operators compare against.
 
 - **Strict ISO only after trimming.** Surrounding whitespace in user-entered text is removed before validation. Locale formats (`08/06/2026`), unpadded parts (`2026-8-6`), and calendar overflow (`2026-02-30`, `2026-13-01`) are rejected on commit with an inline **"Use YYYY-MM-DD"**, and the editor stays open. Leap days are checked properly: `2024-02-29` is accepted, `2026-02-29` is not.
 - **An empty or whitespace-only field commits `null`.** Clearing the field is how you clear a date cell.
@@ -417,18 +417,18 @@ normalized automatically.
   formatting](/docs/grid/date-formatting#migration).
 </Callout>
 
-The built-in editor does not support time-of-day, date ranges, `min`/`max` bounds, and a configurable week start. Reach for [`renderEditor`](#custom-editors) — paired with `parseEditValue` and `formatEditValue` — when you need any of them.
+The built-in editor does not support time-of-day, date ranges, `min`/`max` bounds, and a configurable week start. Reach for [`renderEditor`](#custom-editors) (paired with `parseEditValue` and `formatEditValue`) when you need any of them.
 
 ### Overriding the built-ins
 
 Two column hooks take precedence over the typed defaults:
 
-- **`renderEditor` replaces the built-in editor** for any column that opens one — text, multi-line, number, the enum combobox, and the date calendar. It does **not** apply to `type: "boolean"`: boolean cells toggle in place and never open an editor, so there is nothing for `renderEditor` to render.
-- **`parseEditValue` replaces the built-in type parsing entirely** — supply it on a number column and the "Not a number" guard and empty-commits-`null` behavior are yours to reimplement.
+- **`renderEditor` replaces the built-in editor** for any column that opens one: text, multi-line, number, the enum combobox, and the date calendar. It does **not** apply to `type: "boolean"`: boolean cells toggle in place and never open an editor, so there is nothing for `renderEditor` to render.
+- **`parseEditValue` replaces the built-in type parsing entirely**. Supply it on a number column and the "Not a number" guard and empty-commits-`null` behavior are yours to reimplement.
 
 ## Validating
 
-`validate` runs on commit, before `onRowChange`. Return `true` to accept, or a **string** to reject — the string becomes the validation message and the cell stays in edit mode so the user can fix it. It can be sync or async:
+`validate` runs on commit, before `onRowChange`. Return `true` to accept, or a **string** to reject; the string becomes the validation message and the cell stays in edit mode so the user can fix it. It can be sync or async:
 
 ```tsx
 const columns: PretableColumn<Person>[] = [
@@ -448,7 +448,7 @@ const columns: PretableColumn<Person>[] = [
 
 `validate(value, input)` receives the parsed value and the same `PretableEditInput`. A returned string keeps the edit open with `snapshot.editing.error` set to that message; a `Promise<true | string>` lets you validate against a server. Commit only proceeds to `onRowChange` once validation passes.
 
-On a [typed column](#typed-editors), built-in parsing runs first: by the time `validate` sees the value, a `number` column has already rejected non-numeric drafts ("Not a number") and turned an empty draft into `null`, an `enum` column with `options` has resolved the typed label to that option's `value` (rejecting unmatched or ambiguous text), and a `date` column has rejected anything that isn't a real `YYYY-MM-DD` day ("Use YYYY-MM-DD") — so `validate` is for domain rules, not parsing.
+On a [typed column](#typed-editors), built-in parsing runs first: by the time `validate` sees the value, a `number` column has already rejected non-numeric drafts ("Not a number") and turned an empty draft into `null`, an `enum` column with `options` has resolved the typed label to that option's `value` (rejecting unmatched or ambiguous text), and a `date` column has rejected anything that isn't a real `YYYY-MM-DD` day ("Use YYYY-MM-DD"), so `validate` is for domain rules, not parsing.
 
 ## Custom editors
 
@@ -484,7 +484,7 @@ const columns: PretableColumn<Task>[] = [
 ];
 ```
 
-`renderEditor` receives a `PretableEditorInput` — the edit input (`rowId`, `columnId`, `row`, `column`, `value`) plus the live draft controls:
+`renderEditor` receives a `PretableEditorInput`, the edit input (`rowId`, `columnId`, `row`, `column`, `value`) plus the live draft controls:
 
 | Field              | Type                                           | Notes                                                                                      |
 | ------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -498,7 +498,7 @@ const columns: PretableColumn<Task>[] = [
 
 `parseEditValue(raw, input)` turns the editor's string draft into the value handed to `validate` and `onRowChange`, replacing the built-in type parsing entirely. It may return the value or a promise of that value; the editor stays in `validating` until parsing completes. `formatEditValue(value, input)` produces the initial string shown when the editor opens. Supply both when your stored value isn't a plain string (an application-owned instant `Date`, an enum) so the custom edit round-trip stays type-correct. For an instant, the application must choose its calendar-zone projection; these hooks do not make the value eligible for built-in date processing.
 
-`renderEditor` wins over the built-in editor for every column that opens one. The exception is `type: "boolean"` — boolean cells [toggle in place](#booleans) and never open an editor, so `renderEditor` is ignored there.
+`renderEditor` wins over the built-in editor for every column that opens one. The exception is `type: "boolean"`; boolean cells [toggle in place](#booleans) and never open an editor, so `renderEditor` is ignored there.
 
 ## Lifecycle
 
@@ -514,7 +514,7 @@ A commit is **pessimistic**: the grid keeps showing the draft while the work run
 
 When `validate` returns a string the edit returns to `editing` with `snapshot.editing.error` set to that message. When `onRowChange` throws or rejects, the edit enters `error` (it does **not** clear) so you can surface the failure and let the user retry or cancel.
 
-For most apps the default editor handles all of this and you never touch the phases directly. For custom editing UI with the [headless engine](/docs/headless), read `grid.getState().editing` — `{ rowId, columnId, draft, status, error? }` — to drive your own in-cell editor or status affordance:
+For most apps the default editor handles all of this and you never touch the phases directly. For custom editing UI with the [headless engine](/docs/headless), read `grid.getState().editing` (`{ rowId, columnId, draft, status, error? }`) to drive your own in-cell editor or status affordance:
 
 ```tsx
 const { editing } = grid.getState();
@@ -526,22 +526,22 @@ if (editing?.status === "saving") {
 <Callout type="note">
   The engine's edit transitions (`beginEdit`, `markEditSaving`, …) are advanced,
   headless-only primitives. In the controlled `<Pretable>` / `<PretableSurface>`
-  path you don't call them — `onRowChange`, the column hooks, and the keyboard drive
+  path you don't call them; `onRowChange`, the column hooks, and the keyboard drive
   the lifecycle for you.
 </Callout>
 
 ## Default editor behavior
 
-The built-in editors handle commit, errors, and pending state for you — no wiring required:
+The built-in editors handle commit, errors, and pending state for you, no wiring required:
 
 - **Blur commits in place.** Clicking away from an open editor commits the current draft without moving focus. (`Enter` and `Tab` commit _and_ move; blur commits and stays put.) The [date editor](#dates) reverts an unparseable date on blur. The [enum combobox](#enums) keeps ambiguous or unmatched text open with a validation error.
 - **Failures keep an established editor open.** A returned validation message or a thrown/rejected permission, parser, validation, or save callback leaves the draft available with an inline error. Press `Enter` to retry or `Escape` to cancel. After a failed permission check, retry checks permission again before parsing or saving; a denied check closes the edit without a write. A failure before an editor can be established, such as an initial formatter throwing, leaves no active edit and emits a diagnostic.
 - **Pending work locks the draft and commit path.** During `checking`, `validating`, and `saving`, the field is read-only and marked `aria-busy="true"`. Additional commit requests and `setDraft` writes are ignored, including requests from a custom editor. Parsing also runs under this protection, so a reentrant callback cannot dispatch a second save or change the draft being saved.
 - **Cancellation retires the session.** Late callback results cannot reopen a cancelled editor, alter its replacement, or move focus. Cancellation cannot undo a write already dispatched to your application; handle transaction rollback in the application if needed.
 
-[Boolean cells](#booleans) have no field: pending renders as a dimmed, disabled checkbox, and a failed commit shows the same inline error on the cell — click to retry, `Escape` to cancel.
+[Boolean cells](#booleans) have no field: pending renders as a dimmed, disabled checkbox, and a failed commit shows the same inline error on the cell: click to retry, `Escape` to cancel.
 
-For custom styling, two DOM hooks are exposed: the editing cell carries `data-pretable-edit-status` (the current [lifecycle phase](#lifecycle)), and the inline error element carries `data-pretable-edit-error`. The `@pretable/ui` skin styles both — the field outline turns `--pretable-text-error` while invalid, and the message renders in the same color.
+For custom styling, two DOM hooks are exposed: the editing cell carries `data-pretable-edit-status` (the current [lifecycle phase](#lifecycle)), and the inline error element carries `data-pretable-edit-error`. The `@pretable/ui` skin styles both: the field outline turns `--pretable-text-error` while invalid, and the message renders in the same color.
 
 ## Keyboard
 
@@ -552,15 +552,15 @@ Editing reuses the focused cell from the [selection](/docs/grid/selection) model
 | `Enter` / `F2`         | cell focused         | begin editing the focused cell                                         |
 | Double-click           | on an editable cell  | begin editing that cell                                                |
 | Any printable char     | cell focused         | begin editing, seeding the draft with that character (type-to-replace) |
-| `Enter` / `Space`      | boolean cell focused | toggle the checkbox and commit — no editor opens                       |
+| `Enter` / `Space`      | boolean cell focused | toggle the checkbox and commit; no editor opens                        |
 | `Enter`                | editing              | commit, then move focus **down**; Shift reverses to **up**             |
 | `Cmd`/`Ctrl` + `Enter` | editing (multi-line) | commit, then move focus **down** (plain `Enter` inserts a newline)     |
 | `Tab`                  | editing              | commit, then move focus **right**; Shift reverses to **left**          |
 | Arrow keys             | editing (date)       | up/down enter calendar navigation; arrows then move the cursor         |
 | `PageUp` / `PageDown`  | editing (date)       | move the calendar back / forward a month                               |
-| `Escape`               | editing              | cancel — discard the draft, restore the cell                           |
+| `Escape`               | editing              | cancel: discard the draft, restore the cell                            |
 
-Editing shortcuts apply to editable cells; otherwise the normal grid keyboard behavior applies. Editable [boolean columns](#booleans) never open an editor: `Enter` and `Space` toggle in place, `F2` and type-to-replace do nothing, and `Escape` cancels a failed toggle. While an editor is open it owns keystrokes; `Enter`, `Tab`, and `Escape` are handled by the editor and don't fall through to grid navigation — as are `ArrowUp` / `ArrowDown` in the [number](#numbers) and [enum](#enums) editors, and calendar navigation keys in the [date](#dates) editor.
+Editing shortcuts apply to editable cells; otherwise the normal grid keyboard behavior applies. Editable [boolean columns](#booleans) never open an editor: `Enter` and `Space` toggle in place, `F2` and type-to-replace do nothing, and `Escape` cancels a failed toggle. While an editor is open it owns keystrokes; `Enter`, `Tab`, and `Escape` are handled by the editor and don't fall through to grid navigation, as are `ArrowUp` / `ArrowDown` in the [number](#numbers) and [enum](#enums) editors, and calendar navigation keys in the [date](#dates) editor.
 
 IME composition takes precedence over built-in editor and grid commands.
 Enter, Escape, Tab, and arrow events during composition retain browser behavior
@@ -569,9 +569,9 @@ preserve composition behavior in their own key handlers.
 
 ## See also
 
-- [Components](/docs/grid/components) — replace built-in fields and action buttons.
-- [Filtering](/docs/grid/filtering) — the same `column.type` picks the filter operator family.
-- [Selection](/docs/grid/selection) — focus is the cell editing begins on.
-- [Keyboard](/docs/grid/keyboard) — the full keyboard contract.
-- [Headless engine](/docs/headless) — read `snapshot.editing` to build your own editor.
-- [API reference](/docs/grid/api-reference) — `PretableEditInput`, `PretableEditorInput`, `PretableEditState`, `PretableEditStatus` types.
+- [Components](/docs/grid/components): replace built-in fields and action buttons.
+- [Filtering](/docs/grid/filtering): the same `column.type` picks the filter operator family.
+- [Selection](/docs/grid/selection): focus is the cell editing begins on.
+- [Keyboard](/docs/grid/keyboard): the full keyboard contract.
+- [Headless engine](/docs/headless): read `snapshot.editing` to build your own editor.
+- [API reference](/docs/grid/api-reference): `PretableEditInput`, `PretableEditorInput`, `PretableEditState`, `PretableEditStatus` types.

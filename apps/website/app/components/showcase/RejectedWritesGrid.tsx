@@ -12,8 +12,16 @@ import {
   makePositionColumns,
   type Position,
 } from "./rejectedWritesData";
-import { SHOWCASE_GRID_HEIGHT, SHOWCASE_STAGE_HEIGHT } from "./stage";
+import { GridPlaceholder } from "./GridPlaceholder";
+import { PlaybackButton } from "./PlaybackButton";
+import {
+  MOUNT_AHEAD,
+  SHOWCASE_GRID_HEIGHT,
+  SHOWCASE_STAGE_HEIGHT,
+  STAGE_FOOTER,
+} from "./stage";
 import { useInView } from "./useInView";
+import { prefersReducedMotion } from "./useStepLoop";
 
 /**
  * The fault itself. The rest of the message is advice for a console, and long
@@ -23,14 +31,13 @@ const firstSentence = (message: string) =>
   message.replace(/^\[pretable\] /, "").replace(/\. .*$/s, ".");
 
 /** Holds two wrapped lines on a phone, so the live controls fit in its place. */
-const CONTROLS =
-  "mt-3 flex min-h-23 flex-wrap items-center justify-between gap-x-4 gap-y-2 md:min-h-11";
+const CONTROLS = cx(STAGE_FOOTER, "max-md:min-h-23");
 
 export function RejectedWritesGrid(props: {
   tickMs?: number;
   healMs?: number;
 }) {
-  const [mountRef, inView] = useInView<HTMLDivElement>();
+  const [mountRef, inView] = useInView<HTMLDivElement>(MOUNT_AHEAD);
   return (
     <div className="min-w-0" ref={mountRef}>
       {inView ? (
@@ -40,7 +47,9 @@ export function RejectedWritesGrid(props: {
         />
       ) : (
         <>
-          <DemoStage height={SHOWCASE_STAGE_HEIGHT} />
+          <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
+            <GridPlaceholder />
+          </DemoStage>
           <div aria-hidden className={CONTROLS} />
         </>
       )}
@@ -76,34 +85,38 @@ function RejectedWritesGridLive({
     rows: cleanPage(1),
   }));
   const [rejected, setRejected] = useState<PretableRejectedWrites | null>(null);
+  // Reduced motion opens paused. Every control still works from there.
+  const [paused, setPaused] = useState(prefersReducedMotion);
   const corruptArmed = useRef(false);
   const corruptVariant = useRef(0);
 
   const diverged = rejected?.rows != null;
 
-  /* The stream: one page per tick, paused while diverged. The arm flag is
-   * consumed OUTSIDE the state updater so the updater stays pure (StrictMode
-   * may invoke it twice). */
+  /* One page. The arm flag is consumed OUTSIDE the state updater so the updater
+   * stays pure (StrictMode may invoke it twice). */
+  const sendPage = useCallback(() => {
+    const sendCorrupt = corruptArmed.current;
+    corruptArmed.current = false;
+    const variant = corruptVariant.current;
+    if (sendCorrupt) corruptVariant.current += 1;
+    setStream((current) => {
+      const next = current.sentTick + 1;
+      return sendCorrupt
+        ? {
+            sentTick: next,
+            landedTick: current.landedTick,
+            rows: corruptPage(next, variant),
+          }
+        : { sentTick: next, landedTick: next, rows: cleanPage(next) };
+    });
+  }, []);
+
+  /* The stream: one page per tick, stopped while diverged or paused. */
   useEffect(() => {
-    if (diverged) return;
-    const interval = setInterval(() => {
-      const sendCorrupt = corruptArmed.current;
-      corruptArmed.current = false;
-      const variant = corruptVariant.current;
-      if (sendCorrupt) corruptVariant.current += 1;
-      setStream((current) => {
-        const next = current.sentTick + 1;
-        return sendCorrupt
-          ? {
-              sentTick: next,
-              landedTick: current.landedTick,
-              rows: corruptPage(next, variant),
-            }
-          : { sentTick: next, landedTick: next, rows: cleanPage(next) };
-      });
-    }, tickMs);
+    if (diverged || paused) return;
+    const interval = setInterval(sendPage, tickMs);
     return () => clearInterval(interval);
-  }, [diverged, tickMs]);
+  }, [diverged, paused, sendPage, tickMs]);
 
   const refetch = useCallback(() => {
     setStream((current) => {
@@ -122,6 +135,7 @@ function RejectedWritesGridLive({
   const corrupt = () => {
     if (diverged) return;
     corruptArmed.current = true;
+    if (paused) sendPage(); // No tick is coming to carry it.
   };
 
   const gridTick = diverged ? stream.landedTick : stream.sentTick;
@@ -159,22 +173,37 @@ function RejectedWritesGridLive({
         ) : null}
       </DemoStage>
       <div className={CONTROLS}>
-        <p
-          className="text-caption text-muted tabular-nums"
-          data-testid="rw-status"
-        >
-          Server sent tick{" "}
-          <strong className="font-semibold text-ink" data-testid="rw-sent-tick">
-            {stream.sentTick}
-          </strong>
-          , grid shows tick{" "}
-          <strong
-            className={cx("font-semibold", diverged ? "text-warn" : "text-ink")}
-            data-testid="rw-grid-tick"
+        <div className="flex min-w-0 items-center">
+          {/* Pulled out by its own padding, so the glyph meets the stage edge. */}
+          <PlaybackButton
+            className="-ml-3.5"
+            onToggle={() => setPaused((was) => !was)}
+            paused={paused}
+            subject="positions"
+          />
+          <p
+            className="text-caption text-muted tabular-nums"
+            data-testid="rw-status"
           >
-            {gridTick}
-          </strong>
-        </p>
+            Server sent tick{" "}
+            <strong
+              className="font-semibold text-ink"
+              data-testid="rw-sent-tick"
+            >
+              {stream.sentTick}
+            </strong>
+            , grid shows tick{" "}
+            <strong
+              className={cx(
+                "font-semibold",
+                diverged ? "text-warn" : "text-ink",
+              )}
+              data-testid="rw-grid-tick"
+            >
+              {gridTick}
+            </strong>
+          </p>
+        </div>
         <Button
           data-testid="rw-corrupt"
           disabled={diverged}

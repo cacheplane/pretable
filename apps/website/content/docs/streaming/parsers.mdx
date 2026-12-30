@@ -12,7 +12,7 @@ The grid below builds its `AsyncIterable<ChatRow>` with a hand-written generator
 
 ## `parseElementStream<TRow>(stream)`
 
-Source emits a streaming JSON array. The parser yields each element as it parses — you don't wait for the array to close.
+Source emits a streaming JSON array. The parser yields each element as it parses, so you don't wait for the array to close.
 
 ```ts
 import { parseElementStream } from "@pretable/stream-adapter";

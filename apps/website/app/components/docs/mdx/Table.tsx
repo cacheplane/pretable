@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { cx } from "../../ui/cx";
 import { ScrollRegion } from "./ScrollRegion";
 
 type Parent = ReactElement<{ children?: ReactNode; [prop: string]: unknown }>;
@@ -27,9 +28,10 @@ const rowsOf = (section: Parent | undefined): Parent[] =>
 /**
  * A Markdown table in a scroll region.
  *
- * Every body cell carries its column's heading as `data-label`, which is what
- * API reference pages print beside the value when a phone stacks the row (see
- * `[data-api-reference]` in docs-content.css). Stacking sets `display` on table
+ * On a phone, a table of three or more columns stacks: each row becomes a block
+ * and each value sits beside its column's heading, which every body cell
+ * carries as `data-label`. API reference pages stack every table. See
+ * `.docs-table-stack` in docs-content.css. Stacking sets `display` on table
  * elements, and browsers drop table semantics when that happens, so the roles
  * are written out.
  */
@@ -42,7 +44,7 @@ export function Table({ children }: { children?: ReactNode }) {
 
   return (
     <ScrollRegion
-      className="docs-table"
+      className={cx("docs-table", labels.length > 2 && "docs-table-stack")}
       label={`Table: ${labels.filter(Boolean).join(", ")}`}
     >
       <table role="table">

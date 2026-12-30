@@ -100,7 +100,7 @@ export function SiteMenu({ pathname }: { pathname: string | null }) {
                           <Link
                             aria-current={active ? "page" : undefined}
                             className={cx(
-                              "my-1 -ml-3 flex min-h-12 items-center rounded-menu px-3 text-card-title no-underline",
+                              "-mx-3 my-1 flex min-h-12 items-center rounded-menu px-3 text-card-title no-underline",
                               active
                                 ? "bg-accent-tint text-ink"
                                 : "text-ink hover:bg-surface",

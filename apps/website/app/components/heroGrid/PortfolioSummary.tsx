@@ -24,6 +24,8 @@ const SECTOR_FILL: Record<string, string> = {
 };
 const OTHER_FILL = "var(--pt-rule-strong)";
 const MAX_ALERTS = 2;
+/** The largest ones fit beside the figures at every width. The bar has all. */
+const MAX_SECTORS = 3;
 
 function buildModel(rows: readonly PositionRow[]) {
   const nav = rows.reduce((s, r) => s + r.mktValue, 0);
@@ -64,7 +66,7 @@ export function PortfolioSummary({
   return (
     <aside
       aria-label="Portfolio summary"
-      className="grid h-[68px] grid-cols-2 gap-x-6 overflow-hidden px-3 pt-4 text-caption md:h-[84px] md:grid-cols-[auto_auto_1fr] md:gap-x-8 lg:grid-cols-[auto_auto_1fr_1fr] lg:gap-x-10"
+      className="grid h-[68px] grid-cols-2 gap-x-6 overflow-hidden px-4 pt-4 text-caption md:h-[84px] md:grid-cols-[auto_auto_1fr] md:gap-x-8 lg:grid-cols-[auto_auto_3fr_2fr] lg:gap-x-10"
     >
       <div className="md:min-w-24">
         <p className="text-muted">Net asset value</p>
@@ -99,6 +101,7 @@ export function PortfolioSummary({
         </div>
         <p className="mt-1.5 truncate text-muted">
           {model.sectors
+            .slice(0, MAX_SECTORS)
             .map(({ name, pct }) => `${name} ${pct.toFixed(0)}%`)
             .join(", ")}
         </p>

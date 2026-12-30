@@ -32,16 +32,15 @@ function tickAllowed(rate: TickRate, index: number): boolean {
   return true;
 }
 
-export function createPortfolioReplay(
-  options: PortfolioReplayOptions,
-): PortfolioReplay {
-  let rate: TickRate = options.ratePerSec;
-  let playing = options.isPlaying;
-  let disposed = false;
+interface Recording {
+  /** Text chunks that spell out the opening book. */
+  phase1Deltas: string[];
+  /** Ticks, commentary and flags, in time order. */
+  phase2Events: Phase2Event[];
+}
 
-  const lines = options.recording
-    .split("\n")
-    .filter((l) => l.trim().length > 0);
+function parseRecording(recording: string): Recording {
+  const lines = recording.split("\n").filter((l) => l.trim().length > 0);
   const phase1Deltas: string[] = [];
   const phase2Events: Phase2Event[] = [];
 
@@ -78,6 +77,32 @@ export function createPortfolioReplay(
     }
   }
   phase2Events.sort((a, b) => a.t - b.t);
+  return { phase1Deltas, phase2Events };
+}
+
+/** The book as the recording leaves it: every price, note and flag in place. */
+export function settleRecording(
+  recording: string,
+  opening: readonly PositionRow[],
+): PositionRow[] {
+  const byId = new Map(opening.map((row) => [row.id, row]));
+  for (const { patches } of parseRecording(recording).phase2Events) {
+    for (const patch of patches) {
+      const row = byId.get(patch.id);
+      if (row) byId.set(patch.id, { ...row, ...patch });
+    }
+  }
+  return [...byId.values()];
+}
+
+export function createPortfolioReplay(
+  options: PortfolioReplayOptions,
+): PortfolioReplay {
+  let rate: TickRate = options.ratePerSec;
+  let playing = options.isPlaying;
+  let disposed = false;
+
+  const { phase1Deltas, phase2Events } = parseRecording(options.recording);
   const lastT =
     phase2Events.length > 0 ? phase2Events[phase2Events.length - 1].t : 0;
   const loopDuration = lastT + 3;

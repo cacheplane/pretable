@@ -14,7 +14,7 @@ export default function NotFound() {
     <main>
       <Container className="py-24 text-center md:py-40">
         <h1 className="text-h1">Page not found</h1>
-        <p className="mx-auto mt-6 max-w-[52ch] text-lede text-pretty text-muted">
+        <p className="mx-auto mt-6 max-w-[52ch] text-lede text-balance text-muted">
           There is no page at this address. Try the docs, or start from the home
           page.
         </p>

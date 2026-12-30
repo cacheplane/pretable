@@ -6,6 +6,7 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -28,6 +29,8 @@ export interface ExampleShellProps {
   title: string;
   description: string;
   height: number;
+  /** `height` below 768px. See `ExampleMeta.compactHeight`. */
+  compactHeight?: number;
   files: readonly ShellFile[];
   agentMarkdown: string;
   mdHref: string;
@@ -62,20 +65,21 @@ function nextTabIndex(current: number, count: number, key: NavKey): number {
 
 const tabClass = (selected: boolean) =>
   cx(
-    "min-h-11 shrink-0 cursor-pointer rounded-pill px-4 whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
+    "min-h-11 shrink-0 cursor-pointer rounded-pill px-2.5 whitespace-nowrap md:px-4 transition-colors duration-150 focus-visible:-outline-offset-2 lg:min-h-9",
     selected
       ? "bg-accent-tint text-ink"
       : "text-muted hover:bg-surface-hover hover:text-ink",
   );
 
 const ACTION_CLASS =
-  "inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-pill px-3 whitespace-nowrap text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:-outline-offset-2 lg:min-h-9";
+  "inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-pill px-2 whitespace-nowrap text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:-outline-offset-2 md:px-3 lg:min-h-9";
 
 export function ExampleShell({
   id,
   title,
   description,
   height,
+  compactHeight,
   files,
   agentMarkdown,
   mdHref,
@@ -139,6 +143,7 @@ export function ExampleShell({
   // `expanded` term keeps the control in place for as long as the reader is
   // looking at the expanded pane.
   const truncatable = overflowing || expanded;
+  const grown = view === "code" && expanded && naturalHeight > 0;
 
   useEffect(() => {
     return () => {
@@ -234,11 +239,11 @@ export function ExampleShell({
         <p className="mt-1 text-caption text-muted">{description}</p>
       </figcaption>
 
-      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-rule px-1.5 py-2 text-caption font-medium md:px-3.5">
+      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-rule py-2 pr-2 pl-1.5 text-caption font-medium md:pr-3 md:pl-2">
         <div
           role="tablist"
           aria-label="Example view"
-          className="flex shrink-0 gap-1"
+          className="flex shrink-0 md:gap-1"
         >
           {hasDemo && (
             <button
@@ -333,7 +338,7 @@ export function ExampleShell({
         <div
           role="tablist"
           aria-label="Example files"
-          className="flex flex-nowrap gap-1 overflow-x-auto px-1.5 py-2 font-mono text-[13px] md:px-3.5"
+          className="flex flex-nowrap gap-1 overflow-x-auto px-1.5 py-2 font-mono text-[13px] md:px-2"
         >
           {files.map((f, i) => (
             <button
@@ -378,6 +383,11 @@ export function ExampleShell({
       <div
         data-example-pane
         ref={previewPaneRef}
+        // docs-content.css reads the property on phones. It goes while the pane
+        // is expanded, which sets its own height.
+        data-compact-height={
+          compactHeight != null && !grown ? compactHeight : undefined
+        }
         className="relative overflow-hidden"
         // Fixed at `height` by default — toggling Preview/Code must never
         // shift the page. The one exception is a deliberate reader action:
@@ -385,12 +395,13 @@ export function ExampleShell({
         // via `naturalHeight` (measured by CodeSurface below), only while
         // that pane is both active and expanded. Leaving Code, or switching
         // files, drops back to `height` (see `selectFile`/`selectView`).
-        style={{
-          height:
-            view === "code" && expanded && naturalHeight > 0
-              ? naturalHeight
-              : height,
-        }}
+        style={
+          {
+            height: grown ? naturalHeight : height,
+            "--example-compact-height":
+              compactHeight == null ? undefined : `${compactHeight}px`,
+          } as CSSProperties
+        }
       >
         {hasDemo && (
           <div

@@ -29,10 +29,14 @@ import {
 import { isDeskRejected } from "./heroGrid/qty-edit";
 import { planQtyPaste, type PasteSummary } from "./heroGrid/qty-paste";
 import { PORTFOLIO_RECORDING } from "./heroGrid/recordings/portfolio";
-import { createPortfolioReplay } from "./heroGrid/replay-engine";
+import {
+  createPortfolioReplay,
+  settleRecording,
+} from "./heroGrid/replay-engine";
 import { PortfolioSummary } from "./heroGrid/PortfolioSummary";
 import { startingPositions } from "./heroGrid/roster";
 import type { PositionRow } from "./heroGrid/types";
+import { prefersReducedMotion } from "./showcase/useStepLoop";
 import { DemoStage, Panel } from "./ui/Panel";
 
 type HeroSurfaceGrid = PretableSurfaceGrid<
@@ -52,7 +56,8 @@ const INITIAL_VIEWPORT_HEIGHT = 520;
 const PASTE_SUMMARY_MS = 5000;
 
 export function HeroGrid() {
-  const { ratePerSec, isPlaying, setIsOnScreen } = useControlState();
+  const { ratePerSec, isPlaying, setIsOnScreen, setIsPaused } =
+    useControlState();
   const [rows, setRows] = useState<PositionRow[]>([]);
   const replayRef = useRef<ReturnType<typeof createPortfolioReplay> | null>(
     null,
@@ -139,15 +144,16 @@ export function HeroGrid() {
   }, [setIsOnScreen]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const reduce =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const reduce = prefersReducedMotion();
     if (reduce) {
-      // No streaming for reduced-motion users — show a settled snapshot of the
-      // book so the hero isn't blank. One-time seed: it can't be a lazy
+      // Reduced motion opens paused on the finished book, notes and all. The
+      // replay below still starts, so the pause button can resume it: the rows
+      // it adds are already here. One-time seed: it can't be a lazy
       // useState initializer because the media query is client-only and would
       // hydration-mismatch the server's empty render.
-      const settled = withDerivedWeights(startingPositions());
+      const settled = withDerivedWeights(
+        settleRecording(PORTFOLIO_RECORDING, startingPositions()),
+      );
       rowsRef.current = settled;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot snapshot, runs once then returns
       setRows(settled);
@@ -163,7 +169,7 @@ export function HeroGrid() {
         seededRef.current = true;
         rowModel.applyTransaction({ add: settled });
       }
-      return;
+      setIsPaused(true);
     }
 
     const batcher = createBatcher(rowModel);
@@ -171,13 +177,15 @@ export function HeroGrid() {
     const replay = createPortfolioReplay({
       recording: PORTFOLIO_RECORDING,
       ratePerSec,
-      isPlaying,
+      isPlaying: isPlaying && !reduce,
       onTransaction: (tx) => {
         const previous = rowsRef.current;
         let next = previous;
-        if (tx.add) {
-          next = [...next, ...tx.add];
-          next = withDerivedWeights(next);
+        // The settled snapshot holds these already, and a repeated id throws.
+        const known = new Set(previous.map((row) => row.id));
+        const added = tx.add?.filter((row) => !known.has(row.id)) ?? [];
+        if (added.length > 0) {
+          next = withDerivedWeights([...next, ...added]);
         }
         if (tx.update) {
           const byId = new Map<string, Partial<PositionRow>>();
@@ -205,12 +213,11 @@ export function HeroGrid() {
           });
           next = withDerivedWeights(next);
         }
+        if (next === previous) return;
         rowsRef.current = next;
         setRows(next);
-        const previousIds = new Set(previous.map((row) => row.id));
-        const added = next.filter((row) => !previousIds.has(row.id));
         const updated = next
-          .filter((row) => previousIds.has(row.id))
+          .filter((row) => known.has(row.id))
           .map((row) => ({ id: row.id, changes: row }));
         if (added.length > 0) {
           // Element-stream rows may all parse before the next animation frame.
@@ -218,7 +225,11 @@ export function HeroGrid() {
           // one valid row-model transaction instead of allowing a later add to
           // turn a still-buffered row into both an add and an update.
           batcher.flush();
-          rowModel.applyTransaction({ add: added, update: updated });
+          rowModel.applyTransaction({
+            // From `next`, so the new rows carry their derived weights.
+            add: next.filter((row) => !known.has(row.id)),
+            update: updated,
+          });
         } else {
           batcher.update(updated);
         }
@@ -395,13 +406,16 @@ export function HeroGrid() {
           selection={selection}
         />
         <p
-          className="px-3 pb-2 text-caption text-muted"
+          className="mx-4 border-t border-rule pt-3 pb-2 text-caption text-pretty text-muted"
           data-testid="hero-legend"
         >
-          Double-click a quantity to edit it. Drag to select, then ⌘C to copy or
-          ⌘V to paste into Qty. Use a funnel to filter, or drag a header up to
-          group. The market data is synthetic and illustrative, not investment
-          advice.
+          {/* Mouse and keyboard moves, which a phone has no use for. */}
+          <span className="max-md:hidden">
+            Double-click a quantity to edit it. Drag to select, then ⌘C to copy
+            or ⌘V to paste into Qty. Use a funnel to filter, or drag a header up
+            to group.
+          </span>{" "}
+          The market data is synthetic and illustrative, not investment advice.
         </p>
       </Panel>
     </div>

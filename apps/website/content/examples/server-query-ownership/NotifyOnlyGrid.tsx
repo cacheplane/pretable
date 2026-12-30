@@ -62,7 +62,7 @@ export function NotifyOnlyGrid() {
   return (
     <div>
       <p role="status" style={{ margin: "0 0 8px", fontSize: 13 }}>
-        Requests sent: <code data-testid="request-count">{requests}</code> —
+        Requests sent: <code data-testid="request-count">{requests}</code>,
         phase <code>{dataState.phase}</code>
         {dataState.phase === "error" ? ` (${dataState.message})` : ""}. The grid
         holds the query; it only tells you when it changed.

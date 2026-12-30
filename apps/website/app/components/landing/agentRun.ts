@@ -114,7 +114,7 @@ export const INVOICE_COLUMNS: PretableColumn<Invoice>[] = [
     header: "Agent note",
     value: (row) => row.note,
     flex: 1,
-    minWidthPx: 230,
+    minWidthPx: 220,
     wrap: true,
   },
   {

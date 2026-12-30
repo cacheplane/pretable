@@ -14,7 +14,7 @@ export function DocsPrevNext({ prev, next }: PrevNext) {
   return (
     <nav
       aria-label="Page navigation"
-      className="mt-16 grid gap-card-gap sm:grid-cols-2"
+      className="mt-6 grid gap-card-gap sm:grid-cols-2"
     >
       {prev ? (
         <Link className={CARD} href={prev.href}>

@@ -24,6 +24,8 @@ export interface LoadResult {
   frontmatter: DocsFrontmatter;
   raw: string;
   headings: DocsHeading[];
+  /** The page's file, relative to the docs root: `grid/filtering.mdx`. */
+  file: string;
 }
 
 async function resolveFile(root: string, slug: string[]): Promise<string> {
@@ -99,5 +101,6 @@ async function compileDocsPage(
     frontmatter,
     raw,
     headings,
+    file: path.relative(root, file),
   };
 }

@@ -6,20 +6,32 @@ import { useMemo, useState } from "react";
 import { Button } from "../ui/Button";
 import { DemoStage } from "../ui/Panel";
 import { LAYOUT_ROWS, makeLayoutColumns } from "./columnLayoutData";
-import { SHOWCASE_GRID_HEIGHT, SHOWCASE_STAGE_HEIGHT } from "./stage";
+import { GridPlaceholder } from "./GridPlaceholder";
+import {
+  MOUNT_AHEAD,
+  SHOWCASE_GRID_HEIGHT,
+  SHOWCASE_STAGE_HEIGHT,
+  STAGE_FOOTER,
+} from "./stage";
 import { useInView } from "./useInView";
 
 export function ColumnLayoutGrid() {
-  const [mountRef, inView] = useInView<HTMLDivElement>();
+  const [mountRef, inView] = useInView<HTMLDivElement>(MOUNT_AHEAD);
   const [resetKey, setResetKey] = useState(0);
   return (
     <div className="min-w-0" ref={mountRef}>
       <DemoStage height={SHOWCASE_STAGE_HEIGHT}>
-        {inView ? <LayoutSurface key={resetKey} /> : null}
+        {inView ? <LayoutSurface key={resetKey} /> : <GridPlaceholder />}
       </DemoStage>
-      <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className={STAGE_FOOTER}>
         <p className="text-caption text-muted">
-          Drag a column edge to resize, or a header to reorder.
+          {/* The grid has no resize edge for a finger. */}
+          <span className="pointer-coarse:hidden">
+            Drag a column edge to resize, or a header to reorder.
+          </span>
+          <span className="hidden pointer-coarse:inline">
+            Drag a header to reorder.
+          </span>
         </p>
         <Button
           data-testid="reset-layout"

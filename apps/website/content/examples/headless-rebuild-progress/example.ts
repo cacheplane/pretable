@@ -10,4 +10,5 @@ export default defineExample({
     "columns.ts",
     "data.ts",
   ],
+  height: 440,
 });

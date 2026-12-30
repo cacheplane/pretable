@@ -10,16 +10,16 @@ interface Run extends Record<string, unknown> {
 }
 
 const COLUMNS: PretableColumn<Run>[] = [
-  { id: "agent", header: "Agent", value: (row) => row.agent, widthPx: 140 },
-  { id: "status", header: "Status", value: (row) => row.status, widthPx: 120 },
+  { id: "agent", header: "Agent", value: (row) => row.agent, widthPx: 112 },
   {
     id: "summary",
     header: "Summary",
     value: (row) => row.summary,
     flex: 1,
-    minWidthPx: 280,
+    minWidthPx: 220,
     wrap: true,
   },
+  { id: "status", header: "Status", value: (row) => row.status, widthPx: 104 },
 ];
 
 const ROWS: Run[] = [
@@ -51,7 +51,8 @@ export function SampleGrid() {
       columns={COLUMNS}
       getRowId={(row) => row.id}
       rows={ROWS}
-      viewportHeight={278}
+      toolPanel={false}
+      viewportHeight={318}
     />
   );
 }

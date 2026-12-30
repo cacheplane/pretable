@@ -55,9 +55,10 @@
   /* Type: sizes. Line height, tracking and weight are paired with each size in
      the Tailwind mapping, so `text-h2` sets all four. */
   --pt-fs-h1: clamp(30px, 8.2vw, 40px);
-  --pt-fs-h2-home: clamp(36px, 4.5vw, 56px);
-  --pt-fs-h2: clamp(30px, 3vw, 40px);
-  --pt-fs-h3: 28px;
+  /* On phones every heading stays below the 30 to 40px h1. */
+  --pt-fs-h2-home: clamp(26px, 7.2vw, 34px);
+  --pt-fs-h2: clamp(26px, 7.2vw, 34px);
+  --pt-fs-h3: 22px;
   --pt-fs-card-title: 22px;
   --pt-fs-lede: 17px;
   --pt-fs-body: 16px;
@@ -90,6 +91,9 @@
 @media (min-width: 768px) {
   :root {
     --pt-fs-h1: clamp(42px, 5vw, 64px);
+    --pt-fs-h2-home: clamp(36px, 4.5vw, 56px);
+    --pt-fs-h2: clamp(30px, 3vw, 40px);
+    --pt-fs-h3: 28px;
     --pt-fs-lede: 19px;
     --site-gutter: 24px;
     --site-section: 96px;

@@ -66,7 +66,7 @@ export function CompositionOrderGrid() {
       </div>
       <p style={{ margin: "8px 0 0", fontSize: 13 }}>
         Resolved <code>--pretable-accent</code>: <code>{resolvedAccent}</code>.
-        The override applies in both modes — toggle dark mode with the override
+        The override applies in both modes: toggle dark mode with the override
         on and the color doesn&apos;t change back to the theme's.
       </p>
     </div>

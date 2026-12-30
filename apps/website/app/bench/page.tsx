@@ -6,13 +6,8 @@ import { BENCH_PAGE_DESCRIPTOR } from "../../lib/seo/landing";
 import { buildPageSchema, resolvePageMetadata } from "../../lib/seo/page";
 import { DefinitionRows } from "../components/landing/DefinitionRows";
 import { GridTable } from "../components/landing/GridTable";
-import {
-  Button,
-  Container,
-  Section,
-  SectionHeading,
-  TextLink,
-} from "../components/ui";
+import { LandingHero } from "../components/landing/LandingHero";
+import { Button, Section, SectionHeading, TextLink } from "../components/ui";
 import { AugustTable } from "./AugustTable";
 import {
   ADAPTER_LABEL,
@@ -289,7 +284,7 @@ function verdictFor(
 /** Running text on this page, at one measure. */
 function Prose({ children }: { children: ReactNode }) {
   return (
-    <div className="max-w-[72ch] space-y-4 text-secondary [&_code]:font-mono [&_code]:text-code [&_code]:wrap-anywhere [&_code]:text-ink [&_strong]:font-semibold [&_strong]:text-ink">
+    <div className="max-w-[72ch] space-y-4 text-pretty text-secondary [&_code]:font-mono [&_code]:text-code [&_code]:wrap-anywhere [&_code]:text-ink [&_strong]:font-semibold [&_strong]:text-ink">
       {children}
     </div>
   );
@@ -337,22 +332,18 @@ export default function BenchPage() {
   return (
     <main>
       <JsonLd data={buildPageSchema(BENCH_PAGE_DESCRIPTOR)} />
-      <section className="pt-12 pb-section md:pt-24" data-section="hero">
-        <Container>
-          <h1 className="max-w-[20ch] text-h1">Bench results</h1>
-          <p className="mt-6 max-w-[52ch] text-lede text-pretty text-muted">
-            pretable beside AG Grid Community, MUI X Data Grid and TanStack
-            Table, on the same rows with the same script. Every number comes
-            from a file in the repository.
-          </p>
-          <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
+      <LandingHero
+        actions={
+          <>
             <Button href={`${REPO_URL}/tree/main/apps/bench`} size="lg">
               See the harness
             </Button>
             <TextLink href="/compare">Compare the features</TextLink>
-          </div>
-        </Container>
-      </section>
+          </>
+        }
+        lede="pretable beside AG Grid Community, MUI X Data Grid and TanStack Table, on the same rows with the same script. Every number comes from a file in the repository."
+        title="Bench results"
+      />
 
       <Section id="august-2026">
         <SectionHeading
@@ -421,18 +412,20 @@ export default function BenchPage() {
             "Verdict",
           ]}
           label="May 2026 scroll results"
+          numeric
+          textColumns={["Verdict"]}
           rows={scrollRows.map((r) => ({
             id: r.adapter,
             heading: r.label,
             cells: [
-              <Num key="p95">{r.p95Ms.toFixed(1)}</Num>,
-              r.rhePx === null ? "n/a" : <Num key="rhe">{r.rhePx}</Num>,
-              <Num key="gaps">{r.blankGaps}</Num>,
+              r.p95Ms.toFixed(1),
+              r.rhePx ?? "n/a",
+              r.blankGaps,
               verdictFor(r, lowest, parityAdapters),
             ],
           }))}
         />
-        <div className="mt-8">
+        <div className="mt-10">
           <Prose>
             {rowHeightErrorApplicability ? (
               <p>
@@ -447,8 +440,9 @@ export default function BenchPage() {
             <p>
               pretable and MUI X were level on frame time. Twenty more runs gave
               pretable {pretableHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)}{" "}
-              ms (± {pretableHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}) and
-              MUI X {muiHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)} ms (±{" "}
+              ms (±&nbsp;{pretableHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)})
+              and MUI X {muiHighRepeat.mean_scroll_frame_p95_ms.toFixed(2)} ms
+              (±&nbsp;
               {muiHighRepeat.sd_scroll_frame_p95_ms.toFixed(2)}). The table
               shows {pretableRow?.p95Ms.toFixed(1)} ms against{" "}
               {lowest.p95Ms.toFixed(1)} ms, and that gap is inside the noise.
@@ -472,18 +466,20 @@ export default function BenchPage() {
             "Verdict",
           ]}
           label="May 2026 sort and filter results"
+          numeric
+          textColumns={["Verdict"]}
           rows={interactionRows.map((r) => ({
             id: r.adapter,
             heading: r.label,
             cells: [
-              <Num key="sort">{r.sortMs.toFixed(1)}</Num>,
-              <Num key="value">{r.filterMetadataMs.toFixed(1)}</Num>,
-              <Num key="text">{r.filterTextMs.toFixed(1)}</Num>,
+              r.sortMs.toFixed(1),
+              r.filterMetadataMs.toFixed(1),
+              r.filterTextMs.toFixed(1),
               interactionVerdictFor(r, interactionLowest),
             ],
           }))}
         />
-        <div className="mt-8">
+        <div className="mt-10">
           <Prose>
             <p>
               The time from the action to the first changed frame. pretable had
@@ -492,16 +488,17 @@ export default function BenchPage() {
               wrapping and pinning, TanStack was ahead on all three.
             </p>
             <p>
-              Twenty more runs put pretable at 17.10 ± 1.83 ms on sort, 17.51 ±
-              2.44 ms on filtering by value and 16.79 ± 0.31 ms on filtering by
-              text. That is slightly over one 60 Hz frame each time.
+              Twenty more runs put pretable at 17.10&nbsp;±&nbsp;1.83 ms on
+              sort, 17.51&nbsp;±&nbsp;2.44 ms on filtering by value and
+              16.79&nbsp;±&nbsp;0.31 ms on filtering by text. That is slightly
+              over one 60 Hz frame each time.
             </p>
           </Prose>
         </div>
       </Section>
 
       <Section id="streaming">
-        <SectionHeading align="left" className="mb-6" title="Streaming" />
+        <SectionHeading align="left" title="Streaming" />
         <Prose>
           <p>
             In May 2026 we sent 1,000 and then 25,000 cell updates a second to
@@ -579,7 +576,11 @@ export default function BenchPage() {
           ].map(({ title, file }) => ({
             title,
             detail: (
-              <a href={repoFile(file)}>
+              // Alone on its line, so it gets a full touch target.
+              <a
+                className="-my-3 inline-block py-3 text-accent-strong underline decoration-1 underline-offset-[3px] hover:text-accent-strong-hover"
+                href={repoFile(file)}
+              >
                 <code className="font-mono text-code wrap-anywhere">
                   {file.replace("status/milestones/", "")}
                 </code>
@@ -590,8 +591,4 @@ export default function BenchPage() {
       </Section>
     </main>
   );
-}
-
-function Num({ children }: { children: ReactNode }) {
-  return <span className="font-mono text-code tabular-nums">{children}</span>;
 }
