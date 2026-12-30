@@ -53,6 +53,9 @@ interface HeaderTouchRow {
  * — the one branch of the slot arithmetic in `pretable-surface.tsx` where the
  * menu takes the funnel's own slot rather than its own, and the one nothing
  * else in the suite reaches. `alpha` and `bravo` keep the ordinary pair.
+ *
+ * It is start-aligned, against the default for a number, because its buttons
+ * then keep their slots. `/fixtures/header-end-align` covers the other side.
  */
 const COLUMNS: PretableColumn<HeaderTouchRow>[] = [
   { id: "alpha", header: "Alpha", widthPx: 96 },
@@ -61,6 +64,7 @@ const COLUMNS: PretableColumn<HeaderTouchRow>[] = [
     id: "charlie",
     header: "Charlie",
     type: "number",
+    align: "start",
     widthPx: 96,
     filterable: false,
   },

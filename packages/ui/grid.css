@@ -630,6 +630,13 @@
     [data-pretable-pinned-left] [data-pretable-header-row],
     [data-pretable-pinned-left] [data-pretable-scroll-content]
   )::after {
+    /* First in the flow, like the mirror below. Sticky only ever pushes a box
+       FORWARD from its flow position. Laid out after the header's in-flow
+       pinned cells, this one started past the edge as soon as a right-pinned
+       group added its width to theirs, and the header's seam landed that far
+       inside the scrolling columns. The body never showed it: its rows are
+       absolute, so its seams have an empty line to themselves. */
+    order: -1;
     left: var(--pretable-pinned-left-edge);
     background: linear-gradient(
       to right,
@@ -3614,6 +3621,132 @@
   }
 }
 
+/* ---- Header controls on an end-aligned column ----------------------------
+   The filter and menu buttons count back from a column's trailing edge, which
+   is where an end-aligned label sits. On those columns they move to the
+   label's empty side, in the same order, and the label stays over its digits.
+
+   In a column too narrow for both, the LABEL yields: it ends in an ellipsis
+   for as long as the buttons show. The sort arrow and the buttons never
+   shrink. Below about 65px there is no room left for any of the label.
+
+   --pretable-column-width comes from @pretable/react: the overlay is a
+   zero-width box on the trailing edge and cannot find the leading one.
+
+   The inline-axis properties are load-bearing in right-to-left text. A grid
+   that lays its columns out logically mirrors all of this. Any other grid
+   keeps physical columns, where the label already sits away from the buttons:
+   an inline-start margin does not move a box placed by `left`, so the buttons
+   stay, and the inline-start padding is the room beside them. */
+@layer pretable {
+  :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
+    /* The group controls pad the trailing edge for a label that shares it
+       with them. This label does not. */
+    --pretable-group-control-space: var(--pretable-cell-padding-x);
+  }
+  /* An empty arrow box still costs the label a flex gap, which held it off the
+     digits below and off the room the buttons need. */
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"] > strong:empty
+  ) {
+    display: none;
+  }
+
+  /* Both slots keep their tokens and shift by one amount, which puts the first
+     button's 24px target flush with the leading edge and preserves whatever
+     spacing a theme or a coarse pointer gave the pair. */
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"]
+      + [data-pretable-header-overlays]
+  ) {
+    --pretable-header-first-slot: var(--pretable-header-funnel-slot);
+    --pretable-header-slot-shift: calc(
+      6px - var(--pretable-column-width) - var(--pretable-header-first-slot)
+    );
+  }
+  :where(
+    [data-pretable-header-overlays]:has(
+      > [data-pretable-filter-funnel-slot] + [data-pretable-column-menu-slot]
+    )
+  ) {
+    --pretable-header-first-slot: var(--pretable-header-menu-slot);
+  }
+  :where([data-pretable-filter-funnel-slot], [data-pretable-column-menu-slot]) {
+    margin-inline-start: var(--pretable-header-slot-shift, 0px);
+  }
+
+  /* What the label gives up: one 24px target per button. Capped at the column,
+     because padding wider than the box would grow the header cell over its
+     neighbour. */
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"]:has(
+        + [data-pretable-header-overlays]
+          > :is(
+            [data-pretable-filter-funnel-slot],
+            [data-pretable-column-menu-slot]
+          )
+      )
+  ) {
+    --pretable-header-control-space: 24px;
+  }
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"]:has(
+        + [data-pretable-header-overlays]
+          > [data-pretable-filter-funnel-slot]
+          + [data-pretable-column-menu-slot]
+      )
+  ) {
+    --pretable-header-control-space: 48px;
+  }
+  /* Only while a button shows, on the same triggers that reveal one, so at
+     rest a long label keeps the whole column and may still wrap. */
+  :where(
+    [data-pretable-header-row]:hover
+      [data-pretable-header-cell][data-pretable-column-align="end"],
+    [data-pretable-header-cell][data-pretable-column-align="end"]:has(
+        + [data-pretable-header-overlays]
+          :is(
+            [data-pretable-filter-active="true"],
+            [data-pretable-column-menu-button][aria-expanded="true"],
+            [data-pretable-filter-funnel]:focus-visible,
+            [data-pretable-column-menu-button]:focus-visible
+          )
+      )
+  ) {
+    --pretable-header-controls-shown: var(--pretable-header-control-space);
+    --pretable-header-label-wrap: nowrap;
+  }
+  @media (pointer: coarse) {
+    :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
+      --pretable-header-controls-shown: var(--pretable-header-control-space);
+      --pretable-header-label-wrap: nowrap;
+    }
+  }
+  :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
+    padding-inline-start: min(
+      var(--pretable-header-controls-shown, var(--pretable-cell-padding-x)),
+      var(--pretable-column-width, 100vw) - var(--pretable-cell-padding-x) - 1px
+    );
+  }
+  /* The default header's label and its arrow; a custom header owns its own. */
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"]
+      > span:first-child:has(+ strong:last-child)
+  ) {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: var(--pretable-header-label-wrap, normal);
+  }
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"]
+      > span:first-child
+      + strong:last-child
+  ) {
+    flex: none;
+  }
+}
+
 @layer pretable {
   /* The pivot shares the rail, pane and theme with the source table. */
   :where([data-pretable-pivot]) {
@@ -3954,6 +4087,9 @@
     color: var(--pretable-text-error);
   }
   :where(dialog[data-pretable-pivot]) {
+    /* Declared, not left to the browser: a CSS reset zeroes the default. The
+       drawer below pins itself to the inline end instead. */
+    margin: auto;
     background: var(--pretable-bg-grid);
     border: 1px solid var(--pretable-rule);
     border-radius: var(--pretable-radius);

@@ -1,16 +1,18 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
+  endAlignedHeaders,
+  expectClearLabels,
+  revealHeaderButtons,
   scrollViewportTo,
   waitForGridReady,
   waitForHomeReady,
 } from "./helpers";
 
 /**
- * grid.css puts a header's filter and menu buttons where a right-aligned label
- * sits. home.css moves them to the label's empty side with a measured label
- * width per column, so a renamed header, a new font or a new number column puts
- * them back on top of the text without anything else noticing.
+ * Every right-aligned header on the home page, whose grids carry no help from
+ * home.css: grid.css keeps the buttons clear. `header-end-align.spec.ts` covers
+ * the combinations and a docs example.
  */
 const RIGHT_ALIGNED = [
   {
@@ -24,35 +26,6 @@ const RIGHT_ALIGNED = [
     columns: ["qty", "last", "mktValue", "dayPnl", "weight"],
   },
 ];
-
-/** Where each drawn right-aligned label and its buttons are, in px. */
-const headerBoxes = (page: Page, scope: string) =>
-  page.locator(`${scope} [data-pretable-header-cell]`).evaluateAll((cells) =>
-    cells
-      .filter(
-        (cell) => cell.getAttribute("data-pretable-column-align") === "end",
-      )
-      .map((cell) => {
-        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-        const range = document.createRange();
-        range.selectNodeContents(walker.nextNode()!);
-        const label = range.getBoundingClientRect();
-        const overlays = cell.nextElementSibling;
-        return {
-          id: cell.getAttribute("data-pretable-column-id")!,
-          cellLeft: cell.getBoundingClientRect().left,
-          label: { left: label.left, right: label.right },
-          buttons: [
-            ...(overlays?.querySelectorAll(
-              "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
-            ) ?? []),
-          ].map((button) => {
-            const { left, right } = button.getBoundingClientRect();
-            return { left, right };
-          }),
-        };
-      }),
-  );
 
 test("no header button covers a right-aligned label", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -69,21 +42,12 @@ test("no header button covers a right-aligned label", async ({ page }) => {
       await page.evaluate(
         () => new Promise((done) => requestAnimationFrame(done)),
       );
-      for (const { id, cellLeft, label, buttons } of await headerBoxes(
-        page,
-        scope,
-      )) {
-        const where = `${scope} ${id}`;
-        expect(buttons.length, `${where} has buttons`).toBeGreaterThan(0);
-        for (const button of buttons) {
-          const overlap =
-            Math.min(button.right, label.right) -
-            Math.max(button.left, label.left);
-          expect(overlap, `${where}: button over its label`).toBeLessThan(0.5);
-          expect(button.left, `${where}: button in its cell`).toBeGreaterThan(
-            cellLeft - 0.5,
-          );
-        }
+      // The buttons show on hover, which is also when a label gives way.
+      await revealHeaderButtons(page, scope);
+      const headers = await endAlignedHeaders(page, scope);
+      expectClearLabels(headers, scope);
+      for (const { id, cut } of headers) {
+        expect(cut, `${scope} ${id}: label is cut`).toBe(false);
         seen.add(id);
       }
     }

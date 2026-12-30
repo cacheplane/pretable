@@ -97,11 +97,15 @@ const GRID_CSS = path.resolve(__dirname, "../../grid.css");
  *   seam can be drawn as one gradient per plane instead of a shadow per cell.
  *   Layout math, not skin: a theme colours the seam through
  *   `--pretable-seam-color` and has no business moving it off its column.
+ * - `--pretable-column-width`: a column's drawn width, set on its header cell
+ *   and header overlays so the buttons of an end-aligned column can reach the
+ *   leading edge from their anchor on the trailing one.
  */
 const RUNTIME_VARS = new Set([
   "--pretable-group-depth",
   "--pretable-pinned-left-edge",
   "--pretable-pinned-right-edge",
+  "--pretable-column-width",
 ]);
 
 /**
@@ -115,6 +119,10 @@ const RUNTIME_VARS = new Set([
  *   the resize strip starts. @pretable/react writes it as the strip's inline
  *   `left`, and the rule here derives the strip's WIDTH from the same value so
  *   a themed offset cannot detach the strip from the edge it hugs.
+ * - `--pretable-header-funnel-slot` / `--pretable-header-menu-slot`: the same
+ *   for the two buttons. On an end-aligned column the `-first-slot`,
+ *   `-slot-shift`, `-control-space`, `-controls-shown` and `-label-wrap` names
+ *   work out where the pair goes and what the label gives up for it.
  *
  * Exempting a name from the `:root` check does NOT exempt it from resolving:
  * the loop below demands grid.css declare each of these itself, so a typo'd or
@@ -123,6 +131,13 @@ const RUNTIME_VARS = new Set([
 const ELEMENT_SCOPED_VARS = new Set([
   "--pretable-header-resize-slot",
   "--pretable-group-control-space",
+  "--pretable-header-funnel-slot",
+  "--pretable-header-menu-slot",
+  "--pretable-header-first-slot",
+  "--pretable-header-slot-shift",
+  "--pretable-header-control-space",
+  "--pretable-header-controls-shown",
+  "--pretable-header-label-wrap",
 ]);
 
 function loadCSS(absolutePath: string): () => void {

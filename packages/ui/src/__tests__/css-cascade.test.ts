@@ -116,6 +116,40 @@ const tokenContract = () => {
 };
 
 describe("grid.css cascade contract", () => {
+  test("the pivot dialog centres itself, and its drawer stays pinned", () => {
+    // jsdom applies the cascade but lays nothing out, so this pins which
+    // margin wins over a reset. The rectangles are in e2e/pivot.spec.ts.
+    const style = document.createElement("style");
+    // Every pivot-dialog margin, in source order, without the @layer and
+    // :where() wrappers. The reset names `dialog` because jsdom weighs its own
+    // default sheet by specificity, so a bare `*` would lose to it.
+    style.textContent =
+      "dialog { margin: 0 }" +
+      rulesSelecting(strippedCss(), (selector) =>
+        /^\s*:where\(dialog\[data-pretable-pivot[^\]]*\]\)\s*$/.test(selector),
+      )
+        .map(([, selector, body]) => {
+          const margin = body.match(/(?:^|[;\s])(margin:[^;]+;)/)?.[1] ?? "";
+          return `${selector.replace(/:where\((.*)\)/, "$1")} { ${margin} }`;
+        })
+        .join("\n");
+    document.head.append(style);
+    const margin = (kind: string) => {
+      const dialog = document.createElement("dialog");
+      dialog.setAttribute("data-pretable-pivot", kind);
+      document.body.append(dialog);
+      const value = getComputedStyle(dialog).marginLeft;
+      dialog.remove();
+      return value;
+    };
+    try {
+      expect(margin("details")).toBe("auto");
+      expect(margin("drawer")).toMatch(/^0(px)?$/);
+    } finally {
+      style.remove();
+    }
+  });
+
   test("grid.css declares @layer pretable", () => {
     const css = fs.readFileSync(GRID_CSS, "utf8");
     expect(css).toMatch(/@layer\s+pretable\s*\{/);
@@ -242,6 +276,16 @@ describe("grid.css cascade contract", () => {
     expect(seamBodies).toMatch(
       /linear-gradient\(\s*to left,\s*var\(--pretable-seam-color\),\s*transparent\s*\)/,
     );
+    // Laid out before the header's in-flow pinned cells: sticky cannot pull a
+    // box back, so after them a right-pinned group pushes this seam past its
+    // edge. The pixels are measured in e2e/scrolled-seam.spec.ts.
+    const leftSeam = rulesSelecting(
+      css,
+      (selector) =>
+        selector.includes("data-pretable-pinned-left]") &&
+        /::after\s*$/.test(selector),
+    ).find((m) => m[2].includes("--pretable-pinned-left-edge"))?.[2];
+    expect(leftSeam).toMatch(/order:\s*-1/);
     // Full height of its plane, and never a pointer target.
     expect(seamBodies).toMatch(/align-self:\s*stretch/);
     expect(seamBodies).toMatch(/pointer-events:\s*none/);
@@ -2261,7 +2305,7 @@ describe("grid.css cascade contract", () => {
     // panel's. Exempt by NAME, so the exemption is a closed list and
     // everything else under the prefix is policed by default.
     const LEGACY_FILTER_ATTRS =
-      /data-pretable-filter-(?:funnel|menu|set|clear|active)(?![a-z0-9-])/g;
+      /data-pretable-filter-(?:funnel(?:-slot)?|menu|set|clear|active)(?![a-z0-9-])/g;
     const builderRules = (css: string) =>
       rulesSelecting(css, (sel) =>
         sel.replace(LEGACY_FILTER_ATTRS, "").includes("data-pretable-filter-"),

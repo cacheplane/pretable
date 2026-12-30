@@ -19,65 +19,6 @@
   }
 }
 
-/*
- * grid.css puts a header's filter and menu buttons at the trailing edge, which
- * is where a right-aligned label sits, so they cover it (on hover with a mouse,
- * always on touch). Here they go on the label's empty side instead.
- * --label-w is the label's width; after it come the cell's padding and 4px. A
- * sorted column adds its arrow. e2e/home.spec.ts checks each one against its
- * label. Delete this once packages/ui makes the room.
- */
-.home
-  [data-pretable-header-cell][data-pretable-column-align="end"]
-  + [data-pretable-header-overlays] {
-  --label-end: calc(
-    var(--label-w, 32px) + var(--arrow-w, 0px) +
-      var(--pretable-cell-padding-x, 16px) + 4px
-  );
-  --pretable-header-funnel-slot: calc(-1 * var(--label-end) - 24px);
-  --pretable-header-menu-slot: calc(-1 * var(--label-end) - 48px);
-}
-.home
-  [data-pretable-header-cell]:not([aria-sort="none"])
-  + [data-pretable-header-overlays] {
-  --arrow-w: 14px;
-}
-.home
-  [data-pretable-header-overlays]:is(
-    [data-pretable-column-id="qty"],
-    [data-pretable-column-id="last"]
-  ) {
-  --label-w: 24px;
-}
-.home [data-pretable-header-overlays][data-pretable-column-id="mktValue"] {
-  --label-w: 44px;
-}
-.home
-  #column-layout
-  [data-pretable-header-overlays][data-pretable-column-id="mktValue"] {
-  --label-w: 57px;
-}
-.home [data-pretable-header-overlays][data-pretable-column-id="dayPnl"] {
-  --label-w: 48px;
-}
-.home [data-pretable-header-overlays][data-pretable-column-id="weight"] {
-  --label-w: 17px;
-}
-.home
-  #column-layout
-  [data-pretable-header-overlays][data-pretable-column-id="weight"] {
-  --label-w: 40px;
-}
-/*
- * With columns pinned on both sides, grid.css draws the header's left seam one
- * right-pinned group too far along: the ::after box starts after the in-flow
- * pinned cells, and sticky can only push it further. Ordering it first puts it
- * back on the pinned edge. Delete this once packages/ui does the same.
- */
-#column-layout [data-pretable-header-row]::after {
-  order: -1;
-}
-
 /* The page's one band pads like the cards around it: 48, 32 on a tablet, 24 on
    a phone. Section gives it 64 or 48 above and below. */
 .home [data-section="tint"] .bg-accent-tint {

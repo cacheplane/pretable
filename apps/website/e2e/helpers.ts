@@ -429,3 +429,113 @@ export async function openGroupingPane(page: Page): Promise<void> {
   }
   await expect(section).toBeVisible();
 }
+
+/** Hover a grid's header row and wait for its buttons to finish fading in. */
+export async function revealHeaderButtons(page: Page, scope: string) {
+  const row = page.locator(`${scope} [data-pretable-header-row]`);
+  // Centred, because the site's own sticky header covers the top of the screen.
+  await row.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  // Aimed by the scrollport: sideways, the row's own left edge scrolls away.
+  const view = (await page
+    .locator(`${scope} [data-pretable-scroll-viewport]`)
+    .boundingBox())!;
+  await page.mouse.move(view.x + 20, (await row.boundingBox())!.y + 4);
+  await expect
+    .poll(() =>
+      row.evaluate((el) =>
+        [
+          ...el.querySelectorAll(
+            "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
+          ),
+        ].every((button) => getComputedStyle(button).opacity === "1"),
+      ),
+    )
+    .toBe(true);
+  // The site gives reduced motion a one-frame transition on everything.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+}
+
+/**
+ * Where each drawn end-aligned header's label and buttons are, in px.
+ *
+ * `label` is the part of the text that paints: the text's own range, clipped to
+ * the span that may truncate it. `cut` says whether it does. `buttons` is only
+ * the ones showing: with a mouse, hover the header row first.
+ */
+export const endAlignedHeaders = (page: Page, scope: string) =>
+  page
+    .locator(
+      `${scope} [data-pretable-header-cell][data-pretable-column-align="end"]`,
+    )
+    .evaluateAll((cells) =>
+      cells.map((cell) => {
+        const text = document
+          .createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+          .nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const full = range.getBoundingClientRect();
+        const box = text.parentElement!;
+        const clip = box.getBoundingClientRect();
+        const cellBox = cell.getBoundingClientRect();
+        const arrow = cell
+          .querySelector("[data-pretable-sort-indicator]")
+          ?.getBoundingClientRect();
+        return {
+          id: cell.getAttribute("data-pretable-column-id")!,
+          cell: { left: cellBox.left, right: cellBox.right },
+          label: {
+            left: Math.max(full.left, clip.left),
+            right: Math.min(full.right, clip.right),
+          },
+          cut: box.scrollWidth > box.clientWidth,
+          ellipsis: getComputedStyle(box).textOverflow === "ellipsis",
+          arrow: arrow && { left: arrow.left, right: arrow.right },
+          buttons: [
+            ...(cell.nextElementSibling?.querySelectorAll(
+              "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
+            ) ?? []),
+          ]
+            .filter((button) => getComputedStyle(button).opacity !== "0")
+            .map((button) => {
+              const { left, right } = button.getBoundingClientRect();
+              return { left, right };
+            }),
+        };
+      }),
+    );
+
+/** Fails if a header button covers a label or an arrow, or leaves its column. */
+export function expectClearLabels(
+  headers: Awaited<ReturnType<typeof endAlignedHeaders>>,
+  scope: string,
+) {
+  for (const { id, cell, label, arrow, buttons } of headers) {
+    const where = `${scope} ${id}`;
+    expect(buttons.length, `${where} shows buttons`).toBeGreaterThan(0);
+    for (const button of buttons) {
+      for (const [name, box] of [
+        ["label", label],
+        ["arrow", arrow],
+      ] as const) {
+        if (!box || box.right <= box.left) continue;
+        const overlap =
+          Math.min(button.right, box.right) - Math.max(button.left, box.left);
+        expect(overlap, `${where}: button over its ${name}`).toBeLessThan(0.5);
+      }
+      expect(button.left, `${where}: button in its cell`).toBeGreaterThan(
+        cell.left - 0.5,
+      );
+      expect(button.right, `${where}: button in its cell`).toBeLessThan(
+        cell.right + 0.5,
+      );
+    }
+  }
+}
