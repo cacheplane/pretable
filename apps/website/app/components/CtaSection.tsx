@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyCommand } from "./CopyCommand";
+import { CopyCommand } from "./ui/CopyCommand";
 
 const INSTALL_CMD = "npm install @pretable/react";
 

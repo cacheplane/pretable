@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { SiteChrome } from "./components/chrome/SiteChrome";
 import { JsonLd } from "../lib/seo/JsonLd";
 import {
   buildSiteSchema,
@@ -24,7 +25,7 @@ export default function RootLayout({
     <html data-drawer="closed" lang="en">
       <body>
         <JsonLd data={buildSiteSchema()} />
-        {children}
+        <SiteChrome>{children}</SiteChrome>
       </body>
     </html>
   );

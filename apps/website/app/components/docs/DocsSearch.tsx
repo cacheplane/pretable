@@ -4,6 +4,8 @@ import fuzzysort from "fuzzysort";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { OPEN_DOCS_SEARCH_EVENT } from "../../../lib/docs/search-event";
+
 interface SearchEntry {
   slug: string;
   title: string;
@@ -52,8 +54,13 @@ export function DocsSearch() {
         setOpen(false);
       }
     };
+    const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_DOCS_SEARCH_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_DOCS_SEARCH_EVENT, onOpen);
+    };
   }, []);
 
   useEffect(() => {

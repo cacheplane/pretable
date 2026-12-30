@@ -11,7 +11,6 @@ import { HeroGrid } from "./components/HeroGrid";
 import { ControlStateProvider } from "./components/heroGrid/controlState";
 import { HomeStreamHeader } from "./components/HomeStreamHeader";
 import { HowItWorks } from "./components/HowItWorks";
-import { MountainFooter } from "./components/MountainFooter";
 import { ReceiptsBand } from "./components/ReceiptsBand";
 import { RejectedWritesShowcase } from "./components/RejectedWritesShowcase";
 import { ScaleShowcase } from "./components/ScaleShowcase";
@@ -58,7 +57,6 @@ export default function HomePage() {
         <ScrollReveal>
           <CtaSection />
         </ScrollReveal>
-        <MountainFooter />
       </DrawerShell>
     </ControlStateProvider>
   );

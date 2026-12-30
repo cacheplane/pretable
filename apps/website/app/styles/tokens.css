@@ -1,0 +1,138 @@
+/**
+ * pretable.ai design tokens. The single source for the site's colour, type,
+ * radius and layout values. Prose guide: docs/brand/guidelines.md. Rules:
+ * docs/brand/design-rules.md. Rendered at /brand.
+ *
+ * These belong to the website, not to the grid. The published grid theme is
+ * --pretable-* in packages/ui. Do not define the private names grid.css uses:
+ * --pt-line, --pt-edge, --pt-leaf, --pt-pad, --pt-gutter, --pt-label,
+ * --pt-number, --pt-find-*.
+ *
+ * app/globals.css maps these to Tailwind utilities. lib/brand/tokens.ts parses
+ * this file, so keep each colour a plain `--name: #rrggbb;` declaration.
+ */
+:root {
+  /* Colour: surfaces */
+  --pt-page: #ffffff;
+  --pt-surface: #f7f7f8;
+  --pt-surface-hover: #ececee;
+
+  /* Colour: text and primary actions */
+  --pt-ink: #0d0d0d;
+  --pt-ink-hover: #2a2a2a;
+  --pt-text-secondary: #464646;
+  --pt-text-muted: #5d5d5d;
+
+  /* Colour: hairlines */
+  --pt-rule: #e8e8e8;
+  --pt-rule-strong: #c8ced8;
+
+  /* Colour: accent. --pt-accent is a fill only (3.6:1 on white). Links, icons
+     and focus use --pt-accent-strong. */
+  --pt-accent: #ea580c;
+  --pt-accent-strong: #c2410c;
+  --pt-accent-strong-hover: #9a3412;
+  --pt-accent-tint: #fff2ea;
+  --pt-accent-tint-border: #f3d3c2;
+  --pt-selection: #ffe1cf;
+
+  /* Colour: code panels */
+  --pt-code-bg: #0d0d0d;
+  --pt-code-fg: #ececec;
+
+  /* Colour: state */
+  --pt-ok: #1b7f3b;
+  --pt-warn: #8a5a00;
+  --pt-danger: #962e1f;
+
+  /* Type: families */
+  --pt-font-sans:
+    "Hanken Grotesk Variable", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", sans-serif;
+  --pt-font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type: sizes. Line height, tracking and weight are paired with each size in
+     the Tailwind mapping, so `text-h2` sets all four. */
+  --pt-fs-h1: clamp(30px, 8.2vw, 40px);
+  --pt-fs-h2-home: clamp(36px, 4.5vw, 56px);
+  --pt-fs-h2: clamp(30px, 3vw, 40px);
+  --pt-fs-h3: 28px;
+  --pt-fs-card-title: 22px;
+  --pt-fs-lede: 17px;
+  --pt-fs-body: 16px;
+  --pt-fs-ui: 15px;
+  --pt-fs-caption: 14px;
+  --pt-fs-code: 13.5px;
+
+  /* Radius */
+  --pt-radius-card: 28px;
+  --pt-radius-docs-card: 20px;
+  --pt-radius-code: 16px;
+  --pt-radius-menu: 12px;
+  --pt-radius-input: 8px;
+  --pt-radius-pill: 999px;
+
+  /* Layout. Container widths include the gutters. */
+  --site-max: 1180px;
+  --site-max-wide: 1320px;
+  --site-gutter: 16px;
+  --site-section: 64px;
+  --site-heading-gap: 48px;
+  --site-card-gap: 16px;
+  --site-card-pad: 24px;
+
+  /* The one source for header height. Sticky offsets, scroll padding, the TOC
+     and any full-height hero read it. */
+  --header-h: 64px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --pt-fs-h1: clamp(42px, 5vw, 64px);
+    --pt-fs-lede: 19px;
+    --site-gutter: 24px;
+    --site-section: 96px;
+    --site-card-pad: 32px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --site-gutter: 32px;
+    --site-card-pad: 48px;
+  }
+}
+
+/**
+ * Earlier names, still read by site code and by docs examples (remote-grouped,
+ * remote-live, selection-statistics, export-preview, paste-validation). New
+ * code uses the names above.
+ */
+:root {
+  --pt-bg-page: var(--pt-page);
+  --pt-bg-card: var(--pt-surface);
+  --pt-bg-raised: var(--pt-surface-hover);
+  --pt-text-primary: var(--pt-ink);
+  --pt-text-dim: var(--pt-text-muted);
+  --pt-accent-deep: var(--pt-accent-strong);
+  --pt-accent-soft: var(--pt-accent-tint);
+  --pt-rule-soft: var(--pt-rule);
+  --pt-border-color: var(--pt-rule-strong);
+  --pt-cream: var(--pt-page);
+  --pt-grid-bg: var(--pt-page);
+  --pt-grid-rule: var(--pt-rule);
+  --pt-grid-text: var(--pt-ink);
+  --pt-grid-dim: var(--pt-text-muted);
+  --pt-sev-info: var(--pt-text-secondary);
+  --pt-sev-warn: var(--pt-warn);
+  --pt-sev-err: var(--pt-danger);
+  --pt-sev-ok: var(--pt-ok);
+  --pt-color-warning: var(--pt-warn);
+  --pt-color-negative: var(--pt-danger);
+  --pt-color-positive: var(--pt-ok);
+  --pt-drawer-bg: var(--pt-ink);
+  --pt-drawer-text: var(--pt-page);
+  --pt-font-serif: var(--pt-font-sans);
+  --pt-header-h: var(--header-h);
+}

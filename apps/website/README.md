@@ -4,50 +4,16 @@ The pretable marketing landing page. Grid-as-hero layout: a full-viewport live s
 
 This README is **living documentation** of the visual system as it exists today. It supersedes the proposal at `docs/superpowers/specs/2026-04-21-pretable-visual-system-design.md`.
 
-## Tokens
+## Design system
 
-The website's color and typography tokens live locally in `app/styles/cool-slate-tokens.css` (`--pt-*` namespace). They were originally housed in a now-deleted `@pretable/ui` package; that package name is reserved for the upcoming public theming package (see `docs/superpowers/specs/2026-05-01-pretable-theming-architecture-design.md`), which writes a different `--pretable-*` namespace. The two namespaces are intentionally distinct and don't collide.
+The look of the site is specified in [`docs/brand/guidelines.md`](../../docs/brand/guidelines.md) and [`docs/brand/design-rules.md`](../../docs/brand/design-rules.md), and rendered at `/brand`.
 
-`app/globals.css` imports the tokens (excerpt):
-
-```css
-@import "./styles/cool-slate-tokens.css";
-@import "./styles/marketing-components.css";
-```
-
-(See `app/globals.css` for the full top-of-file import block — fonts, then the tokens above, then Tailwind.)
-
-The Tailwind theme block in `globals.css` exposes them as `--color-*` shortcuts (e.g., `bg-bg-page`, `text-text-primary`, `text-accent`). For the canonical token list and values, read `app/styles/cool-slate-tokens.css`. Don't restate values here — pointer-only.
-
-Token groups in active use on the website:
-
-| Group       | Tokens                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------- |
-| Backgrounds | `--pt-bg-page`, `--pt-bg-card`, `--pt-bg-raised`                                        |
-| Text        | `--pt-text-primary`, `--pt-text-secondary`, `--pt-text-muted`, `--pt-text-dim`          |
-| Accent      | `--pt-accent`, `--pt-accent-deep`, `--pt-accent-soft`                                   |
-| Rules       | `--pt-rule`, `--pt-rule-soft`                                                           |
-| Severity    | `--pt-sev-info`, `--pt-sev-warn`, `--pt-sev-err`, `--pt-sev-ok`                         |
-| Grid        | `--pt-grid-bg`, `--pt-grid-raised`, `--pt-grid-rule`, `--pt-grid-text`, `--pt-grid-dim` |
-
-## Type stack
-
-Three variable fonts, all loaded via `@fontsource-variable/*`:
-
-- **Fraunces Variable** — display / serif (hero, section headlines). Canonical: `--pt-font-serif`. Tailwind alias: `font-display`.
-- **Inter Variable** — sans body. Canonical: `--pt-font-sans`. Tailwind alias: `font-sans`.
-- **JetBrains Mono Variable** — code, eyebrow labels, grid cells. Canonical: `--pt-font-mono`. Tailwind alias: `font-mono`.
-
-## Palette
-
-Light mode by default. The **Alpenglow palette** is defined in `app/styles/cool-slate-tokens.css`:
-
-| Role           | Token            | Value      |
-| -------------- | ---------------- | ---------- |
-| Page bg        | `--pt-bg-page`   | warm cream |
-| Accent         | `--pt-accent`    | dusk peach |
-| Cool highlight | `--pt-cool`      | cobalt     |
-| Drawer bg      | `--pt-drawer-bg` | dark slate |
+- **Tokens** are in `app/styles/tokens.css`. `app/globals.css` maps them to Tailwind utilities. They are separate from the grid's own `--pretable-*` tokens, except that `globals.css` points the grid's two font tokens at the site's fonts.
+- **Primitives** are in `app/components/ui`, exported from its `index.ts`.
+- **Header, mobile navigation and footer** are in `app/components/chrome`, mounted by the root layout on every route except `/fixtures/*`.
+- **Standing copy** (tagline, description, footer line) is in `lib/positioning.ts`.
+- **Fonts** are Hanken Grotesk and JetBrains Mono, self-hosted through `@fontsource-variable/*`.
+- `lib/brand/__tests__/design-rules.test.ts` enforces the checkable rules.
 
 ## Page layout
 

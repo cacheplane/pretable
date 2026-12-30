@@ -1,4 +1,4 @@
-import { CopyCommand } from "./CopyCommand";
+import { CopyCommand } from "./ui/CopyCommand";
 import { CopyPromptButton } from "./CopyPromptButton";
 
 export const DRAWER_HERO_PROMPT = `Help me integrate @pretable/react — a high-performance streaming data

@@ -13,6 +13,13 @@ export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
       .map((h) => document.getElementById(h.slug))
       .filter((el): el is HTMLElement => el !== null);
     if (els.length === 0) return;
+    // rootMargin takes px only, so resolve the header height from its variable.
+    const headerPx =
+      Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue(
+          "--header-h",
+        ),
+      ) || 0;
     const obs = new IntersectionObserver(
       (entries) => {
         const visible = entries
@@ -20,7 +27,7 @@ export function DocsTOC({ headings }: { headings: DocsHeading[] }) {
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible[0]) setActiveSlug(visible[0].target.id);
       },
-      { rootMargin: "-44px 0px -70% 0px", threshold: 0 },
+      { rootMargin: `-${headerPx}px 0px -70% 0px`, threshold: 0 },
     );
     els.forEach((el) => obs.observe(el));
     return () => obs.disconnect();

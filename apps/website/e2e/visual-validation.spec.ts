@@ -131,11 +131,14 @@ for (const vp of VIEWPORTS) {
   });
 }
 
-test("docs route resolves with NavBar", async ({ page }) => {
+test("docs route resolves with the site header", async ({ page }) => {
   const errors = await captureConsoleErrors(page);
   const response = await page.goto("/docs", { waitUntil: "domcontentloaded" });
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole("banner")).toBeVisible();
-  await expect(page.getByRole("link", { name: /pretable\.ai/i })).toBeVisible();
+  const header = page.getByRole("banner");
+  await expect(header).toBeVisible();
+  await expect(
+    header.getByRole("link", { name: "pretable", exact: true }),
+  ).toHaveAttribute("href", "/");
   expect(errors).toEqual([]);
 });

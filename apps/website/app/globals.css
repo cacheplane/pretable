@@ -2,30 +2,99 @@
    clobber the grid) and before utilities (utility classes still win). */
 @layer theme, base, pretable, components, utilities;
 
-@import "@fontsource-variable/fraunces/wght.css";
-@import "@fontsource-variable/fraunces/wght-italic.css";
-@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/hanken-grotesk/wght.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
-@import "@pretable/ui/tokens.css";
+@import "./styles/tokens.css";
 @import "./styles/marketing-components.css";
 @import "@pretable/ui/themes/pretable.css";
 @import "@pretable/ui/grid.css";
 @import "tailwindcss";
 
+/* Tailwind utilities for app/styles/tokens.css. `inline` keeps the var() in the
+   generated rule, so the responsive tokens stay responsive. */
 @theme inline {
+  --color-page: var(--pt-page);
+  --color-surface: var(--pt-surface);
+  --color-surface-hover: var(--pt-surface-hover);
+  --color-ink: var(--pt-ink);
+  --color-ink-hover: var(--pt-ink-hover);
+  --color-secondary: var(--pt-text-secondary);
+  --color-muted: var(--pt-text-muted);
+  --color-rule: var(--pt-rule);
+  --color-rule-strong: var(--pt-rule-strong);
+  --color-accent: var(--pt-accent);
+  --color-accent-strong: var(--pt-accent-strong);
+  --color-accent-strong-hover: var(--pt-accent-strong-hover);
+  --color-accent-tint: var(--pt-accent-tint);
+  --color-accent-tint-border: var(--pt-accent-tint-border);
+  --color-selection: var(--pt-selection);
+  --color-code-bg: var(--pt-code-bg);
+  --color-code-fg: var(--pt-code-fg);
+  --color-ok: var(--pt-ok);
+  --color-warn: var(--pt-warn);
+  --color-danger: var(--pt-danger);
+
+  --font-sans: var(--pt-font-sans);
+  --font-mono: var(--pt-font-mono);
+
+  --text-h1: var(--pt-fs-h1);
+  --text-h1--line-height: 1.04;
+  --text-h1--letter-spacing: -0.035em;
+  --text-h1--font-weight: 600;
+  --text-h2-home: var(--pt-fs-h2-home);
+  --text-h2-home--line-height: 1.05;
+  --text-h2-home--letter-spacing: -0.035em;
+  --text-h2-home--font-weight: 600;
+  --text-h2: var(--pt-fs-h2);
+  --text-h2--line-height: 1.15;
+  --text-h2--letter-spacing: -0.025em;
+  --text-h2--font-weight: 600;
+  --text-h3: var(--pt-fs-h3);
+  --text-h3--line-height: 1.25;
+  --text-h3--letter-spacing: -0.02em;
+  --text-h3--font-weight: 600;
+  --text-card-title: var(--pt-fs-card-title);
+  --text-card-title--line-height: 1.25;
+  --text-card-title--letter-spacing: -0.02em;
+  --text-card-title--font-weight: 600;
+  --text-lede: var(--pt-fs-lede);
+  --text-lede--line-height: 1.55;
+  --text-body: var(--pt-fs-body);
+  --text-body--line-height: 1.6;
+  --text-ui: var(--pt-fs-ui);
+  --text-ui--line-height: 1.5;
+  --text-caption: var(--pt-fs-caption);
+  --text-caption--line-height: 1.5;
+  --text-code: var(--pt-fs-code);
+  --text-code--line-height: 1.7;
+
+  --radius-card: var(--pt-radius-card);
+  --radius-docs-card: var(--pt-radius-docs-card);
+  --radius-code: var(--pt-radius-code);
+  --radius-menu: var(--pt-radius-menu);
+  --radius-input: var(--pt-radius-input);
+  --radius-pill: var(--pt-radius-pill);
+
+  --container-site: var(--site-max);
+  --container-site-wide: var(--site-max-wide);
+  --spacing-site-gutter: var(--site-gutter);
+  --spacing-section: var(--site-section);
+  --spacing-heading-gap: var(--site-heading-gap);
+  --spacing-card-gap: var(--site-card-gap);
+  --spacing-card-pad: var(--site-card-pad);
+  --spacing-header: var(--header-h);
+
+  /* Earlier utility names, still used by the home and docs components. */
   --color-bg-page: var(--pt-bg-page);
   --color-bg-card: var(--pt-bg-card);
   --color-bg-raised: var(--pt-bg-raised);
-  --color-rule: var(--pt-rule);
   --color-rule-soft: var(--pt-rule-soft);
   --color-text-primary: var(--pt-text-primary);
   --color-text-secondary: var(--pt-text-secondary);
   --color-text-muted: var(--pt-text-muted);
   --color-text-dim: var(--pt-text-dim);
-  --color-accent: var(--pt-accent);
   --color-accent-deep: var(--pt-accent-deep);
   --color-accent-soft: var(--pt-accent-soft);
-  --color-cool: var(--pt-cool);
   --color-grid-bg: var(--pt-grid-bg);
   --color-grid-rule: var(--pt-grid-rule);
   --color-grid-text: var(--pt-grid-text);
@@ -34,10 +103,24 @@
   --color-sev-warn: var(--pt-sev-warn);
   --color-sev-err: var(--pt-sev-err);
   --color-sev-ok: var(--pt-sev-ok);
-
   --font-display: var(--pt-font-serif);
-  --font-sans: var(--pt-font-sans);
-  --font-mono: var(--pt-font-mono);
+}
+
+/* Live grids use the page's fonts. Unlayered, so it beats the shipped theme's
+   :root in @layer pretable. A theme or example that sets its own font on an
+   inner element still wins there. */
+:root {
+  --pretable-font-sans: var(--pt-font-sans);
+  --pretable-font-mono: var(--pt-font-mono);
+}
+
+/* Do not remove without fixing @pretable/react first: this prevents a hang.
+   grid.css gives a cell's validation error a line-height of 1.2. Hanken
+   Grotesk's glyph box is 1.3em, so the text overflows its line by a pixel, the
+   row measures a pixel taller, and the row grows again without end. Any font
+   taller than 1.2em does it. The editor e2e specs fail if this goes. */
+[data-pretable-edit-error] {
+  line-height: 1.35;
 }
 
 *,
@@ -53,65 +136,92 @@ body {
   scroll-behavior: smooth;
 }
 
-/* Smooth scrolling is a vestibular trigger, and every in-page jump uses it —
-   anchor links, the docs sidebar, the skip link. Gated on both elements
-   because the rule above sets it on both. */
+/* Anchor targets stop below the fixed header. */
+html {
+  scroll-padding-top: calc(var(--header-h) + 24px);
+}
+
+body {
+  background: var(--pt-page);
+  color: var(--pt-ink);
+  font-family: var(--pt-font-sans);
+  font-size: var(--pt-fs-body);
+  line-height: 1.6;
+  position: relative;
+  min-height: 100vh;
+  /* `clip`, not `hidden`: `hidden` makes a scroll container and breaks every
+     position: sticky below it. */
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Element defaults. In @layer base so the grid's own rules (@layer pretable)
+   and every utility still win. Headings and bare links inside the grid's
+   dialogs and cells are left alone. Sizes come from the text-* utilities. */
+@layer base {
+  :where(h1, h2, h3, h4):not(
+    :where(dialog *, [data-pretable-scroll-viewport] *)
+  ) {
+    font-weight: 600;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+  :where(h1):not(:where(dialog *, [data-pretable-scroll-viewport] *)) {
+    letter-spacing: -0.035em;
+  }
+  :where(h2):not(:where(dialog *, [data-pretable-scroll-viewport] *)) {
+    letter-spacing: -0.025em;
+  }
+
+  /* An unclassed link is prose. The underline means colour is not the only cue. */
+  a:not([class]):not(:where(dialog *, [data-pretable-scroll-viewport] *)) {
+    color: var(--pt-accent-strong);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  a:not([class]):not(
+      :where(dialog *, [data-pretable-scroll-viewport] *)
+    ):hover {
+    color: var(--pt-accent-strong-hover);
+  }
+
+  /* At rest too: `transition-colors` animates outline-color, and without this
+     the ring fades in from the text colour. */
+  :where(a, button, summary, input, select, textarea) {
+    outline-color: var(--pt-accent-strong);
+  }
+  :focus-visible {
+    outline: 2px solid var(--pt-accent-strong);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--pt-selection);
+  }
+}
+
+/* Smooth scrolling is a vestibular trigger, and every in-page jump uses it.
+   Durations drop to 0.01ms rather than `none` so code that waits for
+   transitionend or animationend still hears it. */
 @media (prefers-reduced-motion: reduce) {
   html,
   body {
     scroll-behavior: auto;
   }
-}
-
-body {
-  background: var(--pt-bg-page);
-  color: var(--pt-text-primary);
-  font-family: var(--font-sans);
-  position: relative;
-  min-height: 100vh;
-  -webkit-font-smoothing: antialiased;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-@keyframes pt-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-.pt-marquee-track {
-  animation: pt-marquee 50s linear infinite;
-}
-
-.pt-marquee-track:hover {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pt-marquee-track {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
 /* Drawer takeover — fullscreen slide-up.
    Deliberately unlayered (not in @layer components): unlayered rules outrank
    every @layer, so these beat the Tailwind utilities that .drawer-shell /
-   .drawer-handle / .drawer-content also carry (e.g. the handle's box-shadow
-   vs. its focus-visible:ring). Moved into @layer components they would instead
+   .drawer-handle / .drawer-content also carry (e.g. the handle's padding). Moved into @layer components they would instead
    LOSE to @layer utilities, which is declared last — and layer order beats
    specificity, so the qualified selectors wouldn't save them. */
 .drawer-shell {
@@ -148,7 +258,6 @@ html[data-drawer] .drawer-handle {
   background: var(--pt-drawer-bg);
   color: var(--pt-drawer-text);
   border-radius: 18px 18px 0 0;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
   padding: 22px 0 36px;
   display: flex;
   flex-direction: column;
@@ -185,7 +294,9 @@ html[data-drawer] .drawer-content {
    MDX emits raw <table>/<thead>/<th>/<td> with no classes. Pivot and export dialogs
    in live examples supply their own heading, filter and table styles. */
 .docs-prose {
-  max-width: 72ch;
+  /* px, not ch: ch follows the font, and the live examples need this width (the
+     pivot example overflows below about 700px). */
+  max-width: 728px;
 }
 .docs-prose h2:not(:where(dialog[data-pretable-excel] *)) {
   margin-top: 3rem;
@@ -209,8 +320,8 @@ html[data-drawer] .drawer-content {
   color: var(--pt-text-secondary);
 }
 .docs-prose a {
-  color: var(--pt-accent);
-  text-underline-offset: 2px;
+  color: var(--pt-accent-strong);
+  text-underline-offset: 3px;
 }
 .docs-prose a:hover {
   text-decoration: underline;
