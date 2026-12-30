@@ -1,5 +1,11 @@
 # @pretable/ui
 
+## 0.37.0
+
+### Minor Changes
+
+- Add `rowSelectionColumn.eligibility` to matching checks on complete local tables. Keep unavailable records in report totals, explain disabled checkboxes and read eligible counts on the grid and each group. Saved changes remove checks from newly unavailable rows. Rows that become eligible again start unchecked. ([#711](https://github.com/cacheplane/pretable/pull/711))
+
 ## 0.36.0
 
 ### Minor Changes
