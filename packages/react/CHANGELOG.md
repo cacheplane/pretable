@@ -1,5 +1,17 @@
 # @pretable/react
 
+## 0.35.0
+
+### Minor Changes
+
+- Enable `rowSelectionColumn.groupSelection` on complete local grids to check matching records inside closed groups. Shift+Space toggles checks independently of expansion and cell selection. Selected CSV waits until every checked record is visible in the report. Existing checkbox behavior stays the same by default. ([#703](https://github.com/cacheplane/pretable/pull/703))
+
+### Patch Changes
+
+- Updated dependencies [[`ca70775`](https://github.com/cacheplane/pretable/commit/ca707759ba30fdba159f90008342d8a492d9e1cc)]:
+  - @pretable/core@0.35.0
+  - @pretable/ui@0.35.0
+
 ## 0.34.0
 
 ### Minor Changes
