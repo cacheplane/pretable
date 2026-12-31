@@ -4,7 +4,7 @@ import type { LocalRowModelInstrumentation } from "./diagnostics";
 import { PretableRowModelError } from "./errors";
 import type { RowRecord, SourceOrderKey } from "./internal-types";
 import {
-  createOrderStatisticTree,
+  createCandidateOrderStatisticTree,
   instrumentOrderStatisticTree,
 } from "./persistent/order-statistic-tree";
 import {
@@ -58,15 +58,18 @@ export function createSourceOrderTree<TRowId extends PretableRowId>(
   instrumentation?: LocalRowModelInstrumentation,
 ) {
   return instrumentOrderStatisticTree(
-    createOrderStatisticTree<TRowId, SourceOrderKey<TRowId>, number>({
-      getId: (entry) => entry.rowId,
-      compare: (left, right) => left.sourceOrder - right.sourceOrder,
-      measure: {
-        empty: 0,
-        fromEntry: () => 1,
-        combine: (left, right) => left + right,
+    createCandidateOrderStatisticTree<TRowId, SourceOrderKey<TRowId>, number>(
+      {
+        getId: (entry) => entry.rowId,
+        compare: (left, right) => left.sourceOrder - right.sourceOrder,
+        measure: {
+          empty: 0,
+          fromEntry: () => 1,
+          combine: (left, right) => left + right,
+        },
       },
-    }),
+      true,
+    ),
     instrumentation,
   );
 }

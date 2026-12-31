@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 
+import type { LocalRowModelInstrumentation } from "../diagnostics";
 import { compileQuery, createColumnHelper } from "../index";
+import { instrumentOrderStatisticTree } from "../persistent/order-statistic-tree";
 import { buildInitialRowStoreCooperatively, buildRowStore } from "../row-store";
 import { createSlotAllocator } from "../slot-allocator";
 import { SLOT_VECTOR_CHUNK, slotVectorGet } from "../slot-vector";
@@ -32,6 +34,38 @@ function finish<T>(build: Generator<string, T>) {
   while (!step.done) step = build.next();
   return step.value;
 }
+
+test.each(["synchronous", "cooperative"])(
+  "%s source order copies one packed ID bucket and preserves the original on split",
+  (mode) => {
+    const input = fixture(
+      Array.from({ length: 32 }, (_, id) => ({ id, score: id })),
+    );
+    const { sourceOrder } =
+      mode === "synchronous"
+        ? buildRowStore(input)
+        : finish(buildInitialRowStoreCooperatively(input));
+    const stats = {
+      work: { hamtNodesCopied: 0, orderNodesCopied: 0 },
+    } as LocalRowModelInstrumentation;
+    const draft = instrumentOrderStatisticTree(
+      sourceOrder,
+      stats,
+    ).asTransient();
+    draft.insertOrReplace({ rowId: 0, sourceOrder: 32 });
+    draft.insertOrReplace({ rowId: NaN, sourceOrder: 0 });
+    draft.remove(1);
+    const next = draft.freeze();
+
+    expect(next.rankOf(NaN)).toBe(0);
+    expect(next.rankOf(0)).toBe(31);
+    expect(next.get(1)).toBeUndefined();
+    expect(sourceOrder.get(NaN)).toBeUndefined();
+    expect(sourceOrder.rankOf(0)).toBe(0);
+    expect(sourceOrder.rankOf(1)).toBe(1);
+    expect(stats.work.hamtNodesCopied).toBe(1);
+  },
+);
 
 describe("cooperative initial row store", () => {
   test("captures, checks IDs, inspects, and evaluates one row at a time", () => {

@@ -37,6 +37,7 @@ import {
   type OrderStatisticTree,
   type TransientOrderStatisticTree,
 } from "./persistent/order-statistic-tree";
+import { createPackedMap } from "./persistent/packed-map";
 import {
   createPersistentMap,
   instrumentPersistentMap,
@@ -1685,7 +1686,7 @@ export function createGroupIndexBuildDraft<
   const rowParents = options.carriedRowParents
     ? undefined
     : instrumentPersistentMap(
-        createPersistentMap<TRowId, PretableGroupId>(),
+        createPackedMap<TRowId, PretableGroupId>(),
         instrumentation,
       ).asTransient();
   const groups = instrumentPersistentMap(
@@ -2131,7 +2132,7 @@ export function createIncrementalGroupIndexBuilder<
     rootsByKey,
     roots: createChildTree(queryPlan, 0, instrumentation),
     groups: createPersistentMap(),
-    rowParents: createPersistentMap(),
+    rowParents: createPackedMap(),
   };
   const context: FinishContext<TRow, TRowId, TColumns> = {
     queryPlan,
