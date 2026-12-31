@@ -137,20 +137,6 @@ interface TreeContext<TId extends OrderStatisticTreeId, TEntry, TMeasure> {
   readonly instrumentation?: LocalRowModelInstrumentation;
 }
 
-class TreeEditToken {
-  #editable = true;
-
-  assertEditable(): void {
-    if (!this.#editable) {
-      throw new Error("Cannot mutate a frozen transient order-statistic tree.");
-    }
-  }
-
-  freeze(): void {
-    this.#editable = false;
-  }
-}
-
 export class PoisonedTransientOrderStatisticTreeError extends Error {
   readonly code = "poisoned-transient-order-statistic-tree" as const;
 
@@ -164,7 +150,9 @@ export class PoisonedTransientOrderStatisticTreeError extends Error {
 }
 
 interface TreeNode<TId extends OrderStatisticTreeId, TEntry, TMeasure> {
-  edit: TreeEditToken | null;
+  // A fresh symbol permits in-place edits only in its originating draft.
+  // Shared nodes retain just the identity, never the draft or its ID map.
+  readonly edit: symbol | null;
   readonly id: TId;
   entry: TEntry;
   ownMeasure: TMeasure;
@@ -205,8 +193,6 @@ export interface OrderStatisticTreeDiagnostics<
   readonly sharedNodeCount: number;
   readonly root: OrderStatisticTreeNodeDiagnostic<TId> | null;
 }
-
-const persistentRoots = new WeakMap<object, object | null>();
 
 function sameId(
   left: OrderStatisticTreeId,
@@ -252,7 +238,7 @@ function createNode<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   entry: TEntry,
   id: TId,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
 ): TreeNode<TId, TEntry, TMeasure> {
   const ownMeasure = context.measure.fromEntry(entry);
   return {
@@ -270,7 +256,7 @@ function createNode<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
 
 function editableNode<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   node: TreeNode<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
   instrumentation: LocalRowModelInstrumentation | undefined,
 ): TreeNode<TId, TEntry, TMeasure> {
   if (edit !== null && node.edit === edit) return node;
@@ -344,7 +330,7 @@ function balanceFactor<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
 function rotateRight<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   root: TreeNode<TId, TEntry, TMeasure>,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
   deferMeasure = false,
 ): TreeNode<TId, TEntry, TMeasure> {
   const lower = editableNode(root, edit, context.instrumentation);
@@ -359,7 +345,7 @@ function rotateRight<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
 function rotateLeft<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   root: TreeNode<TId, TEntry, TMeasure>,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
   deferMeasure = false,
 ): TreeNode<TId, TEntry, TMeasure> {
   const lower = editableNode(root, edit, context.instrumentation);
@@ -374,7 +360,7 @@ function rotateLeft<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
 function rebalance<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   root: TreeNode<TId, TEntry, TMeasure>,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
   deferMeasure = false,
 ): TreeNode<TId, TEntry, TMeasure> {
   refreshForMode(root, context, deferMeasure);
@@ -398,7 +384,7 @@ function insertNode<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   root: TreeNode<TId, TEntry, TMeasure> | null,
   inserted: TreeNode<TId, TEntry, TMeasure>,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
   deferMeasure = false,
 ): TreeNode<TId, TEntry, TMeasure> {
   if (root === null) return inserted;
@@ -435,7 +421,7 @@ function insertNode<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
 function extractMinimum<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   root: TreeNode<TId, TEntry, TMeasure>,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
 ): ExtractedMinimum<TId, TEntry, TMeasure> {
   if (root.left === null) return { minimum: root, node: root.right };
   const extracted = extractMinimum(root.left, context, edit);
@@ -452,7 +438,7 @@ function removeNode<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   removedEntry: TEntry,
   removedId: TId,
   context: TreeContext<TId, TEntry, TMeasure>,
-  edit: TreeEditToken | null,
+  edit: symbol | null,
 ): TreeChange<TId, TEntry, TMeasure> {
   if (root === null) return { node: null, changed: false };
   const comparison = compareEntries(
@@ -612,8 +598,7 @@ function* iterateEntries<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
  * The transient walk, same explicit-stack shape and same reason (see
  * `iterateEntries`), plus the liveness guard a draft owes its callers: the
  * draft is checked on first resumption and again before every element, so a
- * walk in flight when the draft freezes or is abandoned fails on its next
- * step rather than yielding from a structure that has moved on.
+ * callback failure stops a walk in flight. Freezing still permits reads.
  */
 function* iterateTransientEntries<
   TId extends OrderStatisticTreeId,
@@ -621,9 +606,9 @@ function* iterateTransientEntries<
   TMeasure,
 >(
   node: TreeNode<TId, TEntry, TMeasure> | null,
-  assertHealthy: () => void,
+  data: TransientTreeData<TId, TEntry, TMeasure>,
 ): IterableIterator<TEntry> {
-  assertHealthy();
+  assertHealthy(data);
   const pending: TreeNode<TId, TEntry, TMeasure>[] = [];
   let current = node;
   for (;;) {
@@ -633,100 +618,117 @@ function* iterateTransientEntries<
     }
     const visited = pending.pop();
     if (visited === undefined) return;
-    assertHealthy();
+    assertHealthy(data);
     yield visited.entry;
     current = visited.right;
   }
 }
+
+// Give the module's diagnostics private access without a second root registry.
+let diagnosticRoot: <TId extends OrderStatisticTreeId, TEntry, TMeasure>(
+  tree: OrderStatisticTree<TId, TEntry, TMeasure>,
+) => TreeNode<TId, TEntry, TMeasure> | null;
 
 class PersistentOrderStatisticTree<
   TId extends OrderStatisticTreeId,
   TEntry,
   TMeasure,
 > implements OrderStatisticTree<TId, TEntry, TMeasure> {
-  readonly #root: TreeNode<TId, TEntry, TMeasure> | null;
-  readonly #byId: PersistentMap<TId, TEntry>;
-  readonly #context: TreeContext<TId, TEntry, TMeasure>;
+  // One private field keeps publication to a single WeakMap entry in ES2018.
+  readonly #data: {
+    readonly root: TreeNode<TId, TEntry, TMeasure> | null;
+    readonly byId: PersistentMap<TId, TEntry>;
+    readonly context: TreeContext<TId, TEntry, TMeasure>;
+  };
+
+  static {
+    diagnosticRoot = (tree) => {
+      if (!(tree instanceof PersistentOrderStatisticTree) || !(#data in tree)) {
+        throw new TypeError(
+          "Diagnostics require a tree created by this module.",
+        );
+      }
+      return tree.#data.root;
+    };
+  }
 
   constructor(
     root: TreeNode<TId, TEntry, TMeasure> | null,
     byId: PersistentMap<TId, TEntry>,
     context: TreeContext<TId, TEntry, TMeasure>,
   ) {
-    this.#root = root;
-    this.#byId = byId;
-    this.#context = context;
-    persistentRoots.set(this, root);
+    this.#data = { root, byId, context };
   }
 
   get size(): number {
-    return this.#root?.count ?? 0;
+    return this.#data.root?.count ?? 0;
   }
 
   get measure(): TMeasure {
-    return this.#root?.measure ?? this.#context.measure.empty;
+    const { root, context } = this.#data;
+    return root?.measure ?? context.measure.empty;
   }
 
   get(id: TId): TEntry | undefined {
-    return this.#byId.get(id);
+    return this.#data.byId.get(id);
   }
 
   entryAt(index: number): TEntry | undefined {
-    return entryAtNode(this.#root, index);
+    return entryAtNode(this.#data.root, index);
   }
 
   rankOf(id: TId): number | undefined {
-    const entry = this.#byId.get(id);
-    if (entry === undefined && !this.#byId.has(id)) return undefined;
-    return rankOfNode(this.#root, entry!, id, this.#context);
+    const { root, byId, context } = this.#data;
+    const entry = byId.get(id);
+    if (entry === undefined && !byId.has(id)) return undefined;
+    return rankOfNode(root, entry!, id, context);
   }
 
   range(start: number, end: number): readonly TEntry[] {
-    return rangeFromNode(this.#root, start, end);
+    return rangeFromNode(this.#data.root, start, end);
   }
 
   insertOrReplace(entry: TEntry): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const id = this.#context.getId(entry);
-    const previous = this.#byId.get(id);
-    const exists = previous !== undefined || this.#byId.has(id);
+    const { root: originalRoot, byId, context } = this.#data;
+    const id = context.getId(entry);
+    const previous = byId.get(id);
+    const exists = previous !== undefined || byId.has(id);
     if (exists && Object.is(previous, entry)) return this;
 
-    let root = this.#root;
+    let root = originalRoot;
     if (exists) {
-      const removal = removeNode(root, previous!, id, this.#context, null);
+      const removal = removeNode(root, previous!, id, context, null);
       if (!removal.changed) return this;
       root = removal.node;
     }
     root = insertNode(
       root,
-      createNode(entry, id, this.#context, null),
-      this.#context,
+      createNode(entry, id, context, null),
+      context,
       null,
     );
-    return new PersistentOrderStatisticTree(
-      root,
-      this.#byId.set(id, entry),
-      this.#context,
-    );
+    return new PersistentOrderStatisticTree(root, byId.set(id, entry), context);
   }
 
   remove(id: TId): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const entry = this.#byId.get(id);
-    if (entry === undefined && !this.#byId.has(id)) return this;
-    const removal = removeNode(this.#root, entry!, id, this.#context, null);
+    const { root, byId, context } = this.#data;
+    const entry = byId.get(id);
+    if (entry === undefined && !byId.has(id)) return this;
+    const removal = removeNode(root, entry!, id, context, null);
     if (!removal.changed) return this;
     return new PersistentOrderStatisticTree(
       removal.node,
-      this.#byId.delete(id),
-      this.#context,
+      byId.delete(id),
+      context,
     );
   }
 
   asTransient(): TransientOrderStatisticTree<TId, TEntry, TMeasure> {
+    const { root, byId, context } = this.#data;
     return new TransientOrderStatisticTreeImpl(
-      this.#root,
-      this.#byId.asTransient(),
-      this.#context,
+      root,
+      byId.asTransient(),
+      context,
       false,
     );
   }
@@ -760,7 +762,7 @@ class PersistentOrderStatisticTree<
     sorted: readonly TEntry[],
     proof?: BulkBuildProof<TId, TEntry, TMeasure>,
   ): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const context = this.#context;
+    const { context } = this.#data;
     const entryIds = sorted.map((entry) => context.getId(entry));
     if (proof?.orderIsProven === true) {
       if (context.instrumentation !== undefined) {
@@ -783,7 +785,12 @@ class PersistentOrderStatisticTree<
       }
     }
 
-    const byId = this.#buildById(sorted, entryIds, proof?.derivedById);
+    const byId = PersistentOrderStatisticTree.#buildById(
+      context,
+      sorted,
+      entryIds,
+      proof?.derivedById,
+    );
 
     const build = (
       low: number,
@@ -820,16 +827,17 @@ class PersistentOrderStatisticTree<
     if (this.size !== 0) {
       throw new Error("Deferred measure drafts require an empty tree.");
     }
+    const { root, byId, context } = this.#data;
     return new TransientOrderStatisticTreeImpl(
-      this.#root,
-      this.#byId.asTransient(),
-      this.#context,
+      root,
+      byId.asTransient(),
+      context,
       true,
     );
   }
 
   entries(): IterableIterator<TEntry> {
-    return iterateEntries(this.#root);
+    return iterateEntries(this.#data.root);
   }
 
   /**
@@ -868,12 +876,12 @@ class PersistentOrderStatisticTree<
    * mode would leave the map pointing at the previous plan's entries. That is
    * why sort-rebuild takes `orderIsProven` and nothing else.
    */
-  #buildById(
+  static #buildById<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
+    context: TreeContext<TId, TEntry, TMeasure>,
     sorted: readonly TEntry[],
     entryIds: readonly TId[],
     derived: BulkBuildDerivedById<TId, TEntry, TMeasure> | undefined,
   ): PersistentMap<TId, TEntry> {
-    const context = this.#context;
     if (
       derived !== undefined &&
       !(derived.base instanceof PersistentOrderStatisticTree)
@@ -905,7 +913,7 @@ class PersistentOrderStatisticTree<
     // `hamtNodesCopied` — the counter the suite uses as the record-rebuild
     // proxy, which must stay zero across a filter commit. The derivation's
     // own cost is reported by `bulkByIdDerived` instead.
-    const draft = (base.#byId as PersistentMap<TId, TEntry>).asTransient();
+    const draft = base.#data.byId.asTransient();
     for (const id of derived.removedIds) draft.delete(id);
     for (const entry of derived.addedEntries) {
       draft.set(context.getId(entry), entry);
@@ -926,21 +934,74 @@ class PersistentOrderStatisticTree<
     instrumentation: LocalRowModelInstrumentation,
     beforeCombine?: () => void,
   ) {
+    const { root, byId, context } = this.#data;
     const measure =
       beforeCombine === undefined
-        ? this.#context.measure
+        ? context.measure
         : {
-            ...this.#context.measure,
+            ...context.measure,
             combine: (left: TMeasure, right: TMeasure) => {
               beforeCombine();
-              return this.#context.measure.combine(left, right);
+              return context.measure.combine(left, right);
             },
           };
     return new PersistentOrderStatisticTree(
-      this.#root,
-      instrumentPersistentMap(this.#byId, instrumentation),
-      { ...this.#context, measure, instrumentation },
+      root,
+      instrumentPersistentMap(byId, instrumentation),
+      { ...context, measure, instrumentation },
     );
+  }
+}
+
+interface TransientTreeData<
+  TId extends OrderStatisticTreeId,
+  TEntry,
+  TMeasure,
+> {
+  root: TreeNode<TId, TEntry, TMeasure> | null;
+  readonly byId: TransientMap<TId, TEntry>;
+  readonly context: TreeContext<TId, TEntry, TMeasure>;
+  readonly edit: symbol;
+  readonly deferredMeasure: boolean;
+  frozen: OrderStatisticTree<TId, TEntry, TMeasure> | undefined;
+  measureFrames:
+    | Array<{
+        readonly node: TreeNode<TId, TEntry, TMeasure>;
+        readonly exit: boolean;
+      }>
+    | undefined;
+  pendingMeasureCount: number;
+  poisoned: boolean;
+  poisonCause: unknown;
+}
+
+function assertHealthy<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
+  data: TransientTreeData<TId, TEntry, TMeasure>,
+): void {
+  if (data.poisoned) {
+    throw new PoisonedTransientOrderStatisticTreeError(data.poisonCause);
+  }
+}
+
+function assertMutable<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
+  data: TransientTreeData<TId, TEntry, TMeasure>,
+): void {
+  assertHealthy(data);
+  if (data.frozen !== undefined) {
+    throw new Error("Cannot mutate a frozen transient order-statistic tree.");
+  }
+}
+
+function guard<TId extends OrderStatisticTreeId, TEntry, TMeasure, T>(
+  data: TransientTreeData<TId, TEntry, TMeasure>,
+  operation: () => T,
+): T {
+  try {
+    return operation();
+  } catch (error) {
+    data.poisoned = true;
+    data.poisonCause = error;
+    throw error;
   }
 }
 
@@ -949,21 +1010,9 @@ class TransientOrderStatisticTreeImpl<
   TEntry,
   TMeasure,
 > implements DeferredMeasureTransientOrderStatisticTree<TId, TEntry, TMeasure> {
-  #root: TreeNode<TId, TEntry, TMeasure> | null;
-  readonly #byId: TransientMap<TId, TEntry>;
-  readonly #context: TreeContext<TId, TEntry, TMeasure>;
-  readonly #edit = new TreeEditToken();
-  readonly #deferredMeasure: boolean;
-  #frozen: OrderStatisticTree<TId, TEntry, TMeasure> | undefined;
-  #measureFrames:
-    | Array<{
-        readonly node: TreeNode<TId, TEntry, TMeasure>;
-        readonly exit: boolean;
-      }>
-    | undefined;
-  #pendingMeasureCount = 0;
-  #poisoned = false;
-  #poisonCause: unknown;
+  // One WeakMap entry per draft in ES2018 builds. Module helpers also avoid
+  // the WeakSet registration emitted for private methods.
+  readonly #data: TransientTreeData<TId, TEntry, TMeasure>;
 
   constructor(
     root: TreeNode<TId, TEntry, TMeasure> | null,
@@ -971,179 +1020,177 @@ class TransientOrderStatisticTreeImpl<
     context: TreeContext<TId, TEntry, TMeasure>,
     deferredMeasure: boolean,
   ) {
-    this.#root = root;
-    this.#byId = byId;
-    this.#context = context;
-    this.#deferredMeasure = deferredMeasure;
-  }
-
-  #assertHealthy(): void {
-    if (this.#poisoned) {
-      throw new PoisonedTransientOrderStatisticTreeError(this.#poisonCause);
-    }
-  }
-
-  #assertMutable(): void {
-    this.#assertHealthy();
-    this.#edit.assertEditable();
-  }
-
-  #guard<T>(operation: () => T): T {
-    try {
-      return operation();
-    } catch (error) {
-      this.#poisoned = true;
-      this.#poisonCause = error;
-      throw error;
-    }
+    this.#data = {
+      root,
+      byId,
+      context,
+      edit: Symbol(),
+      deferredMeasure,
+      frozen: undefined,
+      measureFrames: undefined,
+      pendingMeasureCount: 0,
+      poisoned: false,
+      poisonCause: undefined,
+    };
   }
 
   get size(): number {
-    this.#assertHealthy();
-    return this.#root?.count ?? 0;
+    const data = this.#data;
+    assertHealthy(data);
+    return data.root?.count ?? 0;
   }
 
   get measure(): TMeasure {
-    this.#assertHealthy();
-    if (this.#deferredMeasure && this.#pendingMeasureCount > 0) {
+    const data = this.#data;
+    assertHealthy(data);
+    if (data.deferredMeasure && data.pendingMeasureCount > 0) {
       throw new Error("Deferred tree measures must seal before they are read.");
     }
-    return this.#root?.measure ?? this.#context.measure.empty;
+    return data.root?.measure ?? data.context.measure.empty;
   }
 
   get(id: TId): TEntry | undefined {
-    this.#assertHealthy();
-    return this.#byId.get(id);
+    const data = this.#data;
+    assertHealthy(data);
+    return data.byId.get(id);
   }
 
   entryAt(index: number): TEntry | undefined {
-    this.#assertHealthy();
-    return entryAtNode(this.#root, index);
+    const data = this.#data;
+    assertHealthy(data);
+    return entryAtNode(data.root, index);
   }
 
   rankOf(id: TId): number | undefined {
-    this.#assertHealthy();
-    return this.#guard(() => {
-      const entry = this.#byId.get(id);
-      if (entry === undefined && !this.#byId.has(id)) return undefined;
-      return rankOfNode(this.#root, entry!, id, this.#context);
+    const data = this.#data;
+    assertHealthy(data);
+    return guard(data, () => {
+      const entry = data.byId.get(id);
+      if (entry === undefined && !data.byId.has(id)) return undefined;
+      return rankOfNode(data.root, entry!, id, data.context);
     });
   }
 
   range(start: number, end: number): readonly TEntry[] {
-    this.#assertHealthy();
-    return rangeFromNode(this.#root, start, end);
+    const data = this.#data;
+    assertHealthy(data);
+    return rangeFromNode(data.root, start, end);
   }
 
   insertOrReplace(entry: TEntry): this {
-    this.#assertMutable();
-    if (this.#measureFrames !== undefined) {
+    const data = this.#data;
+    assertMutable(data);
+    if (data.measureFrames !== undefined) {
       throw new Error("Cannot insert after deferred measure sealing started.");
     }
-    return this.#guard(() => {
-      const id = this.#context.getId(entry);
-      const previous = this.#byId.get(id);
-      const exists = previous !== undefined || this.#byId.has(id);
+    return guard(data, () => {
+      const id = data.context.getId(entry);
+      const previous = data.byId.get(id);
+      const exists = previous !== undefined || data.byId.has(id);
       if (exists && Object.is(previous, entry)) return this;
 
-      let root = this.#root;
+      let root = data.root;
       if (exists) {
         const removal = removeNode(
           root,
           previous!,
           id,
-          this.#context,
-          this.#edit,
+          data.context,
+          data.edit,
         );
         if (!removal.changed) return this;
         root = removal.node;
       }
       root = insertNode(
         root,
-        createNode(entry, id, this.#context, this.#edit),
-        this.#context,
-        this.#edit,
-        this.#deferredMeasure,
+        createNode(entry, id, data.context, data.edit),
+        data.context,
+        data.edit,
+        data.deferredMeasure,
       );
-      this.#root = root;
-      this.#byId.set(id, entry);
-      if (this.#deferredMeasure) this.#pendingMeasureCount = this.size;
+      data.root = root;
+      data.byId.set(id, entry);
+      if (data.deferredMeasure) data.pendingMeasureCount = this.size;
       return this;
     });
   }
 
   remove(id: TId): this {
-    this.#assertMutable();
-    if (this.#deferredMeasure) {
+    const data = this.#data;
+    assertMutable(data);
+    if (data.deferredMeasure) {
       throw new Error("Deferred measure drafts do not support removal.");
     }
-    return this.#guard(() => {
-      const entry = this.#byId.get(id);
-      if (entry === undefined && !this.#byId.has(id)) return this;
+    return guard(data, () => {
+      const entry = data.byId.get(id);
+      if (entry === undefined && !data.byId.has(id)) return this;
       const removal = removeNode(
-        this.#root,
+        data.root,
         entry!,
         id,
-        this.#context,
-        this.#edit,
+        data.context,
+        data.edit,
       );
       if (!removal.changed) return this;
-      this.#root = removal.node;
-      this.#byId.delete(id);
+      data.root = removal.node;
+      data.byId.delete(id);
       return this;
     });
   }
 
   freeze(): OrderStatisticTree<TId, TEntry, TMeasure> {
-    this.#assertHealthy();
-    if (this.#deferredMeasure && this.#pendingMeasureCount > 0) {
+    const data = this.#data;
+    assertHealthy(data);
+    if (data.deferredMeasure && data.pendingMeasureCount > 0) {
       throw new Error("Deferred tree measures must seal before freezing.");
     }
-    if (this.#frozen !== undefined) return this.#frozen;
-    this.#edit.freeze();
-    this.#frozen = new PersistentOrderStatisticTree(
-      this.#root,
-      this.#byId.freeze(),
-      this.#context,
+    if (data.frozen !== undefined) return data.frozen;
+    data.frozen = new PersistentOrderStatisticTree(
+      data.root,
+      data.byId.freeze(),
+      data.context,
     );
-    return this.#frozen;
+    return data.frozen;
   }
 
   entries(): IterableIterator<TEntry> {
-    this.#assertHealthy();
-    return iterateTransientEntries(this.#root, () => this.#assertHealthy());
+    const data = this.#data;
+    assertHealthy(data);
+    return iterateTransientEntries(data.root, data);
   }
 
   get pendingMeasureCount(): number {
-    this.#assertHealthy();
-    return this.#deferredMeasure ? this.#pendingMeasureCount : 0;
+    const data = this.#data;
+    assertHealthy(data);
+    return data.deferredMeasure ? data.pendingMeasureCount : 0;
   }
 
   sealMeasureStep(): boolean {
-    this.#assertMutable();
-    if (!this.#deferredMeasure || this.#pendingMeasureCount === 0) return true;
-    return this.#guard(() => {
-      if (this.#measureFrames === undefined) {
-        this.#measureFrames =
-          this.#root === null ? [] : [{ node: this.#root, exit: false }];
+    const data = this.#data;
+    assertMutable(data);
+    if (!data.deferredMeasure || data.pendingMeasureCount === 0) return true;
+    return guard(data, () => {
+      if (data.measureFrames === undefined) {
+        data.measureFrames =
+          data.root === null ? [] : [{ node: data.root, exit: false }];
       }
       for (;;) {
-        const frame = this.#measureFrames.pop()!;
+        const frame = data.measureFrames.pop()!;
         if (frame.exit) {
-          refreshDeferredNodeMeasure(frame.node, this.#context);
+          refreshDeferredNodeMeasure(frame.node, data.context);
           break;
         } else {
-          this.#measureFrames.push({ node: frame.node, exit: true });
+          data.measureFrames.push({ node: frame.node, exit: true });
           if (frame.node.right !== null) {
-            this.#measureFrames.push({ node: frame.node.right, exit: false });
+            data.measureFrames.push({ node: frame.node.right, exit: false });
           }
           if (frame.node.left !== null) {
-            this.#measureFrames.push({ node: frame.node.left, exit: false });
+            data.measureFrames.push({ node: frame.node.left, exit: false });
           }
         }
       }
-      this.#pendingMeasureCount -= 1;
-      return this.#pendingMeasureCount === 0;
+      data.pendingMeasureCount -= 1;
+      return data.pendingMeasureCount === 0;
     });
   }
 }
@@ -1227,13 +1274,12 @@ export function foldInsertedOrderStatisticTree<
       combine: () => undefined,
     },
   };
-  const edit = new TreeEditToken();
+  const edit = Symbol();
   let root: Node | null = null;
   for (const entry of entries) {
     const node = createNode(entry, getId(entry), context, edit);
     root = insertNode(root, node, context, edit, true);
   }
-  edit.freeze();
   const visit = (node: Node | null): TResult | null =>
     node === null
       ? null
@@ -1402,24 +1448,11 @@ export function getOrderStatisticTreeDiagnosticsForTesting<
   tree: OrderStatisticTree<TId, TEntry, TMeasure>,
   comparedWith?: OrderStatisticTree<TId, TEntry, TMeasure>,
 ): OrderStatisticTreeDiagnostics<TId> {
-  if (!persistentRoots.has(tree as object)) {
-    throw new TypeError("Diagnostics require a tree created by this module.");
-  }
-  const root = persistentRoots.get(tree as object) as TreeNode<
-    TId,
-    TEntry,
-    TMeasure
-  > | null;
+  const root = diagnosticRoot(tree);
   const inspected = inspectNode(root);
   let sharedNodeCount = 0;
   if (comparedWith !== undefined) {
-    if (!persistentRoots.has(comparedWith as object)) {
-      throw new TypeError("Diagnostics require a tree created by this module.");
-    }
-    const comparedRoot = persistentRoots.get(comparedWith as object) as {
-      readonly left: object | null;
-      readonly right: object | null;
-    } | null;
+    const comparedRoot = diagnosticRoot(comparedWith);
     const candidates = new Set<object>();
     collectNodes(comparedRoot, candidates);
     sharedNodeCount = countSharedNodes(root, candidates);

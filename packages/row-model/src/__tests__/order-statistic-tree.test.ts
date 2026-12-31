@@ -149,6 +149,8 @@ describe("OrderStatisticTree", () => {
     expect(combines - ordinaryCombines).toBe(entries.length - 1);
 
     const frozen = deferred.freeze();
+    expect(() => deferred.sealMeasureStep()).toThrow(/frozen/i);
+    expect(deferred.freeze()).toBe(frozen);
     expect([...frozen.entries()]).toEqual([...ordinary.entries()]);
     expect(frozen.measure).toBe(ordinary.measure);
     expect(frozen.rankOf(128)).toBe(ordinary.rankOf(128));
@@ -320,6 +322,33 @@ describe("OrderStatisticTree", () => {
     expect(Reflect.get(tree, "root")).toBeUndefined();
   });
 
+  test("diagnostics reject foreign trees even with a genuine prototype", () => {
+    const tree = createTree()
+      .asTransient()
+      .insertOrReplace(item(1, 1))
+      .freeze();
+    expect(Reflect.ownKeys(tree)).toEqual([]);
+    expect(
+      getOrderStatisticTreeDiagnosticsForTesting(tree, tree),
+    ).toMatchObject({
+      count: 1,
+      sharedNodeCount: 1,
+    });
+
+    const forged = Object.create(Object.getPrototypeOf(tree)) as typeof tree;
+    for (const foreign of [{} as typeof tree, forged]) {
+      const error = new TypeError(
+        "Diagnostics require a tree created by this module.",
+      );
+      expect(() => getOrderStatisticTreeDiagnosticsForTesting(foreign)).toThrow(
+        error,
+      );
+      expect(() =>
+        getOrderStatisticTreeDiagnosticsForTesting(tree, foreign),
+      ).toThrow(error);
+    }
+  });
+
   test("caches exact ordered noncommutative measures on changed paths", () => {
     let fromEntryCalls = 0;
     let tree = createOrderStatisticTree({
@@ -399,6 +428,34 @@ describe("OrderStatisticTree", () => {
     expect(draft.get("gamma")?.weight).toBe(5);
     expect(() => draft.insertOrReplace(item("delta", 5))).toThrow(/frozen/i);
     expect(() => draft.remove("gamma")).toThrow(/frozen/i);
+  });
+
+  test("isolates sibling drafts editing the same path of a frozen tree", () => {
+    const source = createTree()
+      .asTransient()
+      .insertOrReplace(item(2, 2))
+      .insertOrReplace(item(1, 1))
+      .insertOrReplace(item(3, 3))
+      .freeze();
+    const first = source.asTransient();
+    const second = source.asTransient();
+    expect(Reflect.ownKeys(first)).toEqual([]);
+
+    first.insertOrReplace(item(4, 4));
+    const iterator = first.entries();
+    expect(iterator.next().value).toBe(source.get(1));
+    const frozen = first.freeze();
+    const sibling = second.remove(3).insertOrReplace(item(5, 5)).freeze();
+
+    expect(ids(source)).toEqual([1, 2, 3]);
+    expect(source.measure).toBe(6);
+    expect(ids(frozen)).toEqual([1, 2, 3, 4]);
+    expect(frozen.measure).toBe(10);
+    expect(ids(sibling)).toEqual([1, 2, 5]);
+    expect(sibling.measure).toBe(8);
+    expect([...iterator]).toEqual(frozen.range(1, 4));
+    expect(() => first.remove(4)).toThrow(/frozen/i);
+    expect(first.freeze()).toBe(frozen);
   });
 
   test("matches a sorted-array oracle across transient randomized operations", () => {
@@ -485,6 +542,33 @@ describe("OrderStatisticTree", () => {
     assertDraftReadsPoisoned(draft, iterator);
     expect(ids(tree)).toEqual(["alpha", "beta"]);
     expect(tree.measure).toBe(3);
+  });
+
+  test("poisons a draft and its active iterator even when a callback throws undefined", () => {
+    const draft = createOrderStatisticTree({
+      getId: (entry: Item) => {
+        if (entry.id === "invalid") throw undefined;
+        return entry.id;
+      },
+      compare: (left, right) => left.score - right.score,
+      measure: {
+        empty: 0,
+        fromEntry: (entry) => entry.weight,
+        combine: (left, right) => left + right,
+      },
+    })
+      .asTransient()
+      .insertOrReplace(item("alpha", 1))
+      .insertOrReplace(item("beta", 2));
+    const iterator = draft.entries();
+    expect(iterator.next().done).toBe(false);
+    try {
+      draft.insertOrReplace(item("invalid", 3));
+      throw new Error("Expected getId to throw.");
+    } catch (error) {
+      expect(error).toBeUndefined();
+    }
+    assertDraftReadsPoisoned(draft, iterator);
   });
 
   test("poisons a transient after a measure callback throws", () => {

@@ -99,6 +99,44 @@ describe("TransientMap", () => {
     );
   });
 
+  test("isolates forks that edit the same frozen collision bucket", () => {
+    const source = createPersistentMapForTesting<string, number>(() => 7)
+      .asTransient()
+      .set("alpha", 1)
+      .set("beta", 2)
+      .freeze();
+    const first = source.asTransient();
+    const second = source.asTransient();
+
+    first.set("alpha", 10);
+    second.delete("alpha");
+
+    expect(source.get("alpha")).toBe(1);
+    expect(first.freeze().get("alpha")).toBe(10);
+    expect([...second.freeze().entries()]).toEqual([["beta", 2]]);
+  });
+
+  test("calls custom hashes with the draft as receiver on every path", () => {
+    const receivers: unknown[] = [];
+    const draft = createPersistentMapForTesting<number, number>(function (
+      this: unknown,
+      key,
+    ) {
+      receivers.push(this);
+      return key;
+    }).asTransient();
+
+    draft.set(1, 10);
+    draft.get(1);
+    draft.has(1);
+    getTransientMapPathForTesting(draft, 1);
+    draft.delete(1);
+
+    expect(receivers).toHaveLength(5);
+    for (const receiver of receivers) expect(receiver).toBe(draft);
+    expect(Reflect.ownKeys(draft)).toEqual([]);
+  });
+
   test("collapses deepest leaf-only paths before freezing", () => {
     const hash = (key: string) => (key === "left" ? 0 : 0x40000000);
     const draft = createPersistentMapForTesting<string, number>(hash)
