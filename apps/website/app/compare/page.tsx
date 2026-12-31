@@ -207,7 +207,7 @@ export default function ComparePage() {
             {
               title: "Raw update speed is no advantage",
               detail:
-                "In May 2026, over runs at 1,000 and 25,000 cell updates a second, pretable and AG Grid both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over budget; pretable had one in a typical run.",
+                "In May 2026, over runs at 1,000 and 25,000 cell updates a second, pretable and AG Grid 33 both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over budget; pretable had one in a typical run.",
             },
             {
               title: "pretable is young",
