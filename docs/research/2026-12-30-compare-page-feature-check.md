@@ -14,8 +14,8 @@ Latest stable on the npm registry, matched to each project's GitHub releases.
 | `@mui/x-data-grid`      | 9.20.0  | 18 December 2026 | MIT     |
 | `@tanstack/react-table` | 9.3.8   | 25 December 2026 | MIT     |
 
-The repository's bench installs AG Grid 37.0.0 and completes its scenarios on it,
-but no published number was measured on 37. The August 2026 numbers are from
+The repository's bench installs AG Grid 37.0.0 and completes S1, S2, S5 and S7 on
+it at smoke scale, but no published number was measured on 37. The August 2026 numbers are from
 AG Grid 36.1.0 and the May 2026 numbers from 33.3.2.
 
 ## Claims about the other grids
