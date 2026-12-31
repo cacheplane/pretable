@@ -1,0 +1,100 @@
+name: Verify grouped startup
+on:
+  push:
+    branches: [blove/verify-startup-5fe3ce8f6]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/profile-grouped.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: [node, rows, model]
+        shape: [flat, few, many]
+        include:
+          - owner: node
+            shape: expanded
+          - owner: node
+            shape: shuffled
+    env:
+      SHAPE: ${{ matrix.shape }}
+      OWNER: ${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = 5fe3ce8f6c4740b28add503cb5f38b7fb4352038
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" 0077e27d5e5d8dcde3e6c11c87c21c6e61ab9003
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/react...' build
+      - if: matrix.owner != 'node'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          for pass in 1 2; do
+            export PASS=$pass
+            export RESULTS="$GITHUB_WORKSPACE/profiles-$pass"
+            mkdir "$RESULTS"
+            versions="baseline candidate"
+            if [ "$pass" = 2 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              export VERSION=$version
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              if [ "$OWNER" = node ]; then
+                node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$VERSION" none 1000000
+                if [ "$SHAPE" != flat ]; then
+                  node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$VERSION" sum 1000000
+                fi
+              else
+                node scripts/profile-grouped/browser.mjs "$SHAPE" "$OWNER" 1000000
+              fi
+            done
+            cd "$GITHUB_WORKSPACE"
+            export VERSION=candidate
+            if [ "$OWNER" = node ]; then
+              cmp "$RESULTS/$SHAPE"-{baseline,candidate}-none-1000000.txt
+              if [ "$SHAPE" != flat ]; then
+                cmp "$RESULTS/$SHAPE"-{baseline,candidate}-sum-1000000.txt
+              fi
+              for measure in none sum; do
+                if [ "$measure" = sum ] && [ "$SHAPE" = flat ]; then continue; fi
+                node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$VERSION" "$measure" 1000000 prepare
+                cmp "$RESULTS/$SHAPE"-{candidate,prepared}-"$measure"-1000000.txt
+              done
+            elif [ "$OWNER" = model ]; then
+              node scripts/profile-grouped/browser.mjs "$SHAPE" "$OWNER" 1000000 prepare
+            fi
+          done
+      - if: matrix.owner == 'node' && matrix.shape == 'flat'
+        name: Compare wide group replacement and seek contracts
+        run: |
+          for repo in "$RUNNER_TEMP/previous" "$GITHUB_WORKSPACE"; do
+            cd "$repo"
+            pnpm --dir packages/row-model exec vitest run src/__tests__/grouping.test.ts -t '100k unique groups' --reporter verbose
+          done
+      - if: matrix.owner == 'node' && matrix.shape == 'flat'
+        name: Recheck monotonic and reverse AVL insertions
+        run: |
+          for repo in "$RUNNER_TEMP/previous" "$GITHUB_WORKSPACE"; do
+            cd "$repo"
+            pnpm --dir packages/row-model exec vitest run src/__tests__/order-statistic-tree.test.ts --maxWorkers 1 --reporter verbose
+          done
