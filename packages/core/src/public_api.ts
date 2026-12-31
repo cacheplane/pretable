@@ -8,7 +8,10 @@
 
 export { createGrid } from "./create-grid";
 export { createColumnHelper } from "./create-column-helper";
-export { createLocalRowModel } from "./create-local-row-model";
+export {
+  createLocalRowModel,
+  prepareLocalRowModel,
+} from "./create-local-row-model";
 export { numberFormats } from "./number-formats";
 export type { PretableCurrencyFormatOptions } from "./number-formats";
 export { isValidDateValue } from "@pretable-internal/calendar-date";
@@ -229,6 +232,8 @@ export {
 } from "@pretable-internal/row-model";
 
 export type {
+  PretablePreparationOptions,
+  PretablePreparationPhase,
   PretableQuickFilter,
   PretableQuickFilterColumn,
   PretableSummaryScope,

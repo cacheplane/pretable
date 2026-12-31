@@ -172,6 +172,14 @@ export const numberFormats: {
 };
 
 // @public
+export function prepareLocalRowModel<const TColumns extends readonly [unknown, ...(readonly unknown[])]>(options: CreateLocalRowModelWithDefaultIdOptions<TColumns>, preparation?: PretablePreparationOptions): Promise<PretableRowModel<CreateLocalRowModelWithDefaultIdOptions<TColumns>["rows"][number], CreateLocalRowModelWithDefaultIdOptions<TColumns>["rows"][number] extends {
+    readonly id: infer TRowId extends PretableRowId;
+} ? TRowId : never, TColumns>>;
+
+// @public
+export function prepareLocalRowModel<const TColumns extends readonly [unknown, ...(readonly unknown[])], const TRowId extends PretableRowId>(options: CreateLocalRowModelOptions<TColumns, TRowId>, preparation?: PretablePreparationOptions): Promise<PretableRowModel<CreateLocalRowModelOptions<TColumns, TRowId>["rows"][number], TRowId, TColumns>>;
+
+// @public
 export function prepareRemoteQuery<TColumns>(query: PretableRemoteQuery<TColumns>, capabilities: PretableRemoteCapabilities): PretableRemotePreparedQuery;
 
 // @public (undocumented)
@@ -1392,6 +1400,22 @@ export interface PretablePivotSession {
     // (undocumented)
     dispose(): void;
 }
+
+// @public
+export interface PretablePreparationOptions {
+    readonly onPhaseChange?: (phase: PretablePreparationPhase) => void;
+    readonly signal?: {
+        readonly aborted: boolean;
+        readonly reason?: unknown;
+        addEventListener(type: "abort", listener: () => void, options?: {
+            readonly once?: boolean;
+        }): void;
+        removeEventListener(type: "abort", listener: () => void): void;
+    };
+}
+
+// @public
+export type PretablePreparationPhase = "validating" | "evaluating" | "indexing" | "finalizing";
 
 // @public
 export type PretableProcessingAuthority = "engine" | "external";

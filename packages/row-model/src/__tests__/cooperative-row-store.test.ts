@@ -1,0 +1,198 @@
+import { describe, expect, test, vi } from "vitest";
+
+import { compileQuery, createColumnHelper } from "../index";
+import { buildInitialRowStoreCooperatively, buildRowStore } from "../row-store";
+import { createSlotAllocator } from "../slot-allocator";
+import { SLOT_VECTOR_CHUNK, slotVectorGet } from "../slot-vector";
+
+interface Row {
+  id: number;
+  score: number;
+}
+
+function fixture(rows: readonly Row[]) {
+  const getRowId = vi.fn((row: Row) => row.id);
+  const score = vi.fn((row: Row) => row.score);
+  const columns = [
+    createColumnHelper<Row>().accessor("score", score, { type: "number" }),
+  ] as const;
+  const queryPlan = compileQuery<typeof columns>({
+    derivations: columns,
+    query: {
+      filters: [],
+      sort: [{ columnId: "score", direction: "asc" }],
+      rowGroups: [],
+    },
+  });
+  return { rows, getRowId, score, queryPlan, slots: createSlotAllocator() };
+}
+
+function finish<T>(build: Generator<string, T>) {
+  let step = build.next();
+  while (!step.done) step = build.next();
+  return step.value;
+}
+
+describe("cooperative initial row store", () => {
+  test("captures, checks IDs, inspects, and evaluates one row at a time", () => {
+    const rows = [
+      { id: 2, score: 1 },
+      { id: 1, score: 2 },
+    ];
+    const reads: string[] = [];
+    const input = fixture(
+      new Proxy(rows, {
+        get(target, key, receiver) {
+          if (key === "0" || key === "1") reads.push(key);
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+    );
+    const build = buildInitialRowStoreCooperatively(input);
+    expect(reads).toEqual([]);
+    for (let i = 0; i < rows.length; i++) {
+      expect(build.next().value).toBe("validating");
+      expect(reads).toHaveLength(i + 1);
+      expect(input.getRowId).not.toHaveBeenCalled();
+    }
+    for (let i = 0; i < rows.length; i++) {
+      expect(build.next().value).toBe("validating");
+      expect(input.getRowId).toHaveBeenCalledTimes(i + 1);
+      expect(Object.isFrozen(rows[0])).toBe(false);
+    }
+    for (const row of rows) {
+      expect(build.next().value).toBe("validating");
+      expect(Object.isFrozen(row)).toBe(true);
+      expect(input.score).not.toHaveBeenCalled();
+    }
+    expect(build.next().value).toBe("evaluating");
+    expect(input.score).not.toHaveBeenCalled();
+    for (let i = 0; i < rows.length; i++) {
+      expect(build.next().value).toBe("evaluating");
+      expect(input.score).toHaveBeenCalledTimes(i + 1);
+      expect(input.slots.capacity).toBe(i + 1);
+    }
+    expect(build.next().done).toBe(true);
+    expect(reads).toEqual(["0", "1"]);
+  });
+
+  test("enters evaluation even for an empty store", () => {
+    const build = buildInitialRowStoreCooperatively(fixture([]));
+    expect(build.next().value).toBe("evaluating");
+    expect(build.next().done).toBe(true);
+  });
+
+  test("wraps ID failures before inspecting any row", () => {
+    const input = fixture([{ id: 2, score: 1 }]);
+    const cause = new Error("bad ID");
+    input.getRowId.mockImplementation(() => {
+      throw cause;
+    });
+    expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+      expect.objectContaining({
+        code: "derivation-failed",
+        operation: "set-rows",
+        cause,
+      }),
+    );
+    expect(Object.isFrozen(input.rows[0])).toBe(false);
+  });
+
+  test.each([0, SLOT_VECTOR_CHUNK + 1])(
+    "matches synchronous records and order for %i rows",
+    (count) => {
+      const rows = Array.from({ length: count }, (_, index) => ({
+        id: count - index,
+        score: index % 4,
+      }));
+      if (count > 0) Object.seal(rows[0]);
+      const store = finish(buildInitialRowStoreCooperatively(fixture(rows)));
+      const sync = buildRowStore(fixture(rows));
+      expect(store.rows.size).toBe(count);
+      expect(store.diagnostics).toEqual(sync.diagnostics);
+      expect([...store.sourceOrder.entries()]).toEqual([
+        ...sync.sourceOrder.entries(),
+      ]);
+      expect(store.recordsBySlot).toEqual(sync.recordsBySlot);
+      for (const record of sync.records) {
+        const current = store.rows.get(record.rowId);
+        expect(current).toBe(slotVectorGet(store.recordsBySlot, record.slot));
+        expect(current?.row).toBe(record.row);
+      }
+    },
+  );
+
+  test("wraps a late iterator failure before reading any IDs", () => {
+    const cause = new Error("unreadable");
+    const rows = [{ id: 1, score: 1 }];
+    Object.defineProperty(rows, 1, {
+      get() {
+        throw cause;
+      },
+    });
+    const input = fixture(rows);
+    expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+      expect.objectContaining({
+        code: "derivation-failed",
+        operation: "set-rows",
+        cause,
+      }),
+    );
+    expect(input.getRowId).not.toHaveBeenCalled();
+  });
+
+  test.each([1, NaN])(
+    "rejects duplicate ID %s before inspecting or evaluating any row",
+    (id) => {
+      const input = fixture([
+        { id, score: 1 },
+        { id, score: 2 },
+      ]);
+      expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+        expect.objectContaining({
+          code: "duplicate-row-id",
+          operation: "set-rows",
+          rowId: id,
+        }),
+      );
+      expect(Object.isFrozen(input.rows[0])).toBe(false);
+      expect(input.score).not.toHaveBeenCalled();
+    },
+  );
+
+  test("fails a late integrity check before evaluating any row", () => {
+    const unreadable = new Proxy(
+      { id: 1, score: 1 },
+      {
+        ownKeys() {
+          throw new Error("cannot inspect");
+        },
+      },
+    );
+    const input = fixture([{ id: 2, score: 2 }, unreadable]);
+    expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+      expect.objectContaining({
+        code: "derivation-failed",
+        operation: "set-rows",
+      }),
+    );
+    expect(input.score).not.toHaveBeenCalled();
+  });
+
+  test("propagates column failures before allocating the failed row's slot", () => {
+    const input = fixture([{ id: 2, score: 1 }]);
+    const cause = new Error("bad score");
+    input.score.mockImplementation(() => {
+      throw cause;
+    });
+    expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+      expect.objectContaining({
+        code: "accessor-failed",
+        columnId: "score",
+        rowId: 2,
+        cause,
+      }),
+    );
+    expect(input.slots.capacity).toBe(0);
+  });
+});

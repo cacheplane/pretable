@@ -2049,6 +2049,31 @@ export function createGroupIndex<
   reusable?: GroupIndexRoot<TRow, TRowId, TColumns>,
   instrumentation?: LocalRowModelInstrumentation,
 ): GroupIndexRoot<TRow, TRowId, TColumns> {
+  const builder = createIncrementalGroupIndexBuilder<TRow, TRowId, TColumns>(
+    queryPlan,
+    aggregateFilteredRows,
+    overrides,
+    operation,
+    reusable,
+    instrumentation,
+  );
+  for (const record of records) builder.insert(record);
+  return builder.finish();
+}
+
+/** Custom aggregates finalize the changed path after each source record. */
+export function createIncrementalGroupIndexBuilder<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  queryPlan: CompiledQuery<TColumns>,
+  aggregateFilteredRows: boolean,
+  overrides: PersistentMap<PretableGroupId, boolean>,
+  operation: PretableRowModelOperation = "set-rows",
+  reusable?: GroupIndexRoot<TRow, TRowId, TColumns>,
+  instrumentation?: LocalRowModelInstrumentation,
+): Pick<GroupIndexBuildDraft<TRow, TRowId, TColumns>, "insert" | "finish"> {
   const levelCount = queryPlan.query.rowGroups.length;
   const rootsByKey = createPersistentMap<
     string,
@@ -2068,22 +2093,26 @@ export function createGroupIndex<
     operation,
     instrumentation,
   };
-  for (const record of records) {
-    mutatePath(
-      state,
-      record,
-      "insert",
-      context,
-      filterVerdict(queryPlan, record as never),
-    );
-  }
-  // Apply retained overrides after all future/current groups have been materialized.
-  let root = rootFromState(state, context);
-  for (const [groupId, expanded] of overrides.entries()) {
-    if (root.groups.has(groupId))
-      root = setGroupOverride(root, groupId, expanded, operation);
-  }
-  return root;
+  return {
+    insert(record) {
+      mutatePath(
+        state,
+        record,
+        "insert",
+        context,
+        filterVerdict(queryPlan, record as never),
+      );
+    },
+    finish() {
+      // Apply retained overrides only after all groups have been materialized.
+      let root = rootFromState(state, context);
+      for (const [groupId, expanded] of overrides.entries()) {
+        if (root.groups.has(groupId))
+          root = setGroupOverride(root, groupId, expanded, operation);
+      }
+      return root;
+    },
+  };
 }
 
 /**

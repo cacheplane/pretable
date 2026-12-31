@@ -1,8 +1,10 @@
 import {
   createLocalRowModel as createInternalLocalRowModel,
+  prepareLocalRowModel as prepareInternalLocalRowModel,
   type CreateLocalRowModelOptions as InternalCreateLocalRowModelOptions,
   type PretableDerivationsFor,
   type PretableExpansionDefault,
+  type PretablePreparationOptions,
   type PretableQueryFor,
   type PretableQuickFilter,
   type ColumnIdOf,
@@ -194,5 +196,61 @@ export function createLocalRowModel<
 ): unknown {
   return createInternalLocalRowModel(
     options as unknown as InternalCreateLocalRowModelOptions<TColumns, TRowId>,
+  );
+}
+
+/**
+ * Cooperatively prepares a local row model using the conventional `row.id` field.
+ * Resolves once the initial snapshot is ready. Aborting rejects the promise.
+ *
+ * @public
+ */
+export function prepareLocalRowModel<
+  const TColumns extends readonly [unknown, ...(readonly unknown[])],
+>(
+  options: CreateLocalRowModelWithDefaultIdOptions<TColumns>,
+  preparation?: PretablePreparationOptions,
+): Promise<
+  PretableRowModel<
+    CreateLocalRowModelWithDefaultIdOptions<TColumns>["rows"][number],
+    CreateLocalRowModelWithDefaultIdOptions<TColumns>["rows"][number] extends {
+      readonly id: infer TRowId extends PretableRowId;
+    }
+      ? TRowId
+      : never,
+    TColumns
+  >
+>;
+/**
+ * Cooperatively prepares a local row model using an explicit string or number row ID.
+ * Resolves once the initial snapshot is ready. Aborting rejects the promise.
+ *
+ * @public
+ */
+export function prepareLocalRowModel<
+  const TColumns extends readonly [unknown, ...(readonly unknown[])],
+  const TRowId extends PretableRowId,
+>(
+  options: CreateLocalRowModelOptions<TColumns, TRowId>,
+  preparation?: PretablePreparationOptions,
+): Promise<
+  PretableRowModel<
+    CreateLocalRowModelOptions<TColumns, TRowId>["rows"][number],
+    TRowId,
+    TColumns
+  >
+>;
+export function prepareLocalRowModel<
+  const TColumns extends readonly unknown[],
+  const TRowId extends PretableRowId,
+>(
+  options:
+    | CreateLocalRowModelWithDefaultIdOptions<TColumns>
+    | CreateLocalRowModelOptions<TColumns, TRowId>,
+  preparation?: PretablePreparationOptions,
+): Promise<unknown> {
+  return prepareInternalLocalRowModel(
+    options as unknown as InternalCreateLocalRowModelOptions<TColumns, TRowId>,
+    preparation,
   );
 }

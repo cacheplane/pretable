@@ -1,4 +1,9 @@
 import {
+  runPreparation,
+  type PretablePreparationOptions,
+  type PretablePreparationPhase,
+} from "./local-preparation";
+import {
   awaitingBinding,
   captureGrant,
   createBinding,
@@ -71,7 +76,11 @@ import {
   setGroupOverride,
 } from "./group-index";
 import { createPersistentMap } from "./persistent/persistent-map";
-import { buildRowStore, captureRowId } from "./row-store";
+import {
+  buildInitialRowStoreCooperatively,
+  buildRowStore,
+  captureRowId,
+} from "./row-store";
 import { createSlotAllocator, type SlotAllocator } from "./slot-allocator";
 import type {
   PretableRowIntegrityDiagnostic,
@@ -94,6 +103,7 @@ import type {
 } from "./types";
 import { EMPTY_MEMBERSHIP } from "./membership-bitset";
 import {
+  buildInitialVisibleIndexCooperatively,
   createFlatSnapshot,
   createVisibleIndex,
   membershipFromFlatTree,
@@ -798,6 +808,59 @@ export function createLocalRowModel<
 >(
   options: RuntimeCreateLocalRowModelOptions<TColumns, TRowId>,
 ): PretableRowModel<RowForColumns<TColumns>, TRowId, TColumns> {
+  const result = initializeLocalRowModel(options, false).next();
+  if (!result.done) throw new Error("Synchronous initialization yielded.");
+  return result.value;
+}
+
+/** @public */
+export function prepareLocalRowModel<const TColumns extends readonly unknown[]>(
+  options: CreateLocalRowModelWithDefaultIdOptions<TColumns>,
+  preparation?: PretablePreparationOptions,
+): Promise<
+  PretableRowModel<RowForColumns<TColumns>, DefaultRowId<TColumns>, TColumns>
+>;
+/** @public */
+export function prepareLocalRowModel<
+  const TColumns extends readonly unknown[],
+  const TRowId extends PretableRowId,
+>(
+  options: CreateLocalRowModelOptions<TColumns, TRowId>,
+  preparation?: PretablePreparationOptions,
+): Promise<PretableRowModel<RowForColumns<TColumns>, TRowId, TColumns>>;
+export async function prepareLocalRowModel<
+  const TColumns extends readonly unknown[],
+  const TRowId extends PretableRowId,
+>(
+  options: RuntimeCreateLocalRowModelOptions<TColumns, TRowId>,
+  preparation?: PretablePreparationOptions,
+) {
+  const runtime = createCooperativeTransitionRuntime({
+    scheduler: options.transitionScheduler,
+    now: options.transitionClock,
+    budgetMs: options.transitionBudgetMs,
+    maxUnitsPerSlice: options.transitionMaxUnitsPerSlice,
+  });
+  return runPreparation(
+    initializeLocalRowModel(options, true),
+    runtime,
+    preparation,
+  );
+}
+
+// Both entry points construct the same model around one revision-zero root.
+// Only the cooperative path suspends, always before the model becomes visible.
+function* initializeLocalRowModel<
+  const TColumns extends readonly unknown[],
+  const TRowId extends PretableRowId,
+>(
+  options: RuntimeCreateLocalRowModelOptions<TColumns, TRowId>,
+  cooperative: boolean,
+): Generator<
+  PretablePreparationPhase,
+  PretableRowModel<RowForColumns<TColumns>, TRowId, TColumns>
+> {
+  if (cooperative) yield "validating";
   type TRow = RowForColumns<TColumns>;
   const instrumentation = optionInstrumentation.get(options);
   optionInstrumentation.delete(options);
@@ -845,21 +908,40 @@ export function createLocalRowModel<
   const slots = createSlotAllocator();
   const initialRows = options.rows;
   let publishedRows = rememberRows(initialRows);
-  const initialStore = buildRowStore({
+  const input = {
     rows: initialRows,
     getRowId,
     queryPlan,
     slots,
     instrumentation,
-  });
+  };
+  const synchronousStore = cooperative ? undefined : buildRowStore(input);
+  const initialStore =
+    synchronousStore ?? (yield* buildInitialRowStoreCooperatively(input));
   const initialExpansion = createExpansionRoot(options.initialExpansion);
-  const initialVisible = createVisibleIndex(
-    initialStore.records,
-    queryPlan,
-    aggregateFilteredRows,
-    initialExpansion.overrides,
-    { initialBuild: true },
-  );
+  let visible: RevisionRoot<TRow, TRowId, TColumns>["visible"];
+  let visibleSlots: RevisionRoot<TRow, TRowId, TColumns>["visibleSlots"];
+  if (synchronousStore) {
+    visible = createVisibleIndex(
+      synchronousStore.records,
+      queryPlan,
+      aggregateFilteredRows,
+      initialExpansion.overrides,
+      { initialBuild: true },
+    );
+    visibleSlots =
+      queryPlan.query.rowGroups.length > 0
+        ? EMPTY_MEMBERSHIP
+        : membershipFromFlatTree(visible.rows, slots.capacity);
+  } else {
+    ({ visible, visibleSlots } = yield* buildInitialVisibleIndexCooperatively(
+      initialStore.recordsBySlot,
+      slots.capacity,
+      queryPlan,
+      aggregateFilteredRows,
+      initialExpansion.overrides,
+    ));
+  }
   let root: RevisionRoot<TRow, TRowId, TColumns> = Object.freeze({
     revision: 0,
     parentRevision: null,
@@ -867,13 +949,8 @@ export function createLocalRowModel<
     sourceOrder: initialStore.sourceOrder,
     recordsBySlot: initialStore.recordsBySlot,
     slotCapacity: slots.capacity,
-    // Flat roots index their membership per slot; grouped roots carry the
-    // sentinel and keep answering from the group index.
-    visibleSlots:
-      queryPlan.query.rowGroups.length > 0
-        ? EMPTY_MEMBERSHIP
-        : membershipFromFlatTree(initialVisible.rows, slots.capacity),
-    visible: initialVisible,
+    visibleSlots,
+    visible,
     queryPlan,
     expansion: initialExpansion,
     cause: Object.freeze({ kind: "initial" as const }),
@@ -965,7 +1042,7 @@ export function createLocalRowModel<
   let disposed = false;
   let history: ModelHistoryBinding<TRow, TRowId> | undefined;
   let activeMutation: PretableRowModelOperation | undefined;
-  let nextSourceOrder = initialStore.records.length;
+  let nextSourceOrder = initialStore.rows.size;
   let nextTransitionId = 1;
   let activeTransition: ActiveTransition<TRow, TRowId, TColumns> | undefined;
   const summaryLeases = new Map<PretableSummaryScope, number>();
