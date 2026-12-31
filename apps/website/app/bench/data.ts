@@ -30,6 +30,14 @@ export const ADAPTER_LABEL: Record<AdapterId, string> = {
   mui: "MUI X Data Grid",
 };
 
+/** For a sentence, where a version follows the name. */
+const SHORT_LABEL: Record<AdapterId, string> = {
+  pretable: "pretable",
+  "ag-grid": "AG Grid",
+  mui: "MUI X",
+  tanstack: "TanStack Table",
+};
+
 type PerAdapter<T> = Record<AdapterId, T>;
 
 export const AUGUST_SCROLL_FILE =
@@ -123,6 +131,12 @@ export function loadAugustBench(): AugustRow[] {
     };
   });
 }
+
+/** "pretable 0.10.0, AG Grid 36.1.0, …": what the August run installed. */
+export const augustVersions = (rows: readonly AugustRow[]): string =>
+  new Intl.ListFormat("en").format(
+    rows.map(({ adapter, version }) => `${SHORT_LABEL[adapter]} ${version}`),
+  );
 
 /** `digits` keeps one precision along a row: 16.7 beside 25.0. */
 export function formatRange(

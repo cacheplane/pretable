@@ -125,7 +125,8 @@ pretable is built around that shape:
 Benchmark results are committed in `status/milestones/`, so they resolve in every
 checkout. The most recent run with all four grids is from August 2026: 3,000 rows
 and 40 columns with three columns of wrapped text, in Chromium on one 10-core
-machine, with pretable 0.10.0.
+machine, with pretable 0.10.0, AG Grid Community 36.1.0, MUI X Data Grid 9.11.0
+and TanStack Table 9.1.2.
 
 - [`2026-08-16-s2-comparative-pinned.json`](./status/milestones/2026-08-16-s2-comparative-pinned.json):
   scrolling.
@@ -165,12 +166,13 @@ writes it from the installed manifests; it is never typed by hand.
 
 When a comparator moves on and a committed number has not been re-measured, the
 artifact says so in `adapterVersions.superseded`. The numbers still stand for
-the versions named in the same block. Every comparative file measured before 2026-08-11 is currently marked this way:
-they were taken against `ag-grid-community` 33.3.2 and `@mui/x-data-grid`
-7.29.13, and the tree has since moved four and two majors past those. The
-August 2026 comparative files are marked too: they were taken against
-`ag-grid-community` 36.1.0, one major behind the tree. `pnpm test` fails if a committed
-comparative number disagrees with the installed comparator and is not marked.
+the versions named in the same block. Every comparative file measured before
+2026-08-11 is currently marked this way: they were taken against
+`ag-grid-community` 33.3.2 and `@mui/x-data-grid` 7.29.13, and the tree has
+since moved four and two majors past those. The August 2026 comparative files
+are marked too: they were taken against `ag-grid-community` 36.1.0, one major
+behind the tree. `pnpm test` fails if a committed comparative number disagrees
+with the installed comparator and is not marked.
 
 ## Repository Layout
 

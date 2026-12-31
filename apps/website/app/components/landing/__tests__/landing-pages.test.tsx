@@ -8,12 +8,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LANDING_PAGE_DESCRIPTORS } from "../../../../lib/seo/landing";
 import { routes } from "../../../../lib/seo/routes";
 import AgentsPage from "../../../agents/page";
+import { AUGUST_SCROLL_FILE, readRepoJson } from "../../../bench/data";
 import BenchPage from "../../../bench/page";
 import { metadata as brandMetadata } from "../../../brand/page";
 import ComparePage from "../../../compare/page";
 import NotFound, { metadata as notFoundMetadata } from "../../../not-found";
 import StreamingPage from "../../../streaming/page";
 import { AGENT_PROMPT } from "../../home/agent-prompt";
+import { Measured } from "../../home/Measured";
 
 afterEach(cleanup);
 
@@ -113,6 +115,29 @@ it("says wherever the August results show that MUI X scrolled 100 rows", () => {
       .getByRole("table", { name: "August 2026 results for four grids" })
       .closest("figure")!;
     expect(results.textContent).toContain("MUI X Community scrolled 100 rows");
+    unmount();
+  }
+});
+
+it("names the versions wherever the August results show", () => {
+  const { adapters } = readRepoJson<{
+    adapterVersions: { adapters: Record<string, Record<string, string>> };
+  }>(AUGUST_SCROLL_FILE).adapterVersions;
+  const versions = [
+    `pretable ${adapters.pretable!["@pretable/react"]}`,
+    `AG Grid ${adapters["ag-grid"]!["ag-grid-community"]}`,
+    `MUI X ${adapters.mui!["@mui/x-data-grid"]}`,
+    `TanStack Table ${adapters.tanstack!["@tanstack/react-table"]}`,
+  ];
+  for (const Page of [ComparePage, BenchPage, Measured]) {
+    const { unmount } = render(<Page />);
+    const table = screen.getByRole("table", {
+      name: "August 2026 results for four grids",
+    });
+    // The home page has no caption, so there they are in the section's lede.
+    const beside = table.closest("figure")!.querySelector("figcaption");
+    const text = (beside ?? table.closest("section")!).textContent;
+    for (const version of versions) expect(text).toContain(version);
     unmount();
   }
 });
