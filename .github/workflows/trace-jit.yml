@@ -1,0 +1,34 @@
+name: Isolate background compilation during teardown
+on:
+  push:
+    branches: [blove/trace-jit-75ca6dee]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [44242826f6dba3c80c347d42f7104b7e2d02ed27, 75ca6deed99d3831ae3faab973c0f3bd48526bae]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = ${{ matrix.revision }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          failed=0
+          for pass in {1..12}; do
+            echo "Run $pass"
+            node --no-concurrent-recompilation --expose-gc --import tsx scripts/bench-group-selection.ts --eligibility --retention || failed=1
+          done
+          exit "$failed"
