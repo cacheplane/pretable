@@ -1,0 +1,70 @@
+name: Trace residual startup pauses
+on:
+  push:
+    branches: [blove/trace-memory-a7d2ab4c]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/repeat-pauses.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - owner: node
+            shape: flat
+          - owner: node
+            shape: few
+          - owner: model
+            shape: many
+    env:
+      SHAPE: ${{ matrix.shape }}
+      OWNER: ${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = a7d2ab4c7fb2b20dcf03412a9bba97a447bc54af
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" f17a09b0c402e48b09b88fad28f3d12b567a45d4
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/react...' build
+      - if: matrix.owner != 'node'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          export RESULTS="$RUNNER_TEMP"
+          for pass in 1 2; do
+            export PASS=$pass
+            versions="baseline candidate"
+            if [ "$pass" = 2 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              if [ "$OWNER" = node ]; then
+                echo "PROFILE_RUN $version $pass"
+                MODE=cpu node --max-old-space-size=8192 --expose-gc scripts/profile-grouped/heap/node.mjs "$SHAPE" "$version" none 1000000 prepare
+              else
+                VERSION=$version node scripts/profile-grouped/trace/browser.mjs many model 1000000 prepare
+              fi
+            done
+            if [ "$OWNER" = node ]; then
+              cmp "$RESULTS/$SHAPE"-{baseline,candidate}-prepared-none-1000000.txt
+            fi
+          done
