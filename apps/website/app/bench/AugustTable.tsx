@@ -4,6 +4,7 @@ import { Best, bestOf, GridTable } from "../components/landing/GridTable";
 import {
   ADAPTER_LABEL,
   type AugustRow,
+  augustVersions,
   formatRange,
   loadAugustBench,
 } from "./data";
@@ -83,7 +84,7 @@ export function AugustTable() {
   const rows = loadAugustBench();
   return (
     <GridTable
-      caption="3,000 rows and 40 columns in Chromium, 16 August 2026. MUI X Community scrolled 100 rows, the most it shows on a page."
+      caption={`3,000 rows and 40 columns in Chromium, 16 August 2026, with ${augustVersions(rows)}. MUI X Community scrolled 100 rows, the most it shows on a page.`}
       columns={[
         "Lower is better",
         ...rows.map(({ adapter }) => ADAPTER_LABEL[adapter]),

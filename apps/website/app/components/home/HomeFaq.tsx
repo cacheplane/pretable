@@ -48,8 +48,8 @@ const ITEMS: readonly FAQItem[] = [
       <>
         TanStack Table gives you table logic and leaves the drawing to you.
         pretable draws the grid too, with keyboard support and themes. In our
-        August test it also held steadier scroll times than AG Grid on wrapped
-        text, while TanStack Table sorted faster. The numbers are on{" "}
+        August test it also held steadier scroll times than AG Grid 36 on
+        wrapped text, while TanStack Table sorted faster. The numbers are on{" "}
         <SmartLink className={LINK} href="/bench">
           the bench page
         </SmartLink>

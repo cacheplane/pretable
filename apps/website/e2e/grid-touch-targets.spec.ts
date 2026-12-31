@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   expectClearHitAreas,
   headerRuns,
+  isMobileUnlessFirefox,
   LABEL_TARGET_GRIDS,
   waitForGridReady,
 } from "./helpers";
@@ -20,7 +21,7 @@ import {
 const TOUCH = {
   viewport: { width: 390, height: 844 },
   hasTouch: true,
-  isMobile: true,
+  isMobile: isMobileUnlessFirefox,
 };
 
 /** Loads a docs page and waits for its first example, which mounts lazily. */

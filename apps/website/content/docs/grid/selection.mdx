@@ -4,7 +4,7 @@ description: "Select cells, check subtotals with selection statistics, and contr
 nav: Grid
 ---
 
-Pretable has **two selection slices**, and knowing which one you are touching saves an afternoon. The grid below runs both at once, each wired to its own callback and echoed in its own caption. Shift-click to extend a range, Cmd/Ctrl-click to add a discontiguous one, drag for a marquee, tick a checkbox, and watch which caption moves:
+pretable has **two selection slices**, and knowing which one you are touching saves an afternoon. The grid below runs both at once, each wired to its own callback and echoed in its own caption. Shift-click to extend a range, Cmd/Ctrl-click to add a discontiguous one, drag for a marquee, tick a checkbox, and watch which caption moves:
 
 <Example id="range-selection" />
 
@@ -131,7 +131,7 @@ The strip reads committed cells in the visible row and column order, including c
 
 **Cells** includes blanks. **Numbers** counts finite JavaScript numbers in columns declared with `type: "number"`. Zero and negatives count. Numeric strings such as the order ID `"0001"` stay text. One selected cell shows only the cell count.
 
-With at least two cells in one column and at least one number, Pretable computes Sum, Average, Min and Max from the raw values. It rounds only the displayed results using the grid locale and the column’s native [number format](/docs/grid/number-formatting). Average divides by the number count. Mixed columns show both counts and **Multiple columns**. A text or all-blank selection shows **No numbers**. If arithmetic overflows, the counts remain with **Outside numeric range**.
+With at least two cells in one column and at least one number, pretable computes Sum, Average, Min and Max from the raw values. It rounds only the displayed results using the grid locale and the column’s native [number format](/docs/grid/number-formatting). Average divides by the number count. Mixed columns show both counts and **Multiple columns**. A text or all-blank selection shows **No numbers**. If arithmetic overflows, the counts remain with **Outside numeric range**.
 
 ## Checkbox column
 
@@ -148,14 +148,15 @@ The first grid on this page already has one. Set `rowSelectionColumn={{ enabled:
 />
 ```
 
-| Config option    | Default | Effect                                                                  |
-| ---------------- | ------- | ----------------------------------------------------------------------- |
-| `enabled`        | —       | Required. Pass `true` to inject the column.                             |
-| `headerCheckbox` | `true`  | Show the select-all-visible header checkbox.                            |
-| `pinned`         | `true`  | Pin the column to the left.                                             |
-| `width`          | `36`    | Column width in pixels. Matching checks default to `48`.                |
-| `groupSelection` | Off     | [Check matching records](#group-selection), even inside closed groups.  |
-| `eligibility`    | Off     | [Limit which matching rows can be checked](#row-selection-eligibility). |
+| Config option    | Default  | Effect                                                                  |
+| ---------------- | -------- | ----------------------------------------------------------------------- |
+| `enabled`        | —        | Required. Pass `true` to inject the column.                             |
+| `headerCheckbox` | `true`   | Show the select-all-visible header checkbox.                            |
+| `position`       | `"left"` | The side the column sits on. `"left"` is the only value.                |
+| `pinned`         | `true`   | Pin the column to the left.                                             |
+| `width`          | `36`     | Column width in pixels. Matching checks default to `48`.                |
+| `groupSelection` | Off      | [Check matching records](#group-selection), even inside closed groups.  |
+| `eligibility`    | Off      | [Limit which matching rows can be checked](#row-selection-eligibility). |
 
 The checkbox column is independent from cell-range gestures: clicking a checkbox ticks the row in the row-selection slice, without moving focus, without creating a cell range, and without collapsing any selection you already had. In the default mode, Shift+click on a body checkbox ticks every row from the last-checked one to the clicked one.
 

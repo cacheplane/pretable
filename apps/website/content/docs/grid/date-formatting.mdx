@@ -4,7 +4,7 @@ description: Strict calendar-date values with locale-aware native display.
 nav: Grid
 ---
 
-Pretable treats `type: "date"` as a calendar date, not an instant. The built-in
+pretable treats `type: "date"` as a calendar date, not an instant. The built-in
 value is exactly `YYYY-MM-DD | null`: ten ASCII characters for a valid
 proleptic-Gregorian date in years `0000` through `9999`, or `null` for empty.
 It never guesses a time zone or accepts a JavaScript `Date`, epoch number,
@@ -13,7 +13,7 @@ as `2026-02-30`.
 
 Use an instant when the time and zone matter. Choose the application’s calendar
 zone and project a canonical date before a date-only value reaches the grid.
-Pretable deliberately does not make that domain decision for you.
+pretable deliberately does not make that domain decision for you.
 
 Switch the locale below, then try **Latest first**. The due-date display changes,
 but the stored values stay canonical and the empty date stays last. The example
@@ -124,7 +124,7 @@ export const scheduleGrid = (
 ```
 
 Presentation-only model transitions, including `dateFormat`, do not invalidate
-derived row work. With external filter or sort authority, Pretable still
+derived row work. With external filter or sort authority, pretable still
 publishes query state and formats the supplied rows locally; it does not
 re-filter or reorder a server-controlled result.
 
@@ -136,7 +136,7 @@ re-filter or reorder a server-controlled result.
 `timeZone`, and `timeZoneName` are forbidden. Unknown or symbol keys are also
 rejected at runtime, including forbidden keys whose value is `undefined`.
 
-Pretable internally anchors the canonical date at UTC before calling
+pretable internally anchors the canonical date at UTC before calling
 `Intl.DateTimeFormat`; consumers cannot override that time zone. Native rules
 still apply, including which granular fields may be combined with `dateStyle`
 and how a non-Gregorian calendar represents low years.
@@ -222,7 +222,7 @@ Do not mechanically recommend `date.toISOString().slice(0, 10)`: that silently
 chooses the UTC calendar day and may differ from the domain’s intended local
 day. If source data is an instant, first choose and document the calendar-zone
 policy, then validate and project the resulting full-date string before it
-reaches Pretable.
+reaches pretable.
 
 ## See also
 

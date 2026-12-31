@@ -83,7 +83,7 @@ Staging and discarding leave both stacks intact. Save or discard before
 using grid Undo, Redo or Clear history.
 
 With `createModelHistory`, use the same model and owner as the editing
-surface. Pretable publishes the changed rows and derived report in one
+surface. pretable publishes the changed rows and derived report in one
 revision. With `createRowsHistory`, pass the same `batchEdit` grant to a
 grid with `rows`, `columns` and `history`. Add `compareAndSwapRange` to
 the ordinary store callbacks. Batch Save, Undo and Redo all call it.

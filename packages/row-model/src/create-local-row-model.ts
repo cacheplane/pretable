@@ -361,7 +361,7 @@ export function getLocalRowModelRevisionCauseForTesting(
 ): PretableRevisionCause {
   const read = modelRevisionCauses.get(model);
   if (read === undefined) {
-    throw new TypeError("Diagnostics require a local Pretable row model.");
+    throw new TypeError("Diagnostics require a local pretable row model.");
   }
   return read();
 }
@@ -371,7 +371,7 @@ export function getLocalRowModelActiveTransitionCandidateForTesting(
 ): object | undefined {
   const read = modelActiveTransitionCandidates.get(model);
   if (read === undefined) {
-    throw new TypeError("Diagnostics require a local Pretable row model.");
+    throw new TypeError("Diagnostics require a local pretable row model.");
   }
   return read();
 }
@@ -388,7 +388,7 @@ export function getLocalRowModelSlotInternalsForTesting(model: object): {
 } {
   const read = modelSlotInternals.get(model);
   if (read === undefined) {
-    throw new TypeError("Diagnostics require a local Pretable row model.");
+    throw new TypeError("Diagnostics require a local pretable row model.");
   }
   return read();
 }
@@ -398,7 +398,7 @@ export function getLocalRowModelChangeJournalDiagnosticsForTesting(
 ): ChangeJournalDiagnostics {
   const journal = modelChangeJournals.get(model);
   if (journal === undefined) {
-    throw new TypeError("Diagnostics require a local Pretable row model.");
+    throw new TypeError("Diagnostics require a local pretable row model.");
   }
   return getChangeJournalDiagnosticsForTesting(journal);
 }

@@ -165,7 +165,7 @@ export default async function StreamingPage() {
             <p>
               In May 2026 we sent 1,000 and then 25,000 cell updates a second to
               a 3,000-row table, for three seconds each time. Over both rates
-              together, pretable and AG Grid Community each held 9.2&nbsp;ms
+              together, pretable and AG Grid Community 33 each held 9.2&nbsp;ms
               frames at the 95th percentile with no long tasks. AG Grid had no
               frames over budget and pretable had one in a typical run, so we
               claim no lead on raw speed.

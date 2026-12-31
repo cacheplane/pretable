@@ -1,5 +1,5 @@
 /**
- * Options for Pretable's currency number-format presets.
+ * Options for pretable's currency number-format presets.
  *
  * @public
  */

@@ -175,7 +175,7 @@ export function getDistinctValueDiagnosticsForTesting(
 ): DistinctValueManagerDiagnostics {
   const manager = modelManagers.get(model);
   if (manager === undefined) {
-    throw new TypeError("Diagnostics require a local Pretable row model.");
+    throw new TypeError("Diagnostics require a local pretable row model.");
   }
   return manager.diagnostics();
 }

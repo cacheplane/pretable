@@ -613,12 +613,30 @@ test.describe("fine pointer (desktop)", () => {
     ).toHaveCSS("opacity", "1");
   }
 
+  /**
+   * Moves the page down by the part of a pixel that puts a control on a whole
+   * one. Firefox hit tests a box only where it overlaps its own pixel-snapped
+   * copy, so 24px drawn at y = 99.1 answers for 23.9 of them, and for all 24 at
+   * y = 100. The size is what is being measured here, not where the page's text
+   * happens to leave the header.
+   */
+  async function snapToPixel(page: Page, selector: string) {
+    const top = await page.evaluate((sel) => {
+      const el = document.querySelector(sel)!;
+      const { y } = el.getBoundingClientRect();
+      document.body.style.paddingTop = `${Math.ceil(y) - y}px`;
+      return el.getBoundingClientRect().y;
+    }, selector);
+    expect(Math.abs(top - Math.round(top))).toBeLessThan(0.02);
+  }
+
   for (const density of Object.keys(DENSITIES) as (keyof typeof DENSITIES)[]) {
     test(`gives the funnel a target as wide as its hit area — ${density}`, async ({
       page,
     }) => {
       await gotoFixture(page, density);
       await revealHeaderControls(page, WITH_PANEL);
+      await snapToPixel(page, controls(WITH_PANEL, "alpha").funnel);
 
       // The gap this test exists for. WCAG 2.5.8 exempts pointer inputs from
       // the 24px minimum, so the bar on a desktop is not 24 — it is that the

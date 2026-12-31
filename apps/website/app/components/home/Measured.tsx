@@ -2,6 +2,7 @@ import { AUGUST_METRICS, augustCells } from "../../bench/AugustTable";
 import {
   ADAPTER_LABEL,
   AUGUST_SCROLL_FILE,
+  augustVersions,
   loadAugustBench,
   repoFile,
 } from "../../bench/data";
@@ -17,7 +18,7 @@ export function Measured() {
     <Section aria-labelledby="measured-title">
       <SectionHeading
         id="measured-title"
-        lede="Four grids get the same 3,000 rows of wrapped text. MUI X’s free version scrolls them 100 at a time."
+        lede={`Four grids get the same 3,000 rows of wrapped text: ${augustVersions(grids)}. MUI X’s free version scrolls them 100 at a time.`}
         size="home"
         title="Measured"
       />

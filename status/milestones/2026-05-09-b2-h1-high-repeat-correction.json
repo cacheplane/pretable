@@ -14,6 +14,7 @@
       "detail": "Superseded, not wrong: the numbers stand for the versions named above and are kept so the measurement history stays readable. A re-measure is tracked separately and must run on a quiet machine, after the TanStack 9 decision (#277)."
     }
   },
+  "muiPagination": "MUI X Data Grid Community pages its rows and shows at most 100 on a page. apps/bench/src/mui-adapter.tsx set no page size, so MUI ran at that maximum: it was given all 3,000 rows but scrolled 100, while pretable scrolled 3,000. Its frame times and structural counts describe a 100-row page.",
   "generatedAt": "2026-05-09T03:00:00.000Z",
   "predecessor": "status/milestones/2026-05-08-b2-comparative-bench.hypotheses.json",
   "evidenceSource": "status/milestones/2026-05-09-perf-diag-high-repeat.scroll.json",

@@ -1,5 +1,5 @@
 /**
- * Framework-independent Pretable grid and indexed row-model APIs.
+ * Framework-independent pretable grid and indexed row-model APIs.
  *
  * @packageDocumentation
  */

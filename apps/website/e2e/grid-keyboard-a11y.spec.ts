@@ -171,7 +171,7 @@ async function pressUntil(
   return null;
 }
 
-test.describe("entry — WCAG 2.1.1 Keyboard", () => {
+test.describe("entry — WCAG 2.1.1 Keyboard @firefox", () => {
   test("an untouched grid has exactly one tabbable cell", async ({ page }) => {
     await mountFirstExample(page, KEYBOARD_DOCS);
 
@@ -277,7 +277,7 @@ test.describe("entry — WCAG 2.1.1 Keyboard", () => {
   });
 });
 
-test.describe("exit — WCAG 2.1.2 No Keyboard Trap", () => {
+test.describe("exit — WCAG 2.1.2 No Keyboard Trap @firefox", () => {
   test("Tab leaves the grid from a focused cell", async ({ page }) => {
     await mountFirstExample(page, KEYBOARD_DOCS);
     await page
@@ -368,7 +368,7 @@ test.describe("exit — WCAG 2.1.2 No Keyboard Trap", () => {
   });
 });
 
-test.describe("focus follows the engine for a control inside a cell", () => {
+test.describe("focus follows the engine for a control inside a cell @firefox", () => {
   test("arrowing away from a clicked row-select checkbox moves real focus", async ({
     page,
   }) => {
@@ -444,7 +444,7 @@ test.describe("focus follows the engine for a control inside a cell", () => {
   });
 });
 
-test.describe("the rest of the keyboard contract still works", () => {
+test.describe("the rest of the keyboard contract still works @firefox", () => {
   test("Home/End, Cmd+Home/End and editing entry survive the focus changes", async ({
     page,
   }) => {

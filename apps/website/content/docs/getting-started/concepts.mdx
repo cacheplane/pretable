@@ -4,7 +4,7 @@ description: "One-page mental model: engine, theming, and streaming as three com
 nav: Getting started
 ---
 
-Pretable is built around three layers. Understanding their boundaries makes the rest of the docs easier to navigate. The grid below shows the split in one click: the button flips a single `data-theme` attribute, and the grid repaints instantly; no JavaScript ever touches a `--pretable-*` token.
+pretable is built around three layers. Understanding their boundaries makes the rest of the docs easier to navigate. The grid below shows the split in one click: the button flips a single `data-theme` attribute, and the grid repaints instantly; no JavaScript ever touches a `--pretable-*` token.
 
 <Example id="dark-mode-toggle" />
 
@@ -18,13 +18,13 @@ The two packages cooperate through a documented contract: the engine emits known
 
 ## Two CSS-variable namespaces
 
-Pretable uses one CSS-variable namespace exclusively: `--pretable-*`. All public theme tokens live there. See the [token reference](/docs/theming/token-reference) for the full list.
+pretable uses one CSS-variable namespace exclusively: `--pretable-*`. All public theme tokens live there. See the [token reference](/docs/theming/token-reference) for the full list.
 
 Your application has its own namespace: whatever brand tokens you already use, like `--brand-*`, `--app-*`, or your design system's prefix. The two never collide because they're prefix-disjoint. You can theme the grid with Material 3 while your surrounding marketing site uses your own brand tokens, and there's no leakage either direction.
 
 ## Three runtime axes
 
-Pretable's theming surface has three axes that can change at runtime, and all three resolve the same way the toggle above does: set an attribute, let CSS resolve it, no JavaScript touches a token value.
+pretable's theming surface has three axes that can change at runtime, and all three resolve the same way the toggle above does: set an attribute, let CSS resolve it, no JavaScript touches a token value.
 
 - **Theme**: pick `pretable.css` (the default), `excel.css`, or `material.css` at build time by importing one. Switch between themes by swapping which CSS file is active (or by setting CSS variables manually if you want a hybrid).
 - **Density**: toggle `data-density="compact"`, `data-density="standard"`, or `data-density="spacious"` on `<html>`, or on a wrapper element to scope a region, to switch row heights, padding, and font sizes. The engine notices via a `MutationObserver`, re-reads the new heights from CSS against the grid's own element, and re-renders. See [Density switching](/docs/theming/density) for a walkthrough of all three tiers.
@@ -34,7 +34,7 @@ All three compose. `<html data-theme="dark" data-density="spacious">` gives you 
 
 ## Selection is cell-range first
 
-Pretable's selection model is a list of `{startRowId, endRowId, startColumnId, endColumnId}` ranges plus an anchor: Excel/Sheets semantics, not a "selected row id" boolean. Row selection is **derived** from the range model: a row is fully selected when every one of its cells sits inside some range. The built-in three-state checkbox column reads that derivation and writes back via full-row ranges, so cell-range gestures and checkbox clicks share one source of truth. The grid below makes both halves of that model visible at once. A caption underneath echoes the active ranges as you shift-click, Cmd/Ctrl-click, and drag, and the built-in checkbox column derives its three states from exactly the same ranges:
+pretable's selection model is a list of `{startRowId, endRowId, startColumnId, endColumnId}` ranges plus an anchor: Excel/Sheets semantics, not a "selected row id" boolean. Row selection is **derived** from the range model: a row is fully selected when every one of its cells sits inside some range. The built-in three-state checkbox column reads that derivation and writes back via full-row ranges, so cell-range gestures and checkbox clicks share one source of truth. The grid below makes both halves of that model visible at once. A caption underneath echoes the active ranges as you shift-click, Cmd/Ctrl-click, and drag, and the built-in checkbox column derives its three states from exactly the same ranges:
 
 <Example id="range-selection" />
 
@@ -42,11 +42,11 @@ Because ranges reference rows and columns by stable id (not index), selection su
 
 ## Streaming
 
-Pretable can render rows that arrive over the network: JSON streams, transactions API, server-sent events. The streaming pipeline is implemented, but its public API may still change before 1.0. See [Streaming Overview](/docs/streaming) for the current state.
+pretable can render rows that arrive over the network: JSON streams, transactions API, server-sent events. The streaming pipeline is implemented, but its public API may still change before 1.0. See [Streaming Overview](/docs/streaming) for the current state.
 
 ## Pre-1.0 caveat
 
-> Pretable has not reached 1.0. Token names in `@pretable/ui` may rename or remove in any patch release. The engine API in `@pretable/react` is more stable but not frozen. Check the changelog before upgrading.
+> pretable has not reached 1.0. Token names in `@pretable/ui` may rename or remove in any patch release. The engine API in `@pretable/react` is more stable but not frozen. Check the changelog before upgrading.
 
 ## Where to go next
 

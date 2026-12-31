@@ -23,7 +23,7 @@ export type PretableColumnType =
 /**
  * Native presentation options for canonical `YYYY-MM-DD` strings.
  *
- * Pretable fixes the formatter time zone to UTC and excludes every time or
+ * pretable fixes the formatter time zone to UTC and excludes every time or
  * time-zone option. This configuration affects presentation only; derivation,
  * editing, and row-model reads continue to use raw values.
  *

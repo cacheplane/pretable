@@ -65,7 +65,7 @@ The theme files in [`themes/`](./themes/) define the full set. The [token refere
 
 ### Data-attribute hooks
 
-Pretable surfaces emit a stable set of data attributes on rendered DOM. The CSS files in this package target them; your custom styles can too. The full set lives in `grid.css` — common ones include `[data-pretable-cell]`, `[data-pretable-row]`, `[data-pretable-header-cell]`, `[data-pretable-cell][data-pretable-focused="true"]`, `[data-pretable-cell][data-pretable-selected="true"]`, `[data-pretable-cell][data-pretable-pinned="left"]`, `[data-pretable-cell][data-pretable-column-type="number"]`, and `[data-pretable-cell][data-pretable-column-align="end"]`. Renaming or removing these attributes is a breaking change.
+pretable surfaces emit a stable set of data attributes on rendered DOM. The CSS files in this package target them; your custom styles can too. The full set lives in `grid.css` — common ones include `[data-pretable-cell]`, `[data-pretable-row]`, `[data-pretable-header-cell]`, `[data-pretable-cell][data-pretable-focused="true"]`, `[data-pretable-cell][data-pretable-selected="true"]`, `[data-pretable-cell][data-pretable-pinned="left"]`, `[data-pretable-cell][data-pretable-column-type="number"]`, and `[data-pretable-cell][data-pretable-column-align="end"]`. Renaming or removing these attributes is a breaking change.
 
 `data-pretable-column-align` is omitted entirely for start-aligned columns — the default — and only written when a column resolves to `"end"` or `"center"`, or sets `align: "start"` explicitly. So style the start case off the attribute's _absence_ (`[data-pretable-cell]:not([data-pretable-column-align])`); a `[data-pretable-column-align="start"]` rule silently misses every column that is start-aligned by default.
 

@@ -26,5 +26,14 @@ export default defineConfig({
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
     },
+    {
+      // Only what Firefox does differently from the other two: where it sends
+      // clipboard events, how it edits a field, and what Tab visits. Put
+      // `@firefox` in a test's title to add it. The whole suite can still be run in Firefox with
+      // `PRETABLE_FIREFOX_ALL=1`.
+      name: "firefox",
+      use: { ...devices["Desktop Firefox"] },
+      ...(process.env.PRETABLE_FIREFOX_ALL ? {} : { grep: /@firefox\b/ }),
+    },
   ],
 });

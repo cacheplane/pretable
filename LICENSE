@@ -27,7 +27,7 @@ Acknowledgements
 @chenglou/pretext — MIT, Copyright (c) Pretext contributors
 https://github.com/chenglou/pretext
 
-Pretable's text layout predictor (`@pretable-internal/text-core`, together with
+pretable's text layout predictor (`@pretable-internal/text-core`, together with
 the canvas-backed measurer in `@pretable/react`) follows pretext's two-phase
 design: measure each segment once, cache the result by (segment, font), and then
 decide line breaks with pure arithmetic over those cached widths. Before that,

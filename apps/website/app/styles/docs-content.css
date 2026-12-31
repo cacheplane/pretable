@@ -227,16 +227,16 @@
    `anywhere`, not `break-word`: only `anywhere` lowers the element's
    min-content width, and a long type name such as
    `PretableIndexedRenderSnapshot["rowMetrics"]` otherwise holds its container
-   open and scrolls the whole page on a phone. */
+   open and scrolls the whole page on a phone.
+
+   No `box-decoration-break: clone`: browsers break the line before they add the
+   cloned padding, so a name broken mid-word runs up to 4px past its column. */
 .docs-prose
   code:not([class]):not(
     :where(pre *, [data-example-pane] *, dialog *, [data-pretable-summaries] *)
   ) {
   padding: 0.15em 0.3em;
   border-radius: 6px;
-  /* A name that breaks over two lines keeps its padding on both. */
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
   background: var(--pt-surface);
   color: var(--pt-ink);
   font-family: var(--pt-font-mono);

@@ -26,7 +26,7 @@ export async function InYourCodebase() {
           <CodeBlock code={source} filename={SHOWN} />
         </div>
         <Panel className="flex flex-col">
-          {/* Pretable's own default height, plus the stage's border. */}
+          {/* pretable's own default height, plus the stage's border. */}
           <DemoStage height={{ base: 322 }}>
             <MountInView>
               <Demo />

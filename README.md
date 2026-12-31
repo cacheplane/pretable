@@ -125,7 +125,8 @@ pretable is built around that shape:
 Benchmark results are committed in `status/milestones/`, so they resolve in every
 checkout. The most recent run with all four grids is from August 2026: 3,000 rows
 and 40 columns with three columns of wrapped text, in Chromium on one 10-core
-machine, with pretable 0.10.0.
+machine, with pretable 0.10.0, AG Grid Community 36.1.0, MUI X Data Grid 9.11.0
+and TanStack Table 9.1.2.
 
 - [`2026-08-16-s2-comparative-pinned.json`](./status/milestones/2026-08-16-s2-comparative-pinned.json):
   scrolling.
@@ -144,7 +145,7 @@ Where it was level or behind:
   MUI X was level with pretable or slightly ahead on sorting and filtering.
 - pretable's row heights were off by 4 px at the 95th percentile. TanStack's were
   exact, and MUI X's were off by 1.1 px.
-- Streaming updates ran level with AG Grid Community in
+- Streaming updates ran level with AG Grid Community 33 in
   [May 2026](./status/milestones/2026-05-09-b2-s5-s7-cross-validation.hypotheses.json).
   Both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over
   budget, and pretable had one in a typical run.
@@ -168,8 +169,10 @@ artifact says so in `adapterVersions.superseded`. The numbers still stand for
 the versions named in the same block. Every comparative file measured before
 2026-08-11 is currently marked this way: they were taken against
 `ag-grid-community` 33.3.2 and `@mui/x-data-grid` 7.29.13, and the tree has
-since moved three and two majors past those. `pnpm test` fails if a committed
-comparative number disagrees with the installed comparator and is not marked.
+since moved four and two majors past those. The August 2026 comparative files
+are marked too: they were taken against `ag-grid-community` 36.1.0, one major
+behind the tree. `pnpm test` fails if a committed comparative number disagrees
+with the installed comparator and is not marked.
 
 ## Repository Layout
 

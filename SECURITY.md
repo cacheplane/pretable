@@ -23,7 +23,7 @@ details publicly.
 
 ## Supported Versions
 
-Pretable is pre-1.0. Security fixes are handled on the default branch and
+pretable is pre-1.0. Security fixes are handled on the default branch and
 released through the normal package release process.
 
 ## Disclosure

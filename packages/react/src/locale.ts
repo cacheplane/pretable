@@ -1,5 +1,5 @@
 /**
- * Locale input accepted by Pretable's formatting and export surfaces.
+ * Locale input accepted by pretable's formatting and export surfaces.
  *
  * This intentionally matches the locale form available to ES2018 consumers.
  * `Intl.Locale` objects are not part of the supported ES2018 runtime contract.

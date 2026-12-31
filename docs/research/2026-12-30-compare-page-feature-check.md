@@ -14,7 +14,9 @@ Latest stable on the npm registry, matched to each project's GitHub releases.
 | `@mui/x-data-grid`      | 9.20.0  | 18 December 2026 | MIT     |
 | `@tanstack/react-table` | 9.3.8   | 25 December 2026 | MIT     |
 
-The repository's bench installs AG Grid 36.3, so the bench has not run on 37.
+The repository's bench installs AG Grid 37.0.0 and completes S1, S2, S5 and S7 on
+it at smoke scale, but no published number was measured on 37. The August 2026 numbers are from
+AG Grid 36.1.0 and the May 2026 numbers from 33.3.2.
 
 ## Claims about the other grids
 
@@ -46,6 +48,22 @@ Enterprise page lists "Row Grouping & Multi-Column Sorting" under Enterprise.
 The Row Sorting page documents it with no Enterprise mark and only Community
 modules, and the `ag-grid-community` 37.0.0 bundle implements it. The table says
 "Included".
+
+### TanStack Table, second check
+
+Every TanStack cell was read again on 30 December 2026, against the docs at the
+`@tanstack/react-table@9.3.8` tag and TanStack Virtual's docs on `main`. No cell
+changed. The table paraphrases the pages.
+
+| Cell                                                                       | What the source says                                                                                                                               | Source                                                              |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| A headless library. You write the markup                                   | It is not a pre-built table component and ships no markup or styles                                                                                | [Overview][ts-overview]                                             |
+| Logic included. You build the controls                                     | Sort functions, multi-column sorting and a filtered row model are built in. You attach the handlers to your own header cells and inputs            | [Sorting][ts-sorting], [Column filtering][ts-filtering]             |
+| Rows measured by TanStack Virtual, a second package                        | `estimateSize` is the first guess and `measureElement` refines it after render. Table has no virtualization API of its own                         | [Virtualization][ts-virtual], [Virtualizer][ts-virtualizer]         |
+| Rows and columns, with TanStack Virtual. Our adapter uses it for rows only | The guide covers row and column virtualization, both through TanStack Virtual. The adapter makes one row virtualizer                               | [Virtualization][ts-virtual], `apps/bench/src/tanstack-adapter.tsx` |
+| Logic included. You write the styles                                       | Pinning state plus offsets from `getStart` and `getAfter`. You apply the sticky CSS                                                                | [Column pinning][ts-pinning]                                        |
+| Logic included. You build the rows                                         | Grouped row model, built-in aggregation functions, and totals from `getAggregationValue()`. Your `aggregatedCell` and `footer` renderers show them | [Grouping][ts-grouping], [Aggregation][ts-aggregation]              |
+| MIT                                                                        | MIT License                                                                                                                                        | [LICENSE][ts-license]                                               |
 
 ## Claims in the grid docs
 
@@ -94,3 +112,4 @@ Read from the source of AG Grid 37.0.0 and MUI X 9.20.0. None were run.
 [ts-virtual-intro]: https://github.com/TanStack/virtual/blob/main/docs/introduction.md
 [ts-virtualizer]: https://github.com/TanStack/virtual/blob/main/docs/api/virtualizer.md
 [ts-npm]: https://www.npmjs.com/package/@tanstack/react-table
+[ts-license]: https://github.com/TanStack/table/blob/%40tanstack%2Freact-table%409.3.8/LICENSE

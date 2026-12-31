@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { pasteIntoCell } from "./helpers";
+
 async function openInventory(page: Page) {
   await page.goto("/docs/grid/paste", { waitUntil: "domcontentloaded" });
   const example = page
@@ -12,42 +14,21 @@ async function openInventory(page: Page) {
   return example;
 }
 
-async function pasteSample(page: Page, example: Locator, browserName: string) {
+async function pasteSample(page: Page, example: Locator) {
   const sample = await example
     .getByRole("textbox", { name: "Quantities to paste" })
     .inputValue();
-  await example
-    .locator(
+  await pasteIntoCell(
+    page,
+    example.locator(
       '[data-pretable-row-id="item-1"] [data-pretable-cell][data-pretable-column-id="quantity"]',
-    )
-    .click();
-  if (browserName === "chromium") {
-    await page
-      .context()
-      .grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.evaluate(
-      async (text) => navigator.clipboard.writeText(text),
-      sample,
-    );
-    await page.keyboard.press(
-      process.platform === "darwin" ? "Meta+v" : "Control+v",
-    );
-  } else {
-    // WebKit has no Playwright clipboard permission: exercise its real paste
-    // listener and validation pipeline with clipboard data on a DOM event.
-    await page.evaluate((text) => {
-      const event = new Event("paste", { bubbles: true, cancelable: true });
-      Object.defineProperty(event, "clipboardData", {
-        value: { getData: () => text },
-      });
-      document.activeElement!.dispatchEvent(event);
-    }, sample);
-  }
+    ),
+    sample,
+  );
 }
 
-test("mixed paste applies valid quantities, preserves rejected rows, and supports correction and reset", async ({
+test("mixed paste applies valid quantities, preserves rejected rows, and supports correction and reset @firefox", async ({
   page,
-  browserName,
 }) => {
   const example = await openInventory(page);
   const quantities = example.locator(
@@ -55,7 +36,7 @@ test("mixed paste applies valid quantities, preserves rejected rows, and support
   );
   const status = example.getByRole("status", { name: "Paste result" });
   await expect(quantities).toHaveText(["10", "20", "30"]);
-  await pasteSample(page, example, browserName);
+  await pasteSample(page, example);
   await expect(status).toHaveText("1 accepted · 2 rejected.");
   await expect(quantities).toHaveText(["24", "20", "30"]);
   const rejected = example.getByRole("list", { name: "Rejected quantities" });
@@ -66,7 +47,7 @@ test("mixed paste applies valid quantities, preserves rejected rows, and support
   await example.getByRole("button", { name: "Use corrected values" }).click();
   // Choosing a sample never applies it; the user must still paste into the grid.
   await expect(quantities).toHaveText(["24", "20", "30"]);
-  await pasteSample(page, example, browserName);
+  await pasteSample(page, example);
   await expect(status).toHaveText("3 accepted · 0 rejected.");
   await expect(quantities).toHaveText(["24", "25", "30"]);
   await expect(rejected).toHaveCount(0);
@@ -81,11 +62,10 @@ test("mixed paste applies valid quantities, preserves rejected rows, and support
 test("paste validation source is complete and rejection feedback fits mobile", async ({
   page,
   request,
-  browserName,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const example = await openInventory(page);
-  await pasteSample(page, example, browserName);
+  await pasteSample(page, example);
   await expect(
     example.getByRole("status", { name: "Paste result" }),
   ).toHaveText("1 accepted · 2 rejected.");

@@ -48,7 +48,16 @@ import { describe, expect, test } from "vitest";
  *      `PretableDeltaProps.value` from `number` to `string` was green, in a
  *      cell a reader writes their own signature against.
  *
- * Eighteen checks, each aimed at one of the ways those seven happened:
+ *   8. `grid/selection.mdx`'s `| Config option |` table documented
+ *      `RowSelectionColumnConfig` and no check could see it. The member-table
+ *      detector fired on four first headers — `prop`, `field`, `option`,
+ *      `method` — so a table headed `Config option`, `Member`, `Area`, `Type`
+ *      or `Grant` was not merely unchecked, it was unregistered: the roster
+ *      that calls itself closed was closed over a list of four words. A row
+ *      broken on purpose shipped green. Third time for this shape, after (4)
+ *      and (5), so the list is gone: every table in the docs is in a roster.
+ *
+ * Twenty checks, each aimed at one of the ways those eight happened:
  *
  *   - **imports** — every identifier a fenced block imports from `@pretable/*`
  *     must be an export in that package's report. Catches (3) in code.
@@ -67,13 +76,24 @@ import { describe, expect, test } from "vitest";
  *     omitted one, and the optionality column must agree with the type's `?`.
  *     That column is found by the SHAPE of its cells, not by its header, so
  *     renaming `Required` cannot retire it. Catches (1) and (2).
- *   - **the roster** — every member table in the docs must be named in
- *     {@link TABLES}, bound to a type or explicitly excused with a reason. A
+ *   - **table visibility** — every table on a page must be one the table
+ *     reader reached. A table written as JSX, or without its outer pipes, is a
+ *     table no roster can be asked about.
+ *   - **the roster** — every table in the docs that is not a token table or a
+ *     union table must be named in {@link TABLES}, whatever its first header
+ *     says: bound to a type, held name by name to the reports through
+ *     {@link NamesTable}, or explicitly excused with a reason. Catches (8). A
  *     table documenting an inline object type — `PretableTelemetry.windowGap`,
  *     which the report spells out in full under no name of its own — binds
  *     through {@link TypeRef}'s `member` rather than taking the excuse: the
  *     shape is in the report, so "no exported name" is not a reason nobody can
  *     check it.
+ *   - **name columns** — a table that groups API names rather than listing one
+ *     member per row (`| Area | Members |`) has each registered column held to
+ *     the reports: every backticked span must be a name they declare, a name
+ *     may not be written without backticks, and a column that claims the whole
+ *     set may not omit one. Every other column must be excused by header, and
+ *     may then name nothing.
  *   - **type cells** — a member table's `Type` column is held to the member's
  *     DECLARED type. Whitespace, the `\|` a cell must escape, and the
  *     `| undefined` an optional member's `?` already implies are normalised
@@ -274,6 +294,8 @@ interface ApiReport {
    * object union's body was never captured to begin with.
    */
   discriminatedUnions: Map<string, DiscriminatedUnion>;
+  /** Every exported `type` alias's body, by name — see {@link typeLeaves}. */
+  aliases: Map<string, string>;
 }
 
 const EXPORT_RE =
@@ -285,8 +307,9 @@ const EXPORT_RE =
  * report's `// (undocumented)` / `// Warning:` comment lines are both skipped.
  *
  * The separator is captured because it says which SHAPE the declaration is: a
- * `:` introduces a type, a `(` opens a method's parameter list, and the two are
- * read differently by {@link declaredTypeText}.
+ * `:` introduces a type, a `(` opens a method's parameter list — or a `<` its
+ * type parameters, `distinctValues<TColumnId>(…)` — and the two are read
+ * differently by {@link declaredTypeText}.
  *
  * A name that is not a bare identifier is QUOTED in the report —
  * `"aria-label": string;` — and the quotes are stripped here rather than
@@ -297,7 +320,7 @@ const EXPORT_RE =
  * type does not have.
  */
 const MEMBER_RE =
-  /^ {4}(?:readonly )?"?([A-Za-z_$][A-Za-z0-9_$-]*)"?(\?)?\s*([:(])/;
+  /^ {4}(?:readonly )?"?([A-Za-z_$][A-Za-z0-9_$-]*)"?(\?)?\s*([:(<])/;
 
 const OPENERS = "{([";
 const CLOSERS = "})]";
@@ -371,7 +394,11 @@ function declaredTypeText(
 
   if (separator === ":") return readDeclarationText(lines, line, head);
 
-  const signature = readDeclarationText(lines, line, head - 1);
+  return arrowForm(readDeclarationText(lines, line, head - 1));
+}
+
+/** `(a: A): B` → `(a: A) => B`. */
+function arrowForm(signature: string): string {
   let depth = 0;
 
   for (let i = 0; i < signature.length; i += 1) {
@@ -508,7 +535,7 @@ function typeAliasBodies(raw: string): Map<string, string> {
  * inside the type argument would invent two alternatives out of one — with the
  * same `=>` exemption {@link typeAliasBodies} uses.
  */
-function topLevelAlternatives(body: string): string[] {
+function topLevelAlternatives(body: string, separator = "|"): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
@@ -519,7 +546,7 @@ function topLevelAlternatives(body: string): string[] {
     if (OPENERS.includes(char) || char === "<") depth += 1;
     else if (CLOSERS.includes(char)) depth -= 1;
     else if (char === ">" && body[i - 1] !== "=") depth -= 1;
-    else if (char === "|" && depth === 0) {
+    else if (char === separator && depth === 0) {
       parts.push(current);
       current = "";
       continue;
@@ -575,16 +602,18 @@ function objectTypeMembers(text: string): TypeMember[] | undefined {
     if (trimmedPart === "") continue;
 
     const member =
-      /^(?:readonly\s+)?([A-Za-z_$][A-Za-z0-9_$]*)(\?)?\s*:\s*([\s\S]+)$/.exec(
+      /^(?:readonly\s+)?([A-Za-z_$][A-Za-z0-9_$]*)(\?)?\s*(:|(?=\())\s*([\s\S]+)$/.exec(
         trimmedPart,
       );
 
     if (!member) return undefined;
 
+    const declared = (member[4] as string).replace(/\s+/g, " ").trim();
+
     out.push({
       name: member[1] as string,
       optional: member[2] === "?",
-      type: (member[3] as string).replace(/\s+/g, " ").trim(),
+      type: member[3] === ":" ? declared : arrowForm(declared),
     });
   }
 
@@ -723,11 +752,23 @@ function parseReport(pkg: string): ApiReport {
     }
 
     const collected: TypeMember[] = [];
+    // An `@internal` member is in the report and not in the contract. The docs
+    // neither owe it a row nor may give it one, so it is not a member here.
+    let internal = false;
 
     for (let j = bodyStart + 1; j < lines.length && lines[j] !== "}"; j += 1) {
-      const member = MEMBER_RE.exec(lines[j] as string);
+      const line = lines[j] as string;
 
-      if (member) {
+      if (/^ {4}\/\/ @internal\b/.test(line)) internal = true;
+      if (!/^ {4}[^\s/}]/.test(line)) continue;
+
+      // Any declaration spends the marker, one MEMBER_RE cannot read included.
+      const isInternal = internal;
+      const member = MEMBER_RE.exec(line);
+
+      internal = false;
+
+      if (member && !isInternal) {
         collected.push({
           name: member[1] as string,
           optional: member[2] === "?",
@@ -742,7 +783,9 @@ function parseReport(pkg: string): ApiReport {
   const unions = new Map<string, string[]>();
   const discriminatedUnions = new Map<string, DiscriminatedUnion>();
 
-  for (const [name, body] of typeAliasBodies(raw)) {
+  const aliases = typeAliasBodies(raw);
+
+  for (const [name, body] of aliases) {
     const literals = stringUnionMembers(body);
 
     if (literals) {
@@ -755,7 +798,7 @@ function parseReport(pkg: string): ApiReport {
     if (discriminated) discriminatedUnions.set(name, discriminated);
   }
 
-  return { pkg, exports, members, unions, discriminatedUnions };
+  return { pkg, exports, members, unions, discriminatedUnions, aliases };
 }
 
 const reportCache = new Map<string, ApiReport>();
@@ -1032,11 +1075,22 @@ function tablesOfKind(
   return out;
 }
 
-/** First-column headers that mean "this row documents a member of a type". */
-const MEMBER_TABLE_HEADERS = new Set(["prop", "field", "option", "method"]);
-
+/**
+ * Every table that is not a token table or a union table: the ones
+ * {@link TABLES} must account for.
+ *
+ * Defined by what is left over, not by a list of headers it recognises. It was
+ * a list — `prop`, `field`, `option`, `method` — and a list of the words
+ * authors have used so far says nothing about the next one. `Config option`,
+ * `Member`, `Area`, `Type` and `Grant` each arrived after it and each took its
+ * table out of the file's sight without a word. As a remainder there is no
+ * header a new table can carry that avoids a roster.
+ */
 function memberTables(page: DocsPage): DocsTable[] {
-  return tablesOfKind(page, (first) => MEMBER_TABLE_HEADERS.has(first));
+  return tablesOfKind(
+    page,
+    (first) => !isTokenHeader(first) && !isDiscriminantHeader(first),
+  );
 }
 
 /**
@@ -1071,15 +1125,18 @@ function optionalityColumns(table: DocsTable): number[] {
 }
 
 /**
- * "this row documents a CSS custom property". A separate detector, because
- * {@link MEMBER_TABLE_HEADERS} not covering `Token` is exactly why the token
- * reference drifted for eleven tokens without a single test noticing.
+ * "this row documents a CSS custom property". A separate detector, because a
+ * token table is checked against the themes rather than against a report. Being
+ * one takes a table out of {@link TABLES}, so the header alone does not settle
+ * it: the token-value check fails a row that names no contract token.
  */
-function tokenTables(page: DocsPage): DocsTable[] {
-  return tablesOfKind(page, (first) => first === "token");
+function isTokenHeader(first: string): boolean {
+  return first === "token";
 }
 
-const ALL_TABLES = PAGES.flatMap(memberTables);
+function tokenTables(page: DocsPage): DocsTable[] {
+  return tablesOfKind(page, isTokenHeader);
+}
 
 interface DocumentedNames {
   /** Identifiers read out of the cell. */
@@ -1094,8 +1151,8 @@ interface DocumentedNames {
 /**
  * The member name(s) a table's first cell documents. Handles the three shapes
  * the docs use: a bare name (`viewportHeight`), a signature
- * (`setSort(columnId, direction): void`), and two related members on one row
- * (`getBodyCellClassName / getBodyCellProps`).
+ * (`setSort(columnId, direction): void`), and related members sharing a row
+ * (`getBodyCellClassName / getBodyCellProps`, `expandAll, collapseAll`).
  *
  * A part that yields no identifier is REPORTED, not skipped. The read is
  * anchored at `^[A-Za-z_$]`, so a first cell of `` [`groupColumn`](#gc) `` or
@@ -1117,8 +1174,15 @@ interface DocumentedNames {
 function documentedNames(cell: string): DocumentedNames {
   const names: string[] = [];
   const unreadable: string[] = [];
+  const text = cell.replace(/`/g, "");
+  // Several members on one row are separated by `/` or `,`. Commas inside a
+  // signature's own brackets separate parameters, not members.
+  const parts = text
+    .split("/")
+    .flatMap((part) => topLevelAlternatives(part, ","));
 
-  for (const part of cell.replace(/`/g, "").split("/")) {
+  // An empty cell names nothing, and must say so rather than vanish.
+  for (const part of parts.length > 0 ? parts : [text]) {
     const trimmed = part.trim();
     // Hyphens are part of the name: a member the report quotes because it is
     // not a bare identifier (`"aria-label"`) is written in a docs cell without
@@ -1226,8 +1290,9 @@ interface TypeRef {
   pkg: string;
   name: string;
   /**
-   * A member of `name` whose declared type is an INLINE object literal, when the
-   * table documents that object's members rather than `name`'s own.
+   * A member of `name` whose declared type is an object with no exported name
+   * of its own — an inline literal, or an intersection built around one — when
+   * the table documents that object's members rather than `name`'s own.
    *
    * `PretableTelemetry.windowGap` is the case that asked for it: the shape is
    * two members the report spells out in full, and it has no exported name of
@@ -1238,9 +1303,8 @@ interface TypeRef {
    * page whose job is to be the list, watched by nothing.
    *
    * A path into the report, not an invention: the members are read out of
-   * `windowGap`'s own declaration text with {@link objectTypeMembers}, which is
-   * the same reader the union checks use, and a member that stops being an
-   * inline object fails rather than degrading to a skip.
+   * `windowGap`'s own declaration text with {@link typeLeaves}, and a member
+   * whose type stops being readable fails rather than degrading to a skip.
    */
   member?: string;
 }
@@ -1282,16 +1346,101 @@ function resolveRefMembers(ref: TypeRef): {
     };
   }
 
-  const inline = objectTypeMembers(owner.type);
+  const { leaves, unread } = typeLeaves(owner.type, ref.pkg);
+  const members = leafMembers(leaves);
 
-  if (!inline || inline.length === 0) {
+  if (unread.length > 0 || members.length === 0) {
     return {
       members: [],
-      problem: `"${ref.name}.${ref.member}" (@pretable/${ref.pkg}) is declared \`${owner.type}\`, which is not an inline object type whose members this file can read. If the shape was given a name, bind the table to that name instead.`,
+      problem: `"${ref.name}.${ref.member}" (@pretable/${ref.pkg}) is declared \`${owner.type}\`, which is not an object type whose members this file can read${unread.length > 0 ? ` (stopped at \`${unread.join("`, `")}\`)` : ""}.`,
     };
   }
 
-  return { members: inline };
+  return { members };
+}
+
+/** One end of a type expression: an object's members, or a literal's text. */
+type TypeLeaf = { members: TypeMember[] } | { literal: string };
+
+/**
+ * What a type expression comes down to once its unions, intersections,
+ * parentheses and references to other reported types are followed.
+ *
+ * `rowSelectionColumn` is the case that needs it: declared as
+ * `RowSelectionColumnConfig & ({ eligibility?: never } | { … })`, its options
+ * are in three places and no one interface lists them.
+ *
+ * Whatever this cannot follow — a conditional, an `Omit<…>`, a type no report
+ * declares — comes back in `unread`. It is never dropped: a caller holding a
+ * table to the COMPLETE set cannot do so over a partial read.
+ */
+function typeLeaves(
+  expression: string,
+  pkg: string,
+): { leaves: TypeLeaf[]; unread: string[] } {
+  const text = expression.trim();
+  const all = (parts: string[]) => {
+    const read = parts.map((part) => typeLeaves(part, pkg));
+
+    return {
+      leaves: read.flatMap((entry) => entry.leaves),
+      unread: read.flatMap((entry) => entry.unread),
+    };
+  };
+
+  const reference = /^([A-Za-z_$][A-Za-z0-9_$]*)(?:<[\s\S]*>)?$/.exec(text);
+
+  for (const separator of ["|", "&"]) {
+    const parts = topLevelAlternatives(text, separator);
+
+    // A leading `|` leaves one part that is shorter than the whole.
+    if (parts.length > 1 || (parts[0] ?? text) !== text) return all(parts);
+  }
+
+  if (text.startsWith("(") && text.endsWith(")")) {
+    return all([text.slice(1, -1)]);
+  }
+
+  if (text === "null" || /^"[^"]*"$/.test(text)) {
+    return { leaves: [{ literal: text }], unread: [] };
+  }
+
+  const inline = objectTypeMembers(text);
+
+  if (inline) return { leaves: [{ members: inline }], unread: [] };
+
+  if (reference) {
+    const members = report(pkg).members.get(reference[1] as string);
+
+    if (members) return { leaves: [{ members }], unread: [] };
+
+    const alias = report(pkg).aliases.get(reference[1] as string);
+
+    if (alias !== undefined) return typeLeaves(alias, pkg);
+  }
+
+  return { leaves: [], unread: [text] };
+}
+
+/**
+ * The members a set of leaves declares between them. A member typed `never` is
+ * how one mode of a union REFUSES another mode's prop, so it does not count as
+ * declaring it.
+ */
+function leafMembers(leaves: TypeLeaf[]): TypeMember[] {
+  const out = new Map<string, TypeMember>();
+
+  for (const leaf of leaves) {
+    if (!("members" in leaf)) continue;
+
+    for (const member of leaf.members) {
+      if (member.type !== "never" && !out.has(member.name)) {
+        out.set(member.name, member);
+      }
+    }
+  }
+
+  return [...out.values()];
 }
 
 interface BoundTable {
@@ -1311,6 +1460,8 @@ interface BoundTable {
   complete: boolean;
   /** Required when `complete` is false: why an incomplete table is legitimate. */
   partialReason?: string;
+  /** Names its other columns use, checked as in a {@link NamesTable}. */
+  names?: NamesTable;
 }
 
 interface UnboundTable {
@@ -1318,7 +1469,76 @@ interface UnboundTable {
   unbound: string;
 }
 
-type TableBinding = BoundTable | UnboundTable;
+/**
+ * Where the names in a table column come from:
+ *
+ *   - `exports` — anything the package exports;
+ *   - `type` — the members of a reported type, or the literals of a union. With
+ *     `member`, those of that member's declared type; with `prefix`, written
+ *     behind it (`state.` → `state.rowSelection`);
+ *   - `shapes` — a union of object types, each alternative written out as
+ *     `{kind: "data", rowId}`;
+ *   - `tokens` — the `--pretable-*` contract.
+ */
+type NameSource =
+  | { pkg: string; exports: true }
+  | {
+      pkg: string;
+      type: string;
+      member?: string;
+      prefix?: string;
+      shapes?: true;
+    }
+  | { tokens: true };
+
+interface NameColumn {
+  /** The column's header, exactly as the page writes it. */
+  header: string;
+  /** Sources whose names are legal in this column. */
+  from: readonly NameSource[];
+  /**
+   * Sources this column must name in FULL. They are legal in it too. Without
+   * any, `partialReason` says why an incomplete list is legitimate.
+   */
+  complete?: readonly NameSource[];
+  partialReason?: string;
+  /**
+   * Set when each row's names are the members of the type that row's FIRST
+   * cell names, in this package.
+   */
+  membersOfRowType?: string;
+  /**
+   * Set when the column is sentences, so a cell may name nothing. The names it
+   * does use are still checked, and must still be in backticks.
+   */
+  prose?: true;
+  /**
+   * Backticked spans that are not API names, and whole cells that contain no
+   * span at all, each with the reason. An entry no cell uses is a failure.
+   */
+  other?: Record<string, string>;
+}
+
+/**
+ * A table that arranges API names by something other than one member per row:
+ * `| Area | Members |`, `| Goal | Remote props |`. No single type owns its
+ * rows, but every name in it is in a report, so "documents no single type" is
+ * not a reason nobody can check it.
+ */
+interface NamesTable {
+  columns: readonly NameColumn[];
+  /**
+   * Every other column, by header, with why it names no API. Not a way out: a
+   * cell here that holds a backticked span or a bare call is a failure.
+   */
+  excused?: Record<string, string>;
+}
+
+type TableBinding = BoundTable | NamesTable | UnboundTable;
+
+function isNamesTable(binding: TableBinding): binding is NamesTable {
+  return "columns" in binding;
+}
 
 function isBound(binding: TableBinding): binding is BoundTable {
   return "types" in binding;
@@ -1342,10 +1562,39 @@ const PRETABLE_SHARED_PROPS: readonly TypeRef[] = [
 const SLICE_OF = (type: string, owner: string): string =>
   `Documents one slice of ${type} in narrative context; ${owner} owns the complete list.`;
 
+const KEYBOARD_MAP =
+  "A keyboard map: rows are keystrokes and what they do. No report declares either.";
+
+const DOM_SELECTORS =
+  "Documents DOM attributes and the elements that carry them. Those are rendered, not exported, so no API report lists them.";
+
+const BEHAVIOR =
+  "Describes behavior: rows are situations and what the grid does. Any API name in it is incidental to the sentence.";
+
+const UI_TEXT =
+  "Lists text the reader sees on screen and what to do about it, not API names.";
+
+const GUIDANCE = "Helps a reader choose an approach. Rows are tasks, not API.";
+
+const ROW_LABELS = "Labels the rows in plain words.";
+
+const EXPLANATION = "Explains the row in plain words.";
+
+const SURFACE_PROPS: NameSource = {
+  pkg: "react",
+  type: "PretableSurfaceProps",
+};
+
+const REMOTE_PROPS: readonly NameSource[] = [
+  { pkg: "react", type: "PretableRemoteSurfaceProps" },
+  { pkg: "react", type: "PretableRemoteModelOptions" },
+];
+
 /**
- * Every member table in the docs, and what it documents. The roster test below
- * fails if this map and the docs disagree in either direction, so a new table
- * cannot slip in unbound and a deleted one cannot leave a stale entry.
+ * Every table in the docs bar the token and union ones, and what it documents.
+ * The roster test below fails if this map and the docs disagree in either
+ * direction, so a new table cannot slip in unbound and a deleted one cannot
+ * leave a stale entry.
  */
 const TABLES: Record<string, TableBinding> = {
   // The two halves of `PretableSurfaceSharedProps`, split by whether
@@ -1514,24 +1763,592 @@ const TABLES: Record<string, TableBinding> = {
     ),
   },
 
-  // Tables that document no reported type.
+  // The checkbox column's options. They sit in two places — the exported
+  // `RowSelectionColumnConfig`, and `eligibility`, which only the prop's own
+  // intersection declares — so this binds to the prop, which covers both.
+  "grid/selection.mdx#Checkbox column": {
+    types: [
+      {
+        pkg: "react",
+        name: "PretableSurfaceSharedProps",
+        member: "rowSelectionColumn",
+      },
+    ],
+    complete: true,
+  },
+  "headless/api-reference.mdx#Row-model store and commands": {
+    types: [{ pkg: "core", name: "PretableRowModel" }],
+    complete: true,
+    names: {
+      columns: [
+        {
+          header: "Purpose",
+          from: [
+            { pkg: "core", type: "PretableRowModel" },
+            {
+              pkg: "core",
+              type: "PretableRowModelState",
+              shapes: true,
+            },
+          ],
+          prose: true,
+          partialReason: "Says what each member does.",
+        },
+      ],
+    },
+  },
+
+  "headless/state-model.mdx#Row-model state": {
+    columns: [
+      {
+        header: "Field",
+        from: [
+          { pkg: "core", type: "PretableRowModelState" },
+          {
+            pkg: "core",
+            type: "PretableRowModelSnapshot",
+            prefix: "snapshot.",
+          },
+        ],
+        partialReason:
+          "The data fields a status readout needs. The snapshot's row lookups are methods, covered elsewhere.",
+      },
+      {
+        header: "Meaning",
+        from: [
+          {
+            pkg: "core",
+            type: "PretableRowModelState",
+            member: "status",
+            prefix: "status.",
+          },
+        ],
+        prose: true,
+        partialReason: "Explains each field.",
+        other: { "0": "The first revision's number." },
+      },
+    ],
+  },
+
+  // Tables that group API names. Each registered column is held to the reports
+  // span by span.
+  "headless/api-reference.mdx#createGrid": {
+    columns: [
+      {
+        header: "Members",
+        from: [],
+        complete: [{ pkg: "core", type: "PretableGridUiCore" }],
+      },
+    ],
+    excused: { Area: ROW_LABELS },
+  },
+  "streaming/api-reference.mdx#Types": {
+    columns: [
+      {
+        header: "Type",
+        from: [{ pkg: "stream-adapter", exports: true }],
+        partialReason:
+          "Lists the types. The functions the package exports have a section each below it.",
+      },
+      {
+        header: "Purpose",
+        from: [],
+        membersOfRowType: "stream-adapter",
+        partialReason:
+          "A one-line summary of each type, which names the members worth knowing first.",
+        other: {
+          "{ id, changes }":
+            "The shape of one patch passed to `update`, not a member of the batcher.",
+        },
+      },
+    ],
+  },
+  "grid/pretable-surface.mdx#Configuration": {
+    columns: [
+      {
+        header: "Props",
+        from: [
+          SURFACE_PROPS,
+          { pkg: "react", type: "PretableColumn" },
+          { pkg: "core", type: "PretableColumn" },
+          { pkg: "react", type: "PretableSurfaceState", prefix: "state." },
+        ],
+        partialReason: SLICE_OF(
+          "PretableSurfaceProps",
+          "grid/api-reference.mdx",
+        ),
+      },
+    ],
+    excused: { Area: ROW_LABELS },
+  },
+  "grid/pretable-surface.mdx#Remote datasets": {
+    columns: [
+      {
+        header: "Remote props",
+        from: [...REMOTE_PROPS, { pkg: "react", type: "PretableSummaryScope" }],
+        partialReason:
+          "Maps three goals to the props that reach them; it is not the prop list.",
+      },
+    ],
+    excused: { Goal: ROW_LABELS },
+  },
+  "grid/filtering.mdx#Operators": {
+    columns: [
+      {
+        header: "Family",
+        from: [],
+        complete: [{ pkg: "react", type: "ColumnType" }],
+        other: { shared: "The operators every column type accepts." },
+      },
+      {
+        header: "Operators",
+        from: [],
+        complete: [{ pkg: "react", type: "FilterOperator" }],
+        other: {
+          True: "The label of an implicit boolean option.",
+          False: "The label of an implicit boolean option.",
+          null: "A cell value that counts as empty.",
+          undefined: "A cell value that counts as empty.",
+          NaN: "A cell value that counts as empty.",
+        },
+      },
+    ],
+  },
+  "grid/editing.mdx#Typed editors": {
+    columns: [
+      {
+        header: "`type`",
+        from: [
+          { pkg: "react", type: "PretableColumn" },
+          { pkg: "core", type: "PretableColumn" },
+        ],
+        complete: [{ pkg: "react", type: "ColumnType" }],
+      },
+      {
+        header: "Editor",
+        from: [],
+        prose: true,
+        partialReason: "Describes each editor.",
+        other: { "YYYY-MM-DD": "The format a date is typed in." },
+      },
+    ],
+  },
+  "grid/keyboard.mdx#Reading the focus address": {
+    columns: [
+      {
+        header: "`ref`",
+        from: [],
+        complete: [
+          {
+            pkg: "react",
+            type: "PretableSurfaceFocusState",
+            member: "ref",
+            shapes: true,
+          },
+        ],
+      },
+      {
+        header: "Where the cursor is",
+        from: [{ pkg: "react", type: "PretableSurfaceFocusState" }],
+        prose: true,
+        partialReason: "Explains each address.",
+      },
+    ],
+  },
+  "grid/selection.mdx#Reading the checked set": {
+    columns: [
+      {
+        header: "Fires",
+        from: [SURFACE_PROPS, { pkg: "react", type: "PretableSelectionFor" }],
+        partialReason: "Names the callback each gesture fires.",
+      },
+    ],
+    excused: { Gesture: ROW_LABELS },
+  },
+  "grid/undo-redo.mdx#Choose who owns the rows": {
+    columns: [
+      {
+        header: "Controller",
+        from: [{ pkg: "core", exports: true }],
+        partialReason: "Names the factory for each way of owning the rows.",
+      },
+      {
+        header: "Grid props",
+        from: [SURFACE_PROPS],
+        partialReason: "Names the props each way of owning the rows needs.",
+      },
+    ],
+    excused: { "Where edits are stored": ROW_LABELS },
+  },
+  "grid/density-helpers.mdx#What it parses, and what it falls back to": {
+    columns: [
+      {
+        header: "Variable",
+        from: [{ tokens: true }],
+        partialReason: "The two tokens `getDensityHeights` reads.",
+      },
+      {
+        header: "Fallback",
+        from: [],
+        partialReason: "The height in px used when the token is not set.",
+        other: { "32": "A row height.", "36": "A header height." },
+      },
+    ],
+  },
+  "server-data/index.mdx#What the grid owns": {
+    columns: [
+      {
+        header: "Notes",
+        from: [
+          SURFACE_PROPS,
+          { pkg: "react", type: "PretableQueryFor" },
+          {
+            pkg: "react",
+            type: "PretableProcessingOptions",
+            prefix: "processing.",
+          },
+          { pkg: "react", type: "PretableResultMeta", prefix: "resultMeta." },
+        ],
+        partialReason: "Prose about who owns what, naming props as it goes.",
+        other: {
+          "keyboard, marquee, and cell editors work identically against server-supplied rows":
+            "Names no API.",
+          "row virtualization, column layout, pinning, and resizing never consult where the rows came from":
+            "Names no API.",
+          "the grid issues no requests; nothing in it knows a network exists":
+            "Names no API.",
+        },
+      },
+    ],
+    excused: { Concern: ROW_LABELS, Owner: "The grid or the consumer." },
+  },
+  "server-data/query-ownership.mdx#Three ways to own the query": {
+    columns: [
+      {
+        header: "Props",
+        from: [SURFACE_PROPS],
+        partialReason: "Names the two query props, by who holds the query.",
+        other: { neither: "The mode is the absence of both props." },
+      },
+    ],
+    excused: {
+      Shape: ROW_LABELS,
+      "Who holds the query": "You or the engine.",
+      "Reach for it when": EXPLANATION,
+    },
+  },
+  "server-data/remote.mdx#Validate the query and open a session": {
+    columns: [
+      {
+        header: "Strategy",
+        from: [],
+        complete: [
+          {
+            pkg: "react",
+            type: "PretableRemoteCapabilities",
+            member: "consistency",
+          },
+        ],
+      },
+    ],
+    excused: { "Server responsibility": EXPLANATION },
+  },
+  "server-data/remote.mdx#Check provider support": {
+    columns: [
+      {
+        header: "Options and provider",
+        from: [
+          { pkg: "react", type: "PretableRemoteModelOptions" },
+          {
+            pkg: "react",
+            type: "PretableRemoteLiveValues",
+            prefix: "liveValues.",
+          },
+        ],
+        partialReason: "The combinations of live-update support.",
+        other: {
+          "Both options with a watch and a pull":
+            "Refers back to the names in the rows above it.",
+        },
+      },
+    ],
+    excused: { Behavior: EXPLANATION },
+  },
+  "server-data/remote.mdx#Select, copy and export": {
+    columns: [
+      {
+        header: "Action",
+        from: REMOTE_PROPS,
+        partialReason: "Names the props behind the two exports.",
+      },
+      {
+        header: "What the reader receives",
+        from: REMOTE_PROPS,
+        prose: true,
+        partialReason: "Describes each export.",
+      },
+    ],
+  },
+
+  // Exempt: tables that are not API reference, and why.
+  "grid/excel-export.mdx#Authorize the report": {
+    unbound:
+      "Documents `ExcelScopeSnapshot`, which `@pretable/react/excel` exports. API Extractor reports only each package's main entry point, so no report declares it. Bind this table if that subpath gets a report.",
+  },
+  "grid/cell-renderers.mdx#Telling it apart in the DOM": {
+    unbound: DOM_SELECTORS,
+  },
+  "grid/components.mdx#Styling": { unbound: DOM_SELECTORS },
+  "grid/index.mdx#The data-attribute contract": { unbound: DOM_SELECTORS },
+  "theming/cascade-and-overrides.mdx#Targeting attributes": {
+    unbound: DOM_SELECTORS,
+  },
+  "theming/cascade-and-overrides.mdx#What layering does not get you: inline layout":
+    {
+      unbound:
+        "Lists CSS properties the grid writes inline. CSS, not exported API.",
+    },
+  "grid/components.mdx#Select (table 2)": { unbound: KEYBOARD_MAP },
+  "grid/editing.mdx#Keyboard": { unbound: KEYBOARD_MAP },
+  "grid/keyboard.mdx#Full keyboard contract": { unbound: KEYBOARD_MAP },
+  "grid/keyboard.mdx#Editing": { unbound: KEYBOARD_MAP },
+  "grid/keyboard.mdx#The column header": { unbound: KEYBOARD_MAP },
+  "grid/tool-panel.mdx#Keyboard": { unbound: KEYBOARD_MAP },
+  "grid/undo-redo.mdx#Keyboard and controls": { unbound: KEYBOARD_MAP },
+  "grid/find.mdx#Visit a match": { unbound: KEYBOARD_MAP },
+  "grid/selection.mdx#Click + drag": { unbound: BEHAVIOR },
+  "grid/selection.mdx#Which orders count": { unbound: BEHAVIOR },
+  "grid/paste.mdx#The trigger": { unbound: BEHAVIOR },
+  "grid/paste.mdx#Shape mismatch": { unbound: BEHAVIOR },
+  "grid/quick-filter.mdx#Try both filters": { unbound: BEHAVIOR },
+  "grid/clipboard.mdx#aria-live announcements": { unbound: UI_TEXT },
+  "grid/paste.mdx#Announcements": { unbound: UI_TEXT },
+  "grid/find.mdx#Results and recovery": { unbound: UI_TEXT },
+  "grid/quick-filter.mdx#Availability and recovery": { unbound: UI_TEXT },
+  "grid/components.mdx#(top)": { unbound: GUIDANCE },
+  "theming/custom-themes.mdx#When to ship a custom theme as a separate file vs. override at :root":
+    { unbound: GUIDANCE },
+
+  // Exempt: tables that name API no check here can read, and why.
   "grid/cell-renderers.mdx#Memoization contract": {
     unbound:
-      "Mixes PretableCellRenderInput fields with `renderRef` / `fallbackRenderRef`, which are internal memo bookkeeping and not part of any exported type.",
+      "Lists what the cell memo compares. Some rows are `PretableCellRenderInput` fields; `columnId`, `renderRef` and `fallbackRenderRef` belong to the memo's own props, which no package exports.",
   },
   "grid/editing.mdx#The controlled model": {
     unbound:
-      'Documents `PretableRowChange`, which IS exported — but as a mapped-type-indexed union (`{ [K in ColumnIdOf<TColumns>]: {…} }[ColumnIdOf<TColumns>]`), and the member reader here handles interfaces and inline object members only, so binding it fails with "is not an interface". This excuse is therefore about the READER, not the type: teach `resolveRefMembers` to read the inner object literal out of that shape and this table can and should bind. Until then it is unchecked, and it has already drifted once — the `value` row claimed the committed value was "inferred from `columnId`" while `ColumnValueOf` resolved to `never` for every accessor-less column, which is every column the docs corpus teaches.',
-  },
-  "headless/state-model.mdx#Row-model state": {
-    unbound:
-      "Summarizes nested row-model state and snapshot paths rather than the direct members of one exported interface.",
+      'Documents every member of `PretableRowChange`, one per row. It should bind, and only this file stops it: the report declares that type as a mapped type indexed by its own keys (`{ [K in ColumnIdOf<TColumns>]: {…} }[ColumnIdOf<TColumns>]`), and neither `resolveRefMembers` nor `typeLeaves` reads the object inside one. Until one does, the table is unchecked, and it has drifted before: the `value` row said the value was "inferred from `columnId`" while `ColumnValueOf` resolved to `never` for every column without an accessor.',
   },
   "grid/keyboard.mdx#Doing this yourself with usePretable": {
     unbound:
-      "A reading list of render-snapshot fields, including nested paths like `columns[].left`, rather than the members of one type.",
+      "Every name in it is in `PretableIndexedRenderSnapshot`, some of them inside a member: `columns[].left`, and `getHeight(i)` of `rowMetrics`. `nameInSpan` reads no path through an array and `NameSource` has no way to say which member a row's methods belong to, so this file cannot check them.",
   },
 };
+
+/** A name a column may use, and the type it was declared with, if it has one. */
+type LegalNames = Map<string, { type: string; pkg: string } | null>;
+
+/** Every name a set of sources declares, and what could not be read. */
+function readNameSources(sources: readonly NameSource[]): {
+  names: LegalNames;
+  unread: string[];
+} {
+  const names: LegalNames = new Map();
+  const unread: string[] = [];
+
+  for (const source of sources) {
+    if ("tokens" in source) {
+      for (const token of contractTokens()) names.set(token, null);
+      continue;
+    }
+
+    if ("exports" in source) {
+      for (const name of report(source.pkg).exports) names.set(name, null);
+      continue;
+    }
+
+    const { pkg, type, member, prefix = "", shapes } = source;
+    const expression =
+      member === undefined
+        ? type
+        : report(pkg)
+            .members.get(type)
+            ?.find((entry) => entry.name === member)?.type;
+
+    if (expression === undefined) {
+      unread.push(`${type}.${member}`);
+      continue;
+    }
+
+    const read = typeLeaves(expression, pkg);
+
+    unread.push(...read.unread);
+
+    for (const leaf of read.leaves) {
+      if ("literal" in leaf) {
+        names.set(leaf.literal.replace(/"/g, ""), null);
+      } else if (shapes) {
+        names.set(shapeOf(leaf.members), null);
+      }
+    }
+
+    if (shapes) continue;
+
+    for (const entry of leafMembers(read.leaves)) {
+      names.set(`${prefix}${entry.name}`, { type: entry.type, pkg });
+    }
+  }
+
+  return { names, unread };
+}
+
+/**
+ * The API name a backticked span writes, and the string value it gives it.
+ *
+ * Reads a bare or dotted name, a quoted literal, a call
+ * (`createRowsHistory(options)`), a generic (`BatcherOptions<TRow>`) and a
+ * setting (`filter: "external"`). Anything else returns `undefined`, which
+ * callers report.
+ */
+function nameInSpan(
+  span: string,
+): { name: string; value: string | undefined } | undefined {
+  const literal = /^"([^"]*)"$/.exec(span);
+
+  if (literal) return { name: literal[1] as string, value: undefined };
+
+  const match =
+    /^((?:--)?[A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$]*)*)(?:$|\([^()]*\)$|<[^<>]*>$|:\s*(.+)$)/.exec(
+      span,
+    );
+
+  if (!match) return undefined;
+
+  const value = match[2];
+
+  return {
+    name: match[1] as string,
+    value: value !== undefined && /^"[^"]*"$/.test(value) ? value : undefined,
+  };
+}
+
+/**
+ * API names a cell writes outside backticks: a call (`setFoo()`) or a camelCase
+ * identifier, whether bare or as a link's text. Neither is an English word.
+ */
+function bareNames(cell: string): string[] {
+  const text = cell
+    .replace(/`[^`]*`/g, " ")
+    // A link's target is an address, not text the reader sees.
+    .replace(/\]\([^()]*\)/g, "] ");
+
+  return [
+    ...text.matchAll(/[A-Za-z_$][\w$.]*\(|\b[a-z][a-z0-9]*[A-Z][\w$]*/g),
+  ].map((match) => match[0].replace(/\($/, "()"));
+}
+
+/** The {@link NamesTable} a binding carries, if any of its columns has one. */
+function namesBinding(binding: TableBinding): NamesTable | undefined {
+  if (isNamesTable(binding)) return binding;
+
+  return isBound(binding) ? binding.names : undefined;
+}
+
+/**
+ * What is wrong with the columns a names table does not check. A header nobody
+ * registered fails, so a new column cannot arrive unwatched, and an excused one
+ * fails as soon as it names something.
+ *
+ * A bound table's first column is its members, which another test checks.
+ */
+function unaccountedColumns(
+  table: DocsTable,
+  binding: NamesTable,
+  bound: boolean,
+): string[] {
+  const problems: string[] = [];
+  const checked = new Set(binding.columns.map((column) => column.header));
+  const excused = binding.excused ?? {};
+  const seen = new Set<string>();
+
+  table.headers.forEach((header, index) => {
+    const at = `${table.key}, column "${header}"`;
+
+    if (seen.has(header)) {
+      problems.push(`${at}: two columns have this header; only one is read.`);
+    }
+
+    seen.add(header);
+
+    if (checked.has(header) || (bound && index === 0)) return;
+
+    if (!(header in excused)) {
+      problems.push(
+        `${at}: not registered. Add it to this table's \`columns\`, or to \`excused\` if it names no API.`,
+      );
+      return;
+    }
+
+    for (const row of table.rows) {
+      const cell = row[index] ?? "";
+      const named = [
+        ...[...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1] as string),
+        ...bareNames(cell),
+      ];
+
+      if (named.length > 0) {
+        problems.push(
+          `${at}: excused as naming no API, but writes \`${named.join("`, `")}\`. Register it in \`columns\`.`,
+        );
+      }
+    }
+  });
+
+  for (const header of Object.keys(excused)) {
+    if (!seen.has(header) || checked.has(header)) {
+      problems.push(
+        `${table.key}: excuses the column ${JSON.stringify(header)}, which ${checked.has(header) ? "is also registered" : "the table does not have"}. Delete the entry.`,
+      );
+    }
+  }
+
+  return problems;
+}
+
+/** `{kind: "data", rowId}`: an object's keys, with the ones that are literals. */
+function shapeOf(members: readonly TypeMember[]): string {
+  return `{${members
+    .map((member) =>
+      /^"[^"]*"$/.test(member.type)
+        ? `${member.name}:${member.type}`
+        : member.name,
+    )
+    .sort()
+    .join(",")}}`;
+}
+
+/** A docs span in {@link shapeOf}'s form, or `undefined` if it is no object. */
+function canonicalShape(span: string): string | undefined {
+  const inner = /^\{([^{}]*)\}$/.exec(span)?.[1];
+
+  if (inner === undefined) return undefined;
+
+  return `{${inner
+    .split(",")
+    .map((part) => part.trim().replace(/\s*:\s*/, ":"))
+    .sort()
+    .join(",")}}`;
+}
+
+/** Members as one comparable string, in name order. */
+function memberSignatures(members: readonly TypeMember[]): string {
+  return members
+    .map(
+      (member) =>
+        `${member.name}${member.optional ? "?" : ""}: ${normalizeTypeText(member.type)}`,
+    )
+    .sort()
+    .join("; ");
+}
 
 /**
  * Bound member tables that carry a `yes`/`no` column, and what it means.
@@ -2175,25 +2992,29 @@ function knownDiscriminants(): Set<string> {
 /**
  * Tables whose first column IS a union's discriminant.
  *
- * A separate detector for the same reason {@link tokenTables} is one:
- * {@link MEMBER_TABLE_HEADERS} fires on `prop`/`field`/`option`/`method`, and
- * this table's first header is `` `status.kind` ``. It documents no interface's
- * members — every row is one ALTERNATIVE of a union — so it was invisible to
- * the member-table roster too, and therefore registered nowhere at all.
+ * A separate detector for the same reason {@link tokenTables} is one: the
+ * table documents no interface's members — every row is one ALTERNATIVE of a
+ * union — so it is held to a different thing.
  *
  * Matched on the header's last dot-segment so that `status.kind`, `focus.kind`
  * and a bare `kind` all resolve. That is editorial prose, exactly like a theme
  * column's leading word — and it is switchable off by a copy edit for exactly
- * as long as nothing else is watching. The roster below is what watches: a
- * registered table that stops being detected is a missing key, not a silence.
+ * as long as nothing else is watching. The rosters are what watch: a registered
+ * table that stops being detected here is a missing key in this one and, since
+ * {@link memberTables} takes whatever is left, an unregistered table in the
+ * other.
  */
 function discriminantTables(page: DocsPage): DocsTable[] {
-  return tablesOfKind(page, (first) => {
-    const segments = first.replace(/`/g, "").trim().split(".");
-
-    return knownDiscriminants().has(segments[segments.length - 1] ?? "");
-  });
+  return tablesOfKind(page, isDiscriminantHeader);
 }
+
+function isDiscriminantHeader(first: string): boolean {
+  const segments = first.replace(/`/g, "").trim().split(".");
+
+  return knownDiscriminants().has(segments[segments.length - 1] ?? "");
+}
+
+const ALL_TABLES = PAGES.flatMap(memberTables);
 
 const ALL_DISCRIMINANT_TABLES = PAGES.flatMap(discriminantTables);
 
@@ -3408,27 +4229,268 @@ describe("docs API surface matches the generated API reports", () => {
     ).toEqual([]);
   });
 
-  test("every member table in the docs is registered in TABLES", () => {
+  test("every table on a docs page is one the table reader reached", () => {
+    // The rosters are closed over what `docsTables` returns, so a table it
+    // cannot read is a table nobody is asked about. GFM lets a table drop its
+    // outer pipes and MDX lets one be written as JSX, and neither is read here.
+    const unreached = PAGES.flatMap((page) => {
+      const prose = withoutFences(page.raw);
+      // Code spans blanked: several pages discuss the `<table>` element.
+      const jsx = [...prose.replace(/`[^`\n]*`/g, "").matchAll(/<table\b/gi)];
+      const delimiters = prose
+        .split("\n")
+        .filter(
+          (line) =>
+            /^[\s>|:-]+$/.test(line) && /-/.test(line) && /\|/.test(line),
+        );
+      const read = docsTables(page).length;
+
+      return [
+        ...(jsx.length > 0 ? [`${page.rel}: ${jsx.length} JSX <table>`] : []),
+        ...(delimiters.length !== read
+          ? [
+              `${page.rel}: ${delimiters.length} tables on the page, ${read} read`,
+            ]
+          : []),
+      ];
+    });
+
+    expect(
+      unreached,
+      [
+        "A docs page has a table this file cannot read, so no roster below asks",
+        "what it documents.",
+        "",
+        ...unreached,
+        "",
+        "Write it as a markdown table with a leading and trailing `|` on every",
+        "line, outside any blockquote.",
+      ].join("\n"),
+    ).toEqual([]);
+  });
+
+  test("every table in the docs is registered in TABLES", () => {
     const found = ALL_TABLES.map((table) => table.key).sort();
     const registered = Object.keys(TABLES).sort();
 
     expect(
       found,
       [
-        "A table documenting the members of a type is not registered in TABLES",
-        "in this file (or a registered one no longer exists).",
+        "A docs table is not registered in TABLES in this file (or a registered",
+        "one no longer exists).",
         "",
-        "Hand-maintained member tables have drifted from the code three times.",
-        "So the roster is closed: add an entry saying WHICH reported type the",
-        "table documents, and the check holds it to that type — names, and",
-        "`Required` against the type's optionality.",
+        "Hand-maintained tables have drifted from the code again and again. So",
+        "the roster is closed over every table, whatever its headers say. Add an",
+        "entry:",
         "",
-        "If the table documents no single reported type (an ad-hoc summary, a",
-        "keyboard map, an un-exported shape), register it as",
-        '`{ unbound: "<why>" }`. That is the only escape, and it costs a written',
-        "reason. What you may NOT decide here is whether your table gets checked.",
+        "  - one member per row: say WHICH reported type the table documents, and",
+        "    the check holds it to that type;",
+        "  - API names grouped some other way (`| Area | Members |`): register",
+        "    its `columns`, and each name is held to the reports;",
+        "  - not API reference at all (a keyboard map, a list of messages):",
+        '    `{ unbound: "<why>" }`. That is the only escape, and it costs a',
+        "    written reason.",
+        "",
+        "What you may NOT decide here is whether your table gets registered.",
       ].join("\n"),
     ).toEqual(registered);
+  });
+
+  test("a table that groups API names uses only names the reports declare", () => {
+    const problems: string[] = [];
+    let namesChecked = 0;
+
+    for (const table of ALL_TABLES) {
+      const entry = TABLES[table.key];
+      const binding = entry && namesBinding(entry);
+
+      if (!binding) continue;
+
+      problems.push(...unaccountedColumns(table, binding, isBound(entry)));
+
+      for (const column of binding.columns) {
+        const at = `${table.key}, column "${column.header}"`;
+        const index = table.headers.indexOf(column.header);
+
+        if (index < 0) {
+          problems.push(
+            `${at}: no such header — headers are [${table.headers.join(" | ")}]. Rename it in TABLES too; until then nothing checks the names in it.`,
+          );
+          continue;
+        }
+
+        if (!column.complete && !column.partialReason) {
+          problems.push(
+            `${at}: registers neither \`complete\` sources nor a \`partialReason\`.`,
+          );
+        }
+
+        const owed = readNameSources(column.complete ?? []);
+        const known = new Map([
+          ...readNameSources(column.from).names,
+          ...owed.names,
+        ]);
+
+        // A partial read is tolerable for a legal-names list, where a missing
+        // name fails the row that uses it. It is not for a completeness claim.
+        for (const part of owed.unread) {
+          problems.push(
+            `${at}: claims a complete list, but this file cannot read \`${part}\` in the declared type.`,
+          );
+        }
+
+        if (column.complete && owed.names.size === 0) {
+          problems.push(`${at}: its \`complete\` sources name nothing at all.`);
+        }
+
+        const documented = new Set<string>();
+        const usedOther = new Set<string>();
+
+        for (const row of table.rows) {
+          const cell = row[index] ?? "";
+          const spans = [...cell.matchAll(/`([^`]+)`/g)].map((match) =>
+            (match[1] as string).trim(),
+          );
+          let legal = known;
+
+          for (const name of bareNames(cell)) {
+            problems.push(
+              `${at}: \`${name}\` is written as an API name but not in backticks, so it is not checked. Put it in backticks.`,
+            );
+          }
+
+          if (column.membersOfRowType !== undefined) {
+            const type = nameInSpan(backticked(row[0] ?? "") ?? "")?.name ?? "";
+            const members = report(column.membersOfRowType).members.get(type);
+
+            if (!members) {
+              problems.push(
+                `${at}: the row for ${JSON.stringify(row[0])} names no interface in ${column.membersOfRowType}.api.md, so its names are checked against nothing.`,
+              );
+              continue;
+            }
+
+            legal = new Map(
+              members.map((member) => [
+                member.name,
+                { type: member.type, pkg: column.membersOfRowType as string },
+              ]),
+            );
+
+            // A span writing the type out in full is held to all of it.
+            for (const span of spans) {
+              const written = objectTypeMembers(span);
+
+              if (!written) continue;
+
+              const claimed = memberSignatures(written);
+              const declared = memberSignatures(members);
+
+              namesChecked += 1;
+              spans.splice(spans.indexOf(span), 1);
+
+              if (claimed !== declared) {
+                problems.push(
+                  `${at}: writes ${type} out as \`${claimed}\`, declared as \`${declared}\``,
+                );
+              }
+
+              break;
+            }
+
+            if (spans.length === 0) continue;
+          }
+
+          if (spans.length === 0) {
+            if (column.prose) continue;
+            if (column.other && cell in column.other) usedOther.add(cell);
+            else {
+              problems.push(
+                `${at}: the cell ${JSON.stringify(cell)} names nothing in backticks, so it is not checked. Put the API names in backticks, or register the cell under \`other\` with a reason.`,
+              );
+            }
+
+            continue;
+          }
+
+          for (const span of spans) {
+            if (column.other && span in column.other) {
+              usedOther.add(span);
+              continue;
+            }
+
+            const shape = canonicalShape(span);
+
+            if (shape !== undefined && legal.has(shape)) {
+              documented.add(shape);
+              namesChecked += 1;
+              continue;
+            }
+
+            const read = nameInSpan(span);
+            const source = read && legal.get(read.name);
+
+            if (!read || source === undefined) {
+              problems.push(
+                `${at}: \`${span}\` is not a name its registered sources declare`,
+              );
+              continue;
+            }
+
+            documented.add(read.name);
+            namesChecked += 1;
+
+            if (read.value !== undefined && source) {
+              const literals = typeLeaves(source.type, source.pkg).leaves.map(
+                (leaf) => ("literal" in leaf ? leaf.literal : undefined),
+              );
+
+              if (!literals.includes(read.value)) {
+                problems.push(
+                  `${at}: \`${span}\` — \`${read.name}\` is declared \`${source.type}\`, which has no ${read.value}`,
+                );
+              }
+            }
+          }
+        }
+
+        const missing = [...owed.names.keys()].filter(
+          (name) => !documented.has(name),
+        );
+
+        if (missing.length > 0) {
+          problems.push(
+            `${at}: claims the complete list but omits ${missing.sort().join(", ")}`,
+          );
+        }
+
+        for (const entry of Object.keys(column.other ?? {})) {
+          if (usedOther.has(entry)) continue;
+
+          problems.push(
+            `${at}: registers ${JSON.stringify(entry)} under \`other\`, but no cell contains it. Delete the entry.`,
+          );
+        }
+      }
+    }
+
+    expect(
+      problems,
+      [
+        "A docs table uses an API name the reports do not declare, or leaves one",
+        "out of a list that claims to be complete.",
+        "",
+        ...problems,
+        "",
+        REMEDY_REGENERATE,
+      ].join("\n"),
+    ).toEqual([]);
+
+    expect(
+      namesChecked,
+      "not one name was compared, though TABLES registers columns of them. The " +
+        "table parse or the span read is what changed.",
+    ).toBeGreaterThan(0);
   });
 
   test("bound member tables match their type, in both directions", () => {
@@ -4833,9 +5895,15 @@ describe("docs API surface matches the generated API reports", () => {
         // lose its values' check.
         const token = TOKEN_IN_CELL_RE.exec(row[0] ?? "")?.[0];
 
-        // A name the contract does not have is the previous check's failure to
-        // report; do not say it twice, and do not go looking for its value.
-        if (!token || !shipped.has(token)) continue;
+        // Being headed `Token` is what keeps a table out of TABLES, so its rows
+        // must BE tokens. Without this, that header is a way to add a table no
+        // roster asks about.
+        if (!token || !shipped.has(token)) {
+          problems.push(
+            `${table.key}: the first cell ${JSON.stringify(row[0] ?? "")} names no contract token, so nothing checks this row. If the table is not about tokens, give its first column another header and register it in TABLES.`,
+          );
+          continue;
+        }
 
         if (owesValues) tabled.add(token);
 
@@ -4967,10 +6035,11 @@ describe("docs API surface matches the generated API reports", () => {
     expect(
       problems,
       [
-        "A token table prints a value that the theme it names does not ship.",
+        "A token table prints a value that the theme it names does not ship, or",
+        "has a row that is not a token.",
         "Only plain literals are compared — a var(), color-mix(), rgba() or",
-        "font stack is skipped — so every line here is a flat contradiction",
-        "between a number in the docs and a number in the stylesheet.",
+        "font stack is skipped — so a value listed here flatly contradicts the",
+        "stylesheet.",
         "",
         ...problems,
         "",

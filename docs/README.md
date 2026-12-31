@@ -1,4 +1,4 @@
-# Pretable documentation
+# pretable documentation
 
 This directory preserves product decisions, execution recipes, research, and
 handoffs. It is an archive with explicit authority rules, not the current

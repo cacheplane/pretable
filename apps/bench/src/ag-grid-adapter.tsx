@@ -113,13 +113,14 @@ function toColDef(
     //
     //   .ag-row { --ag-internal-content-line-height:
     //       calc(min(var(--ag-row-height), var(--ag-line-height, 1000px))
-    //            - var(--ag-internal-row-border-width, 1px) - 2px) }
+    //            - var(--ag-internal-row-border-width, 1px)) }
     //   .ag-cell { line-height: var(--ag-internal-content-line-height) }
     //
     // For a single-line cell that is exactly right — one line box, vertically
     // centred, no flexbox needed. For a WRAPPED cell it is a category error:
     // every line of the paragraph gets the row's height as its leading. In S2
-    // that measured 39px of leading on a 14px font (ratio 2.79) against
+    // that is 41px on a 14px font in AG Grid 37. In 36, whose formula took off
+    // another 2px, it measured 39px on a 14px font (ratio 2.79) against
     // pretable 22.5/15 = 1.5, TanStack 24/16 = 1.5, MUI 20/14 = 1.43. The same
     // 89-character string wrapped into a 236px row in AG Grid and a 136px row
     // in pretable — so S2 was not comparing two grids doing the same layout,

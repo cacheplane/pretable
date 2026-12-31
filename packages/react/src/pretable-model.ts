@@ -637,7 +637,7 @@ export function usePretableModelInternal<
     (schemaIds.size !== 0 || initialColumns.length !== schemaColumns.length)
   ) {
     throw new TypeError(
-      "Pretable presentation columns must match the row model schema exactly.",
+      "pretable presentation columns must match the row model schema exactly.",
     );
   }
   const stores = useMemo(() => {
@@ -943,7 +943,7 @@ export function usePretableModelInternal<
     (observedSchemaIds.size !== 0 || columns.length !== schemaColumns.length)
   ) {
     throw new TypeError(
-      "Pretable presentation columns must match the row model schema exactly.",
+      "pretable presentation columns must match the row model schema exactly.",
     );
   }
 

@@ -1,6 +1,6 @@
 # @pretable/stream-adapter
 
-RAF-batched streaming integration for [Pretable](https://pretable.dev/). It bridges async sources such as SSE, WebSockets, and partial JSON into an ID-generic row model with one transaction per animation frame in the ordinary case.
+RAF-batched streaming integration for [pretable](https://pretable.dev/). It bridges async sources such as SSE, WebSockets, and partial JSON into an ID-generic row model with one transaction per animation frame in the ordinary case.
 
 ## When to reach for this
 
@@ -21,7 +21,7 @@ npm install @pretable/stream-adapter
 
 ## Element streams
 
-`connectElementStream` treats every complete element as a row to add. Pass a Pretable row model or any object satisfying `RowModelLike<TRow, TRowId>`.
+`connectElementStream` treats every complete element as a row to add. Pass a pretable row model or any object satisfying `RowModelLike<TRow, TRowId>`.
 
 ```ts
 import {

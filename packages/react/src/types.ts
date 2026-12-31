@@ -20,7 +20,7 @@ import type {
   FilterOperator,
 } from "@pretable/core";
 
-/** Value inferred from a typed Pretable column definition. @public */
+/** Value inferred from a typed pretable column definition. @public */
 export type PretableColumnValue<TColumn> = TColumn extends {
   readonly accessor: (row: object) => infer TValue;
 }
@@ -31,7 +31,7 @@ export type PretableColumnValue<TColumn> = TColumn extends {
     ? TValue
     : never;
 
-/** Row inferred from a typed Pretable column definition. @public */
+/** Row inferred from a typed pretable column definition. @public */
 export type PretableColumnRow<TColumn> = TColumn extends {
   readonly accessor: (row: infer TRow extends object) => unknown;
 }

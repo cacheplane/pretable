@@ -47,22 +47,39 @@ test("every docs page fits a phone viewport", async ({ page }) => {
 
   for (const path of PAGES) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
-    // The phone the bug was found on, then the narrowest width we support.
-    for (const width of [390, 320]) {
+    // The phone the bug was found on, the common widths around it, and the
+    // narrowest width we support.
+    for (const width of [414, 390, 375, 320]) {
       await page.setViewportSize({ width, height: 664 });
       const m = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         clientWidth: document.documentElement.clientWidth,
+        // The article's own text can run a few pixels past its column without
+        // reaching the edge of the screen. A stacked table is built to wrap,
+        // so it must not scroll in its region either.
+        wide: [
+          ...document.querySelectorAll(
+            ".docs-prose, .docs-prose :is(.docs-table-stack, .docs-table-reference)",
+          ),
+        ]
+          .filter((box) => box.scrollWidth > box.clientWidth)
+          .map(
+            (box) =>
+              `${box.getAttribute("aria-label") ?? box.className} by ${box.scrollWidth - box.clientWidth}px`,
+          ),
       }));
       if (m.scrollWidth > m.clientWidth) {
         offenders.push(`${path} at ${width}px: ${m.scrollWidth}px`);
+      }
+      for (const box of m.wide) {
+        offenders.push(`${path} at ${width}px: ${box}`);
       }
     }
   }
 
   expect(
     offenders,
-    `docs pages scrolling horizontally:\n${offenders.join("\n")}`,
+    `docs pages wider than a phone:\n${offenders.join("\n")}`,
   ).toEqual([]);
   // Guard the guard: if the page list ever comes back empty, the loop above
   // asserts nothing and this test passes on nothing.

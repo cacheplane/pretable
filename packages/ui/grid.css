@@ -381,13 +381,28 @@
     color: var(--pretable-checkbox-checked-fg);
   }
 
-  /* Multi-sort priority badge (rendered only when 2+ columns are sorted) */
+  /* The sort arrow, with the priority of a multiple sort beside its top. Flex,
+     not inline text: a page whose reset makes every <svg> a block would
+     otherwise stack the two, and they would no longer be one row of the width
+     --pretable-header-arrow-width allows for. */
+  :where(
+    [data-pretable-header-cell] > strong:has(> [data-pretable-sort-indicator])
+  ) {
+    display: flex;
+    align-items: flex-start;
+  }
+  :where([data-pretable-sort-indicator]) {
+    display: flex;
+    flex: none;
+  }
+  /* Rendered only when 2+ columns are sorted. */
   :where([data-pretable-sort-priority]) {
-    margin-left: 2px;
+    flex: none;
+    margin-inline-start: 2px;
     font-size: 9px;
     font-weight: 600;
+    line-height: 1;
     color: var(--pretable-text-dim);
-    vertical-align: super;
   }
 
   /* Body cells */
@@ -3772,8 +3787,9 @@
    empty side, in the same order, and the label stays over its digits.
 
    In a column too narrow for both, the LABEL yields: it ends in an ellipsis
-   for as long as the buttons show. The sort arrow and the buttons never
-   shrink. A start- or end-aligned label does not move when they appear. A
+   for as long as the buttons show. The buttons never shrink, and the sort
+   arrow is drawn whole or, beside buttons that leave it no room, not at all. A
+   start- or end-aligned label does not move when they appear. A
    centered one does, because the space it is centered in is smaller.
 
    --pretable-column-width comes from @pretable/react: the overlay is a
@@ -3877,32 +3893,6 @@
       --pretable-header-label-wrap: nowrap;
     }
   }
-  /* In physical columns of right-to-left text an end-aligned label has the
-     buttons on its start side, but at the trailing edge, so it clears the gap
-     as well. The nearest dir attribute decides; not :dir(), which some bundlers
-     rewrite into a language selector. */
-  :where([dir="rtl"]) {
-    --pretable-header-physical-rtl: 1;
-  }
-  :where([dir="ltr"], [data-pretable-inline-table]) {
-    --pretable-header-physical-rtl: 0;
-  }
-  :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
-    --pretable-header-leading-space: calc(
-      var(--pretable-header-trailing-space, 0px) *
-        var(--pretable-header-physical-rtl, 0)
-    );
-    /* Capped at the column, because padding wider than the box would grow the
-       header cell over its neighbour. */
-    padding-inline-start: min(
-      var(--pretable-header-leading-space) +
-        var(
-          --pretable-header-controls-shown,
-          var(--pretable-cell-padding-x) - var(--pretable-header-leading-space)
-        ),
-      var(--pretable-column-width, 100vw) - var(--pretable-cell-padding-x) - 1px
-    );
-  }
   /* The buttons are on the right of physical columns in either direction. The
      room is the gap and the hit areas, not the drawn buttons: a tap on any of
      the label sorts. */
@@ -3917,8 +3907,11 @@
   ) {
     --pretable-header-trailing-space: calc(
       var(--pretable-header-target-gap) -
-        var(--pretable-header-target-slack, 0px)
+        var(--pretable-header-target-slack, 0px) +
+        var(--pretable-header-missing-rule, 0px)
     );
+    /* Capped at the column, because padding wider than the box would grow the
+       header cell over its neighbour. */
     --pretable-header-trailing-padding: min(
       var(--pretable-header-trailing-space) +
         var(
@@ -3927,6 +3920,14 @@
         ),
       var(--pretable-column-width) - var(--pretable-cell-padding-x) - 1px
     );
+  }
+  /* A column's rule holds a label off the first hit area. The last column draws
+     none, and a mirrored column has its rule on the other side. */
+  :where(
+    [data-pretable-header-cell]:last-of-type,
+    [data-pretable-inline-table] [data-pretable-header-cell]
+  ) {
+    --pretable-header-missing-rule: var(--pretable-rule-width, 1px);
   }
   :where(
     [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
@@ -3939,8 +3940,29 @@
   ) {
     padding-right: var(--pretable-header-trailing-padding);
   }
+  /* An end-aligned label has the buttons on its start side: the left in
+     left-to-right text, where they are flush with the edge, and the right in
+     right-to-left text, where they also stand off it. Each side takes the room
+     for its own case, then the end side, whichever it is, takes its padding
+     back. That follows the computed direction however it was set. Neither
+     [dir] nor :dir() does: both ignore the CSS property. The order of the
+     three declarations is what makes it work. */
+  :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
+    --pretable-header-leading-padding: min(
+      var(--pretable-header-controls-shown, var(--pretable-cell-padding-x)),
+      var(--pretable-column-width, 100vw) - var(--pretable-cell-padding-x) - 1px
+    );
+    padding-left: var(--pretable-header-leading-padding);
+    padding-right: var(
+      --pretable-header-trailing-padding,
+      var(--pretable-cell-padding-x)
+    );
+    padding-inline-end: var(--pretable-cell-padding-x);
+  }
+  /* Mirrored columns take their buttons with them, so one side serves both
+     directions. */
   :where(
-    [data-pretable-inline-table]:dir(rtl)
+    [data-pretable-inline-table]
       [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
         + [data-pretable-header-overlays]
           > :is(
@@ -3949,8 +3971,24 @@
           )
       )
   ) {
-    padding-right: var(--pretable-cell-padding-x);
-    padding-left: var(--pretable-header-trailing-padding);
+    padding-inline: var(--pretable-cell-padding-x)
+      var(--pretable-header-trailing-padding);
+  }
+  :where(
+    [data-pretable-inline-table]
+      [data-pretable-header-cell][data-pretable-column-align="end"]
+  ) {
+    padding-inline: var(--pretable-header-leading-padding)
+      var(--pretable-cell-padding-x);
+  }
+  /* A hit area grows from its button's trailing side towards the label. In
+     mirrored columns that side is the text's end, not always the right. */
+  :where(
+    [data-pretable-inline-table]
+      :is([data-pretable-filter-funnel], [data-pretable-column-menu-button])
+  )::after {
+    right: auto;
+    inset-inline-end: calc(-1 * var(--pretable-header-target-grow));
   }
   /* The default header's label and its arrow; a custom header owns its own.
      A column with no room left keeps a 1px content box, because of the cap
@@ -3959,14 +3997,39 @@
   :where(
     [data-pretable-header-cell] > span:first-child:has(+ strong:last-child)
   ) {
+    flex-shrink: 9999;
     min-inline-size: 0;
     max-inline-size: calc((100% - 1px) * 9999);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: var(--pretable-header-label-wrap, normal);
   }
+  /* The arrow goes by the same means: with less room than it needs, its max
+     size is zero and it clips. The label gives way first, then the 4px gap
+     between them. While no button shows there is nothing to be under, so the
+     arrow keeps its size and may use the column's padding. */
   :where([data-pretable-header-cell] > span:first-child + strong:last-child) {
-    flex: none;
+    --pretable-header-arrow-width: var(--pretable-icon-size, 16px);
+    --pretable-header-arrow-min: calc(
+      0 * var(--pretable-header-controls-shown)
+    );
+    min-inline-size: var(--pretable-header-arrow-min, max-content);
+    max-inline-size: calc((100% - var(--pretable-header-arrow-width)) * 9999);
+    margin-inline-start: clamp(
+      -4px,
+      100% - var(--pretable-header-arrow-width) - 4px,
+      0px
+    );
+    overflow-x: clip;
+    white-space: nowrap;
+  }
+  /* The priority of a multiple sort: a 2px margin and a digit of up to 7px. */
+  :where(
+    [data-pretable-header-cell]
+      > span:first-child
+      + strong:last-child:has(> [data-pretable-sort-priority])
+  ) {
+    --pretable-header-arrow-width: calc(var(--pretable-icon-size, 16px) + 9px);
   }
 }
 

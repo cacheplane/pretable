@@ -445,7 +445,7 @@ export default function BenchPage() {
           <p>
             In May 2026 we sent 1,000 and then 25,000 cell updates a second,
             three runs at each rate. Over both rates together, pretable and AG
-            Grid each held a 9.2&nbsp;ms frame at the 95th percentile with no
+            Grid 33 each held a 9.2&nbsp;ms frame at the 95th percentile with no
             long tasks. AG Grid had no frames over budget. pretable had one in a
             typical run and four in its worst.
           </p>

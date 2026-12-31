@@ -113,6 +113,16 @@ const ALSO_IN_PRETABLE = [
     href: "/docs/grid/undo-redo",
   },
   {
+    title: "Batch editing",
+    detail: "Review up to 16 cell changes, then save or undo them together.",
+    href: "/docs/grid/editing#batch-editing",
+  },
+  {
+    title: "Row selection eligibility",
+    detail: "Disable a row's checkbox and say why. Its values stay in totals.",
+    href: "/docs/grid/selection#row-selection-eligibility",
+  },
+  {
     title: "Pivot tables",
     detail: "Up to four measures. Open a total to see its rows.",
     href: "/docs/grid/pretable-surface#local-pivots-and-drill-through",
@@ -197,7 +207,7 @@ export default function ComparePage() {
             {
               title: "Raw update speed is no advantage",
               detail:
-                "In May 2026, over runs at 1,000 and 25,000 cell updates a second, pretable and AG Grid both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over budget; pretable had one in a typical run.",
+                "In May 2026, over runs at 1,000 and 25,000 cell updates a second, pretable and AG Grid 33 both held 9.2 ms frames at the 95th percentile. AG Grid had no frames over budget; pretable had one in a typical run.",
             },
             {
               title: "pretable is young",
