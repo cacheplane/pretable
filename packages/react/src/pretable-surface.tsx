@@ -7852,10 +7852,10 @@ function LocalSurface<
     // Runs after every render: row heights depend on the full rendered output
     // (row/cell classes from getRowClassName, cell content, etc.), not just the
     // grid snapshot — and a render-prop change can alter height without changing
-    // any row data. The per-row key+height check above skips unchanged rows, and
-    // measureRenderedRowHeight is idempotent (it measures intrinsic content, not
-    // the stretched box), so controller publication converges even under
-    // high-churn streaming with wrap:true rows.
+    // any row data. The per-row key+height check above skips unchanged rows.
+    // The key includes the applied height, so a changed row is measured again;
+    // that converges because measureRenderedRowHeight only grows a row to a
+    // height that does not depend on the applied one.
   });
 
   // ---------------------------------------------------------------------

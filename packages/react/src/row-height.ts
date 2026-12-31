@@ -34,9 +34,13 @@ export function cellContentRange(cell: HTMLElement) {
  * and clipped.
  *
  * A DOM `Range` over the cell's contents measures the rendered content extent
- * (text nodes and elements alike) regardless of the stretched box, which makes
- * the measurement idempotent. We add the cell's own vertical padding/border to
- * recover the padding-box height that `scrollHeight` used to (correctly) include.
+ * (text nodes and elements alike) rather than the stretched box. We add the
+ * cell's own vertical padding/border to recover the padding-box height that
+ * `scrollHeight` used to (correctly) include.
+ *
+ * The Range alone is NOT idempotent: a child that fills the cell (an editor, a
+ * renderer with `height: 100%`) reports the applied height through it. See
+ * {@link measureUnstretchedCellHeights}.
  *
  * jsdom has no layout engine, so `getBoundingClientRect()` returns zero there;
  * we fall back to `scrollHeight` so non-DOM unit tests keep their behavior.
@@ -57,8 +61,7 @@ function measureCellContentHeight(cell: HTMLElement): number {
     parsePxLength(style.borderTopWidth) +
     parsePxLength(style.borderBottomWidth);
 
-  // Measure the intrinsic content extent with a Range — independent of the
-  // cell's flex-stretched box height, so the result is idempotent. We must NOT
+  // Measure the content extent with a Range. We must NOT
   // read `scrollHeight` here: a cell stretches to the row height (height:100%),
   // so its scrollHeight reports the applied row height back and feeds into a
   // measurement loop that, under frequent re-renders, never settles. An empty
@@ -75,6 +78,36 @@ function measureCellContentHeight(cell: HTMLElement): number {
   }
 
   return content + padding + border;
+}
+
+/**
+ * Cell heights with nothing for their contents to stretch to.
+ *
+ * A child that fills its cell makes the content extent equal the APPLIED
+ * height. If its text then paints even a fraction of a pixel past the box (a
+ * line height shorter than the font's glyphs, or an engine rounding
+ * `line-height: normal`), the extent is always the applied height plus that
+ * overflow. Each measurement grows the row, each growth changes the applied
+ * height, and the page hangs. Which fonts trigger it is up to the consumer, so
+ * the applied height has to come out of the answer entirely.
+ *
+ * `height: auto` gives percentage heights and flex growth nothing definite to
+ * resolve against. `align-self` is for pinned cells: they are in-flow items of
+ * the row's flex box, which would otherwise stretch them straight back.
+ */
+function measureUnstretchedCellHeights(cells: HTMLElement[]): number[] {
+  const styles = cells.map((cell) => cell.style.cssText);
+  try {
+    for (const cell of cells) {
+      cell.style.setProperty("height", "auto", "important");
+      cell.style.setProperty("align-self", "flex-start", "important");
+    }
+    return cells.map(measureCellContentHeight);
+  } finally {
+    cells.forEach((cell, index) => {
+      cell.style.cssText = styles[index]!;
+    });
+  }
 }
 
 /**
@@ -113,15 +146,37 @@ export function measureRenderedRowHeight(
   const measuredCells = [
     ...row.querySelectorAll<HTMLElement>("[data-pretable-cell]"),
   ];
-  const contentHeight = Math.max(
-    0,
-    ...measuredCells
-      .map((cell) => measureCellContentHeight(cell))
-      .filter(Number.isFinite),
-  );
+  const heights = measuredCells.map(measureCellContentHeight);
+  const toRowHeight = (cellHeights: number[]) =>
+    Math.max(
+      minRowHeight,
+      Math.ceil(
+        Math.max(0, ...cellHeights.filter(Number.isFinite)) +
+          verticalPadding +
+          borderHeight,
+      ),
+    );
+  const measured = toRowHeight(heights);
 
-  return Math.max(
-    minRowHeight,
-    Math.ceil(contentHeight + verticalPadding + borderHeight),
+  // Only growth can run away, and only an element can fill its cell: text has
+  // the same height in any box. So the second layout is paid by rows that are
+  // about to grow because of a cell with elements in it, and by no others.
+  // Every surface writes the applied height inline.
+  const applied = parsePxLength(row.style.height);
+  if (!(applied > 0) || measured <= applied) return measured;
+  const suspects = measuredCells.flatMap((cell, index) =>
+    cell.childElementCount > 0 && toRowHeight([heights[index]!]) > applied
+      ? [index]
+      : [],
   );
+  if (suspects.length === 0) return measured;
+  const unstretched = measureUnstretchedCellHeights(
+    suspects.map((index) => measuredCells[index]!),
+  );
+  suspects.forEach((index, position) => {
+    heights[index] = unstretched[position]!;
+  });
+  // Never below the applied height: a filled cell already fits, and shrinking
+  // the row under an open editor would only make the next pass grow it again.
+  return Math.max(applied, toRowHeight(heights));
 }

@@ -1959,8 +1959,7 @@
     flex: none;
     overflow: hidden;
     text-overflow: ellipsis;
-    /* Firefox includes overflowing glyphs in the cell's measured Range.
-       Keep the full font line box or rounding can grow the row on every render. */
+    /* The font's own line box, so ascenders and descenders are not clipped. */
     line-height: normal;
     margin-top: 2px;
     color: var(--pretable-text-error);
