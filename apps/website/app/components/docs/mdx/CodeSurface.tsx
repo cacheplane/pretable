@@ -239,8 +239,11 @@ export function CodeSurface({
     <div className="flex h-full flex-col">
       {header}
       <div className="min-h-0 flex-1">
+        {/* Firefox puts any box that scrolls in the tab order. The code inside
+            is a labelled stop already, so this one would be a second. */}
         <div
           ref={scrollRef}
+          tabIndex={-1}
           className={expanded ? "overflow-visible" : "h-full overflow-auto"}
         >
           {code}

@@ -31,6 +31,9 @@ export function DocsShell({
             <div
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-10"
               data-docs-scroller=""
+              // Firefox gives a box that scrolls a tab stop of its own. The
+              // links inside are the stops, here and in the contents.
+              tabIndex={-1}
             >
               {sidebar}
             </div>
@@ -67,6 +70,7 @@ export function DocsArticle({
         <div
           className="sticky top-header max-h-[calc(100dvh-var(--header-h))] overflow-y-auto overscroll-contain pt-10 pb-10"
           data-docs-scroller=""
+          tabIndex={-1}
         >
           {toc}
         </div>

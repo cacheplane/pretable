@@ -215,7 +215,12 @@ export function ExampleShell({
         <p className="mt-1 text-caption text-muted">{description}</p>
       </figcaption>
 
-      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-rule py-2 pr-2 pl-1.5 text-caption font-medium md:pr-3 md:pl-2">
+      {/* Firefox gives a box that scrolls a tab stop of its own. Here and on the
+          file tabs, the controls inside are the stops. */}
+      <div
+        tabIndex={-1}
+        className="flex flex-nowrap items-center overflow-x-auto border-b border-rule py-2 pr-2 pl-1.5 text-caption font-medium md:pr-3 md:pl-2"
+      >
         <div
           role="tablist"
           aria-label="Example view"
@@ -318,6 +323,7 @@ export function ExampleShell({
         <div
           role="tablist"
           aria-label="Example files"
+          tabIndex={-1}
           className="flex flex-nowrap gap-1 overflow-x-auto px-1.5 py-2 font-mono text-[13px] md:px-2"
         >
           {files.map((f, i) => (

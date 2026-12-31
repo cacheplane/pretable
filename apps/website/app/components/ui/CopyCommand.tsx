@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { cx } from "./cx";
 import { CheckIcon, CopyIcon } from "./icons";
@@ -56,7 +56,15 @@ export function CopyCommand({
             result === "failed" && "invisible",
           )}
         >
-          {command}
+          {/* Firefox may break a line after a slash, which splits a package name
+              in two. A word breaks inside itself only if it is wider than the
+              pill. */}
+          {command.split(" ").map((word, i) => (
+            <Fragment key={i}>
+              {i > 0 && " "}
+              <span className="inline-block max-w-full">{word}</span>
+            </Fragment>
+          ))}
         </code>
         {result === "failed" ? (
           <span

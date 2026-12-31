@@ -100,6 +100,8 @@ export function Tabs({
       <div
         role="tablist"
         aria-label={label}
+        // Firefox gives a strip that scrolls a tab stop of its own.
+        tabIndex={-1}
         className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-pill bg-surface p-1 text-ui font-medium"
       >
         {tabs.map((t, i) => (

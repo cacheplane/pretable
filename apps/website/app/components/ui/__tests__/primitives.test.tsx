@@ -183,6 +183,17 @@ describe("CopyCommand", () => {
     );
   });
 
+  it("keeps each word whole, so no browser splits a package name", () => {
+    const { container } = render(
+      <CopyCommand command="npm i @pretable/react @pretable/ui" />,
+    );
+    const code = container.querySelector("code")!;
+    expect(code.textContent).toBe("npm i @pretable/react @pretable/ui");
+    expect(
+      [...code.querySelectorAll(".inline-block")].map((el) => el.textContent),
+    ).toEqual(["npm", "i", "@pretable/react", "@pretable/ui"]);
+  });
+
   it("says so when the clipboard refuses, beside the button", async () => {
     stubClipboard(() => Promise.reject(new Error("denied")));
     render(<CopyCommand command="ls" label="Copy list command" />);
