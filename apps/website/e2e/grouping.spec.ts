@@ -790,7 +790,7 @@ test("grouped Cmd/Ctrl+A copy stays rectangular across labels, leaves, and aggre
   expect(lines).toContain("Sector 02\t\tΣ 4560");
 });
 
-test("grouped row checkboxes copy every drawn data column without the selector", async ({
+test("grouped row checkboxes copy every drawn data column without the selector @firefox", async ({
   page,
 }) => {
   await page.goto(FIXTURE, { waitUntil: "domcontentloaded" });

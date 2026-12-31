@@ -146,7 +146,7 @@ async function assertOnePressPastRail(page: Page) {
   expect(await focusLocation(page)).toBe("#after-grid");
 }
 
-test.describe("wrap-rows exit — WCAG 2.1.2 No Keyboard Trap", () => {
+test.describe("wrap-rows exit — WCAG 2.1.2 No Keyboard Trap @firefox", () => {
   test("Tab walks to the bottom-right corner and releases, in exactly rows x columns presses", async ({
     page,
   }) => {
@@ -228,7 +228,7 @@ test.describe("wrap-rows exit — WCAG 2.1.2 No Keyboard Trap", () => {
   });
 });
 
-test.describe("wrap-rows exit — from the column header", () => {
+test.describe("wrap-rows exit — from the column header @firefox", () => {
   // Both ends of the header, because the release is meant to be independent of
   // where in the header the cursor is: the surface hands Tab back on a header
   // cell before it ever looks at the column index. The last column is the one
@@ -269,7 +269,7 @@ test.describe("wrap-rows exit — from the column header", () => {
   }
 });
 
-test.describe("wrap-rows round trip", () => {
+test.describe("wrap-rows round trip @firefox", () => {
   test("Shift+Tab back in restores the cell the walk released from", async ({
     page,
   }) => {

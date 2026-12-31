@@ -13,7 +13,7 @@ async function openEditingExample(page: Page) {
 // The factory and surface unit tests count callback admission under deferred
 // promises. These exercise the remaining real-browser boundary: native field
 // keys, error recovery, and controlled rows reconciling a completed save.
-test("a rejected save can be corrected and committed through controlled rows", async ({
+test("a rejected save can be corrected and committed through controlled rows @firefox", async ({
   page,
 }) => {
   const example = await openEditingExample(page);
@@ -42,7 +42,7 @@ test("a rejected save can be corrected and committed through controlled rows", a
   await expect(example.locator("[data-pretable-edit-error]")).toHaveCount(0);
 });
 
-test("a boolean keyboard toggle survives asynchronous save and rows reconciliation", async ({
+test("a boolean keyboard toggle survives asynchronous save and rows reconciliation @firefox", async ({
   page,
 }) => {
   const example = await openEditingExample(page);

@@ -88,6 +88,19 @@ export async function openFilterMenu(page: Page, column: string) {
 }
 
 /**
+ * `isMobile` for `test.use`, everywhere but Firefox.
+ *
+ * Playwright's Firefox gives a mobile page a layout viewport as tall as all of
+ * its content, so nothing can scroll into view, and `setViewportSize` never
+ * returns. `hasTouch` alone already makes it report `pointer: coarse`, which is
+ * what the grid's touch styles depend on.
+ */
+export const isMobileUnlessFirefox = async (
+  { browserName }: { browserName: string },
+  provide: (isMobile: boolean) => Promise<void>,
+) => provide(browserName !== "firefox");
+
+/**
  * Wait until the docs page's client components are live.
  *
  * Third instance of the same failure mode as `waitForHomeReady` and
@@ -677,4 +690,65 @@ export async function expectClearHitAreas(
       where,
     ).toEqual([]);
   }
+}
+
+/**
+ * Pastes `text` into a grid cell by pressing the keys a person would.
+ *
+ * The text is copied out of a text field, so the browser's own copy command
+ * puts it on the real clipboard. That needs no clipboard permission, which only
+ * Chromium lets a test grant. The paste that follows is the browser's own
+ * event, aimed wherever that browser aims it: Firefox picks `<body>`, and a
+ * test that dispatched its own event at the cell would never notice.
+ *
+ * WebKit gets a scripted event instead. That runs the grid's listener and
+ * everything after it, but not the shortcut or the clipboard.
+ */
+export async function pasteIntoCell(
+  page: Page,
+  cell: Locator,
+  text: string,
+): Promise<void> {
+  if (page.context().browser()!.browserType().name() === "webkit") {
+    await cell.click();
+    await expect(cell).toBeFocused();
+    await cell.evaluate((target, value) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: () => value },
+      });
+      target.dispatchEvent(event);
+    }, text);
+    return;
+  }
+  const field = await scratchField(page, text);
+  await field.press("ControlOrMeta+a");
+  await field.press("ControlOrMeta+c");
+  await field.evaluate((el) => el.remove());
+  await cell.click();
+  // A paste goes to whatever has focus.
+  await expect(cell).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+v");
+}
+
+/** Fails unless pasting into an empty text field gives `text`. */
+export async function expectClipboardText(
+  page: Page,
+  text: string,
+): Promise<void> {
+  const field = await scratchField(page, "");
+  await field.press("ControlOrMeta+v");
+  await expect(field).toHaveValue(text);
+  await field.evaluate((el) => el.remove());
+}
+
+async function scratchField(page: Page, value: string): Promise<Locator> {
+  await page.evaluate((text) => {
+    const el = document.createElement("textarea");
+    el.id = "scratch-field";
+    el.value = text;
+    el.style.cssText = "position:fixed;top:0;left:0;z-index:9999";
+    document.body.append(el);
+  }, value);
+  return page.locator("#scratch-field");
 }

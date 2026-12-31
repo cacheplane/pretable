@@ -11,6 +11,7 @@ import {
   columnSelectors,
   dragResizeHandle,
   openFilterMenu,
+  pasteIntoCell,
   scrollViewportTo,
   toggleCheckbox,
   waitForDocsReady,
@@ -561,11 +562,7 @@ test("cockpit: the selection summary counts the rows the user can see", async ({
   );
 });
 
-test("cockpit: paste a TSV block into Qty (real clipboard on Chromium)", async ({
-  page,
-  context,
-  browserName,
-}) => {
+test("cockpit: paste a TSV block into Qty", async ({ page }) => {
   // The tail of this test waits for the replay to tick XOM specifically, and
   // the recording only patches that symbol six times per 27s loop.
   test.setTimeout(60_000);
@@ -594,12 +591,6 @@ test("cockpit: paste a TSV block into Qty (real clipboard on Chromium)", async (
       `[data-pretable-row][data-pretable-row-id="${rowId}"] [data-pretable-column-id="qty"]`,
     );
 
-  // CRITICAL: a paste event is delivered to document.activeElement, so focus
-  // has to be inside the grid before the keystroke. Clicking a cell moves the
-  // roving tabindex onto it.
-  await qty("XOM").click();
-  await expect(qty("XOM")).toBeFocused();
-
   // 2 rows × 2 cols anchored on Qty: the first column lands on Qty (editable),
   // the second on Last (not editable) and comes back rejected.
   // Both quantities deliberately avoid the demo's deterministic desk-reject
@@ -607,34 +598,7 @@ test("cockpit: paste a TSV block into Qty (real clipboard on Chromium)", async (
   // the edit guardrail flow above.
   const tsv = "23000\t999\n12801\t888";
 
-  if (browserName === "chromium") {
-    // Real OS-clipboard path: write the text with the page's own Clipboard API,
-    // then press the paste shortcut. Playwright maps it to Chromium's editing
-    // command, so the browser produces a genuine `paste` event.
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.evaluate(
-      async (text) => await navigator.clipboard.writeText(text),
-      tsv,
-    );
-    await page.keyboard.press(
-      process.platform === "darwin" ? "Meta+v" : "Control+v",
-    );
-  } else {
-    // WebKit exposes no clipboard permission to Playwright and refuses
-    // programmatic clipboard writes outside a user gesture, so this engine
-    // dispatches a synthetic `paste` event carrying the same text. That still
-    // exercises the surface's real listener and the whole gate/apply pipeline —
-    // it is NOT coverage of the OS clipboard or of the ⌘V key path.
-    await page.evaluate((text) => {
-      const target = document.activeElement ?? document.body;
-      // Not a ClipboardEvent: Firefox builds one but leaves its data empty.
-      const event = new Event("paste", { bubbles: true, cancelable: true });
-      Object.defineProperty(event, "clipboardData", {
-        value: { getData: () => text },
-      });
-      target.dispatchEvent(event);
-    }, tsv);
-  }
+  await pasteIntoCell(page, qty("XOM"), tsv);
 
   // The pasted quantities actually land in the cells...
   await expect(qty("XOM")).toContainText("23,000", { timeout: 10_000 });

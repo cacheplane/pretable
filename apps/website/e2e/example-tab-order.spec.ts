@@ -89,7 +89,7 @@ async function paneIds(page: Page) {
   return { previewPane, codePane };
 }
 
-test("Tab reaches every example control in reading order, Code view", async ({
+test("Tab reaches every example control in reading order, Code view @firefox", async ({
   page,
 }) => {
   await page.goto(DOCS_URL, { waitUntil: "domcontentloaded" });
@@ -146,7 +146,7 @@ test("Tab reaches every example control in reading order, Code view", async ({
   expect(stops.filter((s) => s.pane === previewPane)).toEqual([]);
 });
 
-test("Tab reaches every example control in reading order, Preview view", async ({
+test("Tab reaches every example control in reading order, Preview view @firefox", async ({
   page,
 }) => {
   await page.goto(DOCS_URL, { waitUntil: "domcontentloaded" });

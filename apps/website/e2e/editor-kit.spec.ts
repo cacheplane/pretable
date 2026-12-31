@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
   await waitForGridReady(page);
 });
 
-test("duplicate enum identity survives pristine commit, explicit choice, ambiguity and clearing", async ({
+test("duplicate enum identity survives pristine commit, explicit choice, ambiguity and clearing @firefox", async ({
   page,
 }) => {
   await edit(page, "status");
@@ -52,7 +52,7 @@ test("duplicate enum identity survives pristine commit, explicit choice, ambigui
   expect((await rows(page))[0].status).toBe("b");
 });
 
-test("reverse commit navigation and multiline native behavior survive component replacement", async ({
+test("reverse commit navigation and multiline native behavior survive component replacement @firefox", async ({
   page,
 }) => {
   await edit(page, "quantity");
@@ -80,7 +80,7 @@ test("reverse commit navigation and multiline native behavior survive component 
   expect((await rows(page))[0].notes).toBe("One\nTwo");
 });
 
-test("composition retains native keys and never starts or commits grid editing", async ({
+test("composition retains native keys and never starts or commits grid editing @firefox", async ({
   page,
 }) => {
   await cell(page, "name").click();
@@ -116,7 +116,7 @@ test("composition retains native keys and never starts or commits grid editing",
   await expect(field(page)).toHaveCount(0);
 });
 
-test("calendar browsing preserves the draft until an explicit choice and exposes a grid combobox", async ({
+test("calendar browsing preserves the draft until an explicit choice and exposes a grid combobox @firefox", async ({
   page,
 }) => {
   await edit(page, "date");

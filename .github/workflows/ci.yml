@@ -362,7 +362,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install Playwright browser
-        run: pnpm exec playwright install --with-deps chromium webkit
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Pull Vercel project settings
         run: |
           mkdir -p .vercel
@@ -562,7 +562,7 @@ jobs:
           fi
       - name: Install Playwright browser
         if: steps.preview-access.outputs.mode == 'browser'
-        run: pnpm exec playwright install --with-deps chromium webkit
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Wait for preview to respond
         if: steps.preview-access.outputs.mode == 'browser'
         run: |
@@ -586,8 +586,9 @@ jobs:
         if: steps.preview-access.outputs.mode == 'browser'
         env:
           BASE_URL: ${{ env.PREVIEW_URL }}
-        # Every project, matching the production smoke below. Pinning this to
-        # chromium made the pre-merge gate structurally blind to exactly the
+        # Every project, matching the production smoke above. Firefox runs only
+        # the tests tagged `@firefox`; the other two run them all. Pinning this
+        # to chromium made the pre-merge gate structurally blind to exactly the
         # regressions it exists to stop: a WebKit-only mount stall shipped, then
         # failed the production smoke on every `main` run for 19 hours while
         # every PR check stayed green. A gate that cannot see what the next gate

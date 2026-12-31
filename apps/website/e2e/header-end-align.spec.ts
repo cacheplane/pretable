@@ -5,6 +5,7 @@ import {
   expectClearHitAreas,
   expectClearLabels,
   headerRuns,
+  isMobileUnlessFirefox,
   LABEL_TARGET_GRIDS,
   revealHeaderButtons,
   waitForGridReady,
@@ -239,9 +240,15 @@ for (const scope of [BOTH, "#mirrored"]) {
 }
 
 test.describe("with a finger", () => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } =
+  const { viewport, userAgent, deviceScaleFactor, hasTouch } =
     devices["iPhone 13"];
-  test.use({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  test.use({
+    viewport,
+    userAgent,
+    deviceScaleFactor,
+    isMobile: isMobileUnlessFirefox,
+    hasTouch,
+  });
 
   test("the buttons always show, and never over a label", async ({ page }) => {
     await open(page);

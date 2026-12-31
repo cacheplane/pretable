@@ -28,7 +28,7 @@ A new page needs an entry in `lib/seo/routes.ts`, which feeds the sitemap, and a
 
 Run locally: `pnpm --filter @pretable/app-website test`.
 
-`apps/website/e2e/` holds Playwright **production smoke** specs. They run against the deployed origin (`BASE_URL`, defaults to `https://pretable.vercel.app`) and cover the home page, the landing pages, the docs and the fixtures in Chromium and WebKit. The specs are excluded from Vitest discovery via `vitest.config.ts`.
+`apps/website/e2e/` holds Playwright **production smoke** specs. They run against the deployed origin (`BASE_URL`, defaults to `https://pretable.vercel.app`) and cover the home page, the landing pages, the docs and the fixtures in Chromium and WebKit. Firefox runs only the tests with `@firefox` in their title; set `PRETABLE_FIREFOX_ALL=1` to run every spec there. The specs are excluded from Vitest discovery via `vitest.config.ts`.
 
 Run locally against prod: `pnpm --filter @pretable/app-website smoke`.
 
