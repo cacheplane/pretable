@@ -19,6 +19,7 @@
   },
   "title": "S2 comparative baseline: like-for-like on wrapping AND pinning, reported by frame tick",
   "date": "2026-08-16",
+  "muiPagination": "MUI X Data Grid Community pages its rows and shows at most 100 on a page. apps/bench/src/mui-adapter.tsx sets no page size, so MUI ran at that maximum: it was given all 3,000 rows but scrolled 100, while the other three grids scrolled 3,000. Its frame times and structural counts describe a 100-row page.",
   "runsets": {
     "primary": {
       "runsetId": "2026-08-16t17-23-48-661z",

@@ -29,6 +29,7 @@
   },
   "title": "Comparative re-baseline attempt: structural equivalence verified, timings NOT re-baselined",
   "date": "2026-08-11",
+  "muiPagination": "MUI X Data Grid Community pages its rows and shows at most 100 on a page. apps/bench/src/mui-adapter.tsx sets no page size, so MUI ran at that maximum: it was given all 3,000 rows but displayed one page of at most 100, while the other three grids had every row in one scroll area. Its structural counts describe that page.",
   "runsetId": "2026-08-11t22-39-51-283z",
   "intent": "Re-measure the May 2026 comparative runset against the currently installed comparators (ag-grid 33.3.2 -> 36.1.0, @mui/x-data-grid 7.29.13 -> 9.11.0, @tanstack/react-virtual 3.13.24 -> 3.14.9). The timing half of that intent was NOT met and is deliberately not reported here.",
   "whatThisFileIsNot": [
