@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.2
+
+### Patch Changes
+
+- Reduce allocation during local row indexing by consolidating the private state of temporary trees and hash maps. This cuts the work of creating and freezing indexes for datasets with many groups. ([#728](https://github.com/cacheplane/pretable/pull/728))
+
 ## 0.38.1
 
 ### Patch Changes
