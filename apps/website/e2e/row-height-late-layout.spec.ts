@@ -55,36 +55,79 @@ async function expectFit(page: Page) {
     .toBe(0);
 }
 
+/**
+ * What a consumer's page commonly has. This site sets `transition: none`
+ * instead, so `transition-property` is put back to its initial value here:
+ * without that no element in the fixture has a transition at all.
+ */
 const REDUCED_MOTION_RESET = `
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
+      transition-property: all !important;
       transition-duration: 0.01ms !important;
     }
   }`;
 
-for (const [name, css] of [
-  ["the usual reduced-motion reset", REDUCED_MOTION_RESET],
+/** Counts the width transitions that body cells finish, from page load on. */
+const countWidthTransitions = (page: Page) =>
+  page.addInitScript(() => {
+    const counted = window as unknown as { widthTransitions: number };
+    counted.widthTransitions = 0;
+    document.addEventListener("transitionend", (event) => {
+      if (
+        event.propertyName === "width" &&
+        (event.target as Element).matches("[data-pretable-cell]")
+      )
+        counted.widthTransitions += 1;
+    });
+  });
+
+/** The columns have reached their widths, from the first layout or a resize. */
+const expectAtRest = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => document.getAnimations().length))
+    .toBe(0);
+
+/** Takes the count, so that each resize has to add its own. */
+const takeWidthTransitions = (page: Page) =>
+  page.evaluate(() => {
+    const counted = window as unknown as { widthTransitions: number };
+    const seen = counted.widthTransitions;
+    counted.widthTransitions = 0;
+    return seen;
+  });
+
+for (const [name, reducedMotion, css] of [
+  ["the usual reduced-motion reset", "reduce", REDUCED_MOTION_RESET],
   [
     "a slow width transition",
+    "no-preference",
     "[data-pretable-cell] { transition: width 0.3s }",
   ],
 ] as const) {
   test(`wrapped rows fit their text after a resize under ${name}`, async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.emulateMedia({ reducedMotion });
+    await countWidthTransitions(page);
     await page.setViewportSize({ width: 340, height: 720 });
     await styleFromStart(page, css);
     await page.goto(FIXTURE);
     await waitForGridReady(page);
+    await expectAtRest(page);
     await expectFit(page);
     const narrow = await measure(page);
+    await takeWidthTransitions(page);
     await page.setViewportSize({ width: 1200, height: 720 });
     await expect
       .poll(async () => (await measure(page)).width)
       .toBeGreaterThan(800);
+    await expect
+      .poll(() => takeWidthTransitions(page), "the column moved at once")
+      .toBeGreaterThan(0);
+    await expectAtRest(page);
     await expectFit(page);
     const wide = await measure(page);
     expect(wide.row).toBeLessThan(narrow.row);
@@ -92,6 +135,9 @@ for (const [name, css] of [
     await expect
       .poll(async () => (await measure(page)).width)
       .toBe(narrow.width);
+    await expect
+      .poll(() => takeWidthTransitions(page), "the column moved at once")
+      .toBeGreaterThan(0);
     await expectFit(page);
     expect((await measure(page)).row).toBe(narrow.row);
   });
