@@ -113,6 +113,16 @@ const ALSO_IN_PRETABLE = [
     href: "/docs/grid/undo-redo",
   },
   {
+    title: "Batch editing",
+    detail: "Review up to 16 cell changes, then save or undo them together.",
+    href: "/docs/grid/editing#batch-editing",
+  },
+  {
+    title: "Row selection eligibility",
+    detail: "Disable a row's checkbox and say why. Its values stay in totals.",
+    href: "/docs/grid/selection#row-selection-eligibility",
+  },
+  {
     title: "Pivot tables",
     detail: "Up to four measures. Open a total to see its rows.",
     href: "/docs/grid/pretable-surface#local-pivots-and-drill-through",
