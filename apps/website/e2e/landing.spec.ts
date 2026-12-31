@@ -184,3 +184,49 @@ for (const [path, width] of [
     ).toBe(0);
   });
 }
+
+for (const path of ["/", "/bench", "/compare"]) {
+  for (const width of [1280, 375]) {
+    test(`${path} keeps each best value's tint inside its table at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(path);
+      await expect(page.locator("table [data-best]").first()).toBeVisible();
+      const { outside, columns } = await page.evaluate(() => {
+        const outside: string[] = [];
+        // Where the text of each measured column ends, by table and column.
+        const columns: Record<string, number[]> = {};
+        for (const table of document.querySelectorAll(
+          "table:has([data-best])",
+        )) {
+          const edge = table.getBoundingClientRect();
+          for (const cell of table.querySelectorAll<HTMLElement>("td")) {
+            const best = cell.querySelector("[data-best]");
+            if (best) {
+              const tint = best.getBoundingClientRect();
+              if (tint.left < edge.left || tint.right > edge.right + 0.5) {
+                outside.push(`${cell.dataset.label}: ${best.textContent}`);
+              }
+            }
+            if (getComputedStyle(cell).textAlign !== "right") continue;
+            const text = document.createRange();
+            text.selectNodeContents(best ?? cell.firstElementChild!);
+            (columns[`${table.ariaLabel}, ${cell.dataset.label}`] ??= []).push(
+              Math.max(
+                ...Array.from(text.getClientRects(), ({ right }) => right),
+              ),
+            );
+          }
+        }
+        return { outside, columns };
+      });
+      expect(outside).toEqual([]);
+      // Marked and unmarked values still line up.
+      expect(Object.keys(columns).length).toBeGreaterThan(3);
+      for (const [column, ends] of Object.entries(columns)) {
+        expect(Math.max(...ends) - Math.min(...ends), column).toBeLessThan(1);
+      }
+    });
+  }
+}
