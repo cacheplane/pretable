@@ -1062,6 +1062,17 @@ class ScalarAggregateCell<
   }
 }
 
+function assertScalarDraftMutable(data: {
+  readonly columnId: string;
+  readonly frozen: object | undefined;
+}): void {
+  if (data.frozen !== undefined) {
+    throw new Error(
+      `Scalar aggregate cell draft for column ${data.columnId} is frozen.`,
+    );
+  }
+}
+
 /**
  * The mutable draft counterpart. It satisfies the deferred-measure draft
  * surface with a permanently-empty measure queue: scalar cells accumulate at
@@ -1079,43 +1090,37 @@ class TransientScalarAggregateCell<
   TDependency,
   number | null
 > {
-  readonly #kind: ScalarBuiltinAggregatorName;
-  readonly #columnId: string;
-  #state: ScalarCellState;
-  #frozen:
-    AggregateTree<TId, TRow, TValue, TDependency, number | null> | undefined;
+  // One private field costs one WeakMap entry per draft in the ES2018 build.
+  readonly #data: {
+    readonly kind: ScalarBuiltinAggregatorName;
+    readonly columnId: string;
+    state: ScalarCellState;
+    frozen:
+      AggregateTree<TId, TRow, TValue, TDependency, number | null> | undefined;
+  };
 
   constructor(
     kind: ScalarBuiltinAggregatorName,
     columnId: string,
     state: ScalarCellState,
   ) {
-    this.#kind = kind;
-    this.#columnId = columnId;
-    this.#state = state;
+    this.#data = { kind, columnId, state, frozen: undefined };
   }
 
   get size(): number {
-    return this.#state.size;
+    return this.#data.state.size;
   }
 
   firstId(): TId | undefined {
     return undefined;
   }
 
-  #assertMutable(): void {
-    if (this.#frozen !== undefined) {
-      throw new Error(
-        `Scalar aggregate cell draft for column ${this.#columnId} is frozen.`,
-      );
-    }
-  }
-
   insertOrReplace(
     leaf: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): this {
-    this.#assertMutable();
-    this.#state = scalarStateWith(this.#state, this.#kind, leaf, 1);
+    const data = this.#data;
+    assertScalarDraftMutable(data);
+    data.state = scalarStateWith(data.state, data.kind, leaf, 1);
     return this;
   }
 
@@ -1124,23 +1129,26 @@ class TransientScalarAggregateCell<
     removedLeaf?: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): this {
     void id;
-    this.#assertMutable();
-    const leaf = requireRemovedLeaf(this.#columnId, this.#state, removedLeaf);
-    this.#state = scalarStateWith(this.#state, this.#kind, leaf, -1);
+    const data = this.#data;
+    assertScalarDraftMutable(data);
+    const leaf = requireRemovedLeaf(data.columnId, data.state, removedLeaf);
+    data.state = scalarStateWith(data.state, data.kind, leaf, -1);
     return this;
   }
 
   finalize(): number | null {
-    return finalizeScalarState(this.#kind, this.#state);
+    const { kind, state } = this.#data;
+    return finalizeScalarState(kind, state);
   }
 
   freeze(): AggregateTree<TId, TRow, TValue, TDependency, number | null> {
-    this.#frozen ??= new ScalarAggregateCell(
-      this.#kind,
-      this.#columnId,
-      this.#state,
+    const data = this.#data;
+    data.frozen ??= new ScalarAggregateCell(
+      data.kind,
+      data.columnId,
+      data.state,
     );
-    return this.#frozen;
+    return data.frozen;
   }
 
   get pendingMeasureCount(): number {
@@ -1166,6 +1174,25 @@ export function createScalarAggregateCell<
     options.columnId,
     EMPTY_SCALAR_STATE,
   );
+}
+
+/** Start an empty group draft without allocating a persistent cell first. */
+export function createTransientScalarAggregateCell<
+  TId extends AggregateTreeId,
+  TRow extends object,
+  TValue,
+  TDependency = unknown,
+>(
+  kind: ScalarBuiltinAggregatorName,
+  columnId: string,
+): DeferredMeasureTransientAggregateTree<
+  TId,
+  TRow,
+  TValue,
+  TDependency,
+  number | null
+> {
+  return new TransientScalarAggregateCell(kind, columnId, EMPTY_SCALAR_STATE);
 }
 
 export function isScalarAggregateCell(value: unknown): boolean {

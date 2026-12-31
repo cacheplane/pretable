@@ -23,6 +23,41 @@ afterEach(() => {
 });
 
 describe("local row integrity", () => {
+  test.each([
+    ["development", "frozen"],
+    ["production", "unchecked"],
+  ])("shares deeply frozen ordinary inspections in %s", async (env, kind) => {
+    vi.stubEnv("NODE_ENV", env);
+    vi.resetModules();
+    const { inspectRowIntegrity } = await import("../row-integrity");
+    const first = inspectRowIntegrity({}, 1, undefined, false);
+    const second = inspectRowIntegrity(Object.freeze({}), 2, undefined, false);
+
+    expect(first).toEqual({
+      integrity: { kind },
+      sameReferenceMutation: false,
+    });
+    expect(second).toBe(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first.integrity)).toBe(true);
+  });
+
+  test("keeps fingerprints and mutation diagnostics local to each row", async () => {
+    const { inspectRowIntegrity } = await import("../row-integrity");
+    const inspect = (id: number) => {
+      const row = Object.preventExtensions({ label: "before" });
+      const before = inspectRowIntegrity(row, id, undefined, false);
+      row.label = "after";
+      return inspectRowIntegrity(row, id, before.integrity, true);
+    };
+    const first = inspect(1);
+    const second = inspect(2);
+
+    expect(first.integrity.fingerprint).not.toBe(second.integrity.fingerprint);
+    expect(first.diagnostic?.rowId).toBe(1);
+    expect(second.diagnostic?.rowId).toBe(2);
+  });
+
   test("shallow-freezes ordinary extensible rows before publication in development", () => {
     const nested = { mutable: true };
     const row: Row & { nested: typeof nested } = {

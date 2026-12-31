@@ -21,6 +21,7 @@ import {
   createAggregateTree,
   createDeferredMeasureTransientAggregateTree,
   createScalarAggregateCell,
+  createTransientScalarAggregateCell,
   instrumentAggregateTree,
   isScalarBuiltinAggregator,
   type AggregateTree,
@@ -310,32 +311,34 @@ export function makeGroupId<TColumns>(
     .join("/")}` as PretableGroupId;
 }
 
-function combineCounts(left: PolicyCounts, right: PolicyCounts): PolicyCounts {
-  const length = Math.max(left.throughDepth.length, right.throughDepth.length);
-  const throughDepth = Array.from(
-    { length },
-    (_, index) =>
-      (left.throughDepth[index] ?? 0) + (right.throughDepth[index] ?? 0),
-  );
-  const dataLength = Math.max(
-    left.dataThroughDepth.length,
-    right.dataThroughDepth.length,
-  );
+function combineCounts(
+  left: PolicyCounts,
+  own: PolicyCounts,
+  right: PolicyCounts,
+): PolicyCounts {
+  if (left === EMPTY_COUNTS && right === EMPTY_COUNTS) return own;
+  // All siblings have one count per query level. Only empty subtrees omit them.
+  const length = own.throughDepth.length;
+  const throughDepth = new Array<number>(length);
+  const dataThroughDepth = new Array<number>(length);
+  for (let i = 0; i < length; i++) {
+    throughDepth[i] =
+      (left.throughDepth[i] ?? 0) +
+      own.throughDepth[i]! +
+      (right.throughDepth[i] ?? 0);
+    dataThroughDepth[i] =
+      (left.dataThroughDepth[i] ?? 0) +
+      own.dataThroughDepth[i]! +
+      (right.dataThroughDepth[i] ?? 0);
+  }
   return Object.freeze({
-    collapsed: left.collapsed + right.collapsed,
-    expanded: left.expanded + right.expanded,
+    collapsed: left.collapsed + own.collapsed + right.collapsed,
+    expanded: left.expanded + own.expanded + right.expanded,
     throughDepth: Object.freeze(throughDepth),
-    data: left.data + right.data,
-    dataCollapsed: left.dataCollapsed + right.dataCollapsed,
-    dataExpanded: left.dataExpanded + right.dataExpanded,
-    dataThroughDepth: Object.freeze(
-      Array.from(
-        { length: dataLength },
-        (_, index) =>
-          (left.dataThroughDepth[index] ?? 0) +
-          (right.dataThroughDepth[index] ?? 0),
-      ),
-    ),
+    data: left.data + own.data + right.data,
+    dataCollapsed: left.dataCollapsed + own.dataCollapsed + right.dataCollapsed,
+    dataExpanded: left.dataExpanded + own.dataExpanded + right.dataExpanded,
+    dataThroughDepth: Object.freeze(dataThroughDepth),
   });
 }
 
@@ -431,7 +434,8 @@ function measuredNode<
     height: 1 + Math.max(measuredHeight(left), measuredHeight(right)),
     size: (left?.size ?? 0) + 1 + (right?.size ?? 0),
     measure: combineCounts(
-      combineCounts(left?.measure ?? EMPTY_COUNTS, entry.counts),
+      left?.measure ?? EMPTY_COUNTS,
+      entry.counts,
       right?.measure ?? EMPTY_COUNTS,
     ),
   });
@@ -482,7 +486,7 @@ function measuredBalance<
       instrumentation,
     );
   }
-  return measuredNode(node.entry, node.left, node.right, instrumentation);
+  return node;
 }
 
 function compareGroupIds(
@@ -1040,6 +1044,13 @@ function emptyAggregateRoot<TColumns>(
       aggregator: leaf.aggregate,
     });
   }
+  return emptyOrderedAggregateRoot(queryPlan, leaf);
+}
+
+function emptyOrderedAggregateRoot<TColumns>(
+  queryPlan: CompiledQuery<TColumns>,
+  leaf: RuntimeAggregateLeaf,
+): AnyAggregateTree {
   const factory = createAggregateTree as unknown as (options: {
     readonly columnId: string;
     readonly aggregator:
@@ -1769,15 +1780,13 @@ export function createGroupIndexBuildDraft<
   const createRootDraft = (
     leaf: RuntimeAggregateLeaf,
   ): AnyTransientAggregateTree => {
-    const root = emptyAggregateRoot(queryPlan, leaf);
-    // Scalar cells never defer measures, so they skip the deferred-measure
-    // draft machinery entirely (their transient satisfies its surface with a
-    // permanently-empty queue).
-    return isScalarBuiltinAggregator(leaf.aggregate)
-      ? (root.asTransient() as AnyTransientAggregateTree)
-      : (createDeferredMeasureTransientAggregateTree(
-          instrumentAggregateTree(root, instrumentation),
-        ) as AnyTransientAggregateTree);
+    if (isScalarBuiltinAggregator(leaf.aggregate)) {
+      return createTransientScalarAggregateCell(leaf.aggregate, leaf.columnId);
+    }
+    const root = emptyOrderedAggregateRoot(queryPlan, leaf);
+    return createDeferredMeasureTransientAggregateTree(
+      instrumentAggregateTree(root, instrumentation),
+    );
   };
 
   const updateMutableAggregates = (

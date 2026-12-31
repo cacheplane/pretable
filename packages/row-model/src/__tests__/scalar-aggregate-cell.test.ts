@@ -262,6 +262,27 @@ describe("scalar aggregate cell vs tree oracle (#500 cycle 2)", () => {
     }
   });
 
+  test("sibling drafts keep independent state and freeze separately", () => {
+    const entry = leaf("a", 4);
+    const source = createScalarAggregateCell<string, Row, unknown>({
+      columnId: "cost",
+      aggregator: "sum",
+    }).insertOrReplace(entry);
+    const left = source.asTransient();
+    const right = source.asTransient();
+
+    const frozen = left.insertOrReplace(leaf("b", 7)).freeze();
+    expect(left.freeze()).toBe(frozen);
+    const error = "Scalar aggregate cell draft for column cost is frozen.";
+    expect(() => left.insertOrReplace(leaf("c", 1))).toThrow(error);
+    expect(() => left.remove(entry.id)).toThrow(error);
+
+    expect(right.finalize()).toBe(4);
+    expect(right.remove(entry.id, entry).freeze().finalize()).toBeNull();
+    expect(source.finalize()).toBe(4);
+    expect(frozen.finalize()).toBe(11);
+  });
+
   test("the transient cell accumulates in place and freezes to a persistent cell", () => {
     const persistent = createScalarAggregateCell<string, Row, unknown>({
       columnId: "m",
