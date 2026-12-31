@@ -50,6 +50,16 @@ export interface RowIntegrityInspection<TRowId extends PretableRowId> {
   readonly diagnostic?: PretableRowIntegrityDiagnostic<TRowId>;
 }
 
+// Neither result contains a row reference, fingerprint or diagnostic.
+const UNCHECKED_INSPECTION = Object.freeze({
+  integrity: Object.freeze({ kind: "unchecked" }),
+  sameReferenceMutation: false,
+});
+const FROZEN_INSPECTION = Object.freeze({
+  integrity: Object.freeze({ kind: "frozen" }),
+  sameReferenceMutation: false,
+});
+
 function failIntegrity(operation: "set-rows", cause: unknown): never {
   throw new PretableRowModelError(
     "derivation-failed",
@@ -139,12 +149,7 @@ export function inspectRowIntegrity<TRowId extends PretableRowId>(
   previous: RowIntegrityRecord | undefined,
   sameReference: boolean,
 ): RowIntegrityInspection<TRowId> {
-  if (!DEVELOPMENT) {
-    return {
-      integrity: { kind: "unchecked" },
-      sameReferenceMutation: false,
-    };
-  }
+  if (!DEVELOPMENT) return UNCHECKED_INSPECTION;
 
   let extensible: boolean;
   try {
@@ -157,12 +162,7 @@ export function inspectRowIntegrity<TRowId extends PretableRowId>(
   if (extensible) {
     try {
       Object.freeze(row);
-      if (Object.isFrozen(row)) {
-        return {
-          integrity: { kind: "frozen" },
-          sameReferenceMutation: false,
-        };
-      }
+      if (Object.isFrozen(row)) return FROZEN_INSPECTION;
       const current = fingerprint(row);
       return fingerprintInspection(current, rowId, previous, sameReference);
     } catch (cause) {
@@ -172,12 +172,7 @@ export function inspectRowIntegrity<TRowId extends PretableRowId>(
   }
 
   try {
-    if (Object.isFrozen(row)) {
-      return {
-        integrity: { kind: "frozen" },
-        sameReferenceMutation: false,
-      };
-    }
+    if (Object.isFrozen(row)) return FROZEN_INSPECTION;
   } catch (cause) {
     const current = fingerprint(row, cause);
     return fingerprintInspection(current, rowId, previous, sameReference);

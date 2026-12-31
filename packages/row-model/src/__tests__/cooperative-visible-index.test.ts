@@ -5,7 +5,14 @@ import {
   type PretableGroupId,
 } from "../index";
 import type { CompiledQuery } from "../compiled-query";
-import { getGroupIndex, updateGroupIndex, visibleRange } from "../group-index";
+import type { LocalRowModelInstrumentation } from "../diagnostics";
+import {
+  createGroupIndexBuildDraft,
+  getGroupIndex,
+  makeGroupId,
+  updateGroupIndex,
+  visibleRange,
+} from "../group-index";
 import { EMPTY_MEMBERSHIP } from "../membership-bitset";
 import { createPersistentMap } from "../persistent/persistent-map";
 import { buildRowStore } from "../row-store";
@@ -134,6 +141,65 @@ test.each([false, true])(
     }
   },
 );
+
+test("balanced sibling inserts copy each path once and share frozen leaf counts", () => {
+  const columns = [
+    column.accessor("team", { type: "number" }),
+    column.accessor("score", { type: "number" }),
+  ] as const;
+  const queryPlan = compileQuery<typeof columns>({
+    derivations: columns,
+    query: {
+      ...query,
+      rowGroups: [{ columnId: "team" }, { columnId: "score" }],
+    },
+  });
+  const { records } = buildRowStore({
+    rows: [2, 1, 3].map((team) => ({ id: team, team, score: 5 })),
+    queryPlan,
+    slots: createSlotAllocator(),
+    getRowId: (row) => row.id,
+  });
+  const left = records[1]!.metadata.groupPath;
+  const right = records[2]!.metadata.groupPath;
+  const instrumentation = {
+    work: { groupNodesCopied: 0, hamtNodesCopied: 0, orderNodesCopied: 0 },
+  } as LocalRowModelInstrumentation;
+  const draft = createGroupIndexBuildDraft<Row, number, typeof columns>({
+    queryPlan,
+    aggregateFilteredRows: false,
+    operation: "set-rows",
+    overrides: overrides
+      .set(makeGroupId<typeof columns>(left.slice(0, 1)), true)
+      .set(makeGroupId<typeof columns>(left), true)
+      .set(makeGroupId<typeof columns>(right.slice(0, 1)), false),
+    instrumentation,
+  });
+  for (const record of records) draft.insert(record);
+  while (!draft.sealStep()) {
+    // Seal one group or edge per step.
+  }
+  const root = draft.finish();
+  draft.release();
+  // Three singleton score trees and team insertion paths of lengths 1, 2, 2.
+  expect(instrumentation.work.groupNodesCopied).toBe(8);
+  expect(root.counts).toEqual({
+    collapsed: 5,
+    expanded: 7,
+    throughDepth: [6, 7],
+    data: 3,
+    dataCollapsed: 1,
+    dataExpanded: 2,
+    dataThroughDepth: [1, 2],
+  });
+  for (const team of root.roots.entries()) {
+    const [score] = team.children.entries();
+    expect(team.children.measure).toBe(score!.counts);
+    expect(Object.isFrozen(team.children.measure)).toBe(true);
+    expect(Object.isFrozen(team.children.measure.throughDepth)).toBe(true);
+    expect(Object.isFrozen(team.children.measure.dataThroughDepth)).toBe(true);
+  }
+});
 
 test.each(["sync", "cooperative"])(
   "%s wide groups share empty trees and maps until independent updates",

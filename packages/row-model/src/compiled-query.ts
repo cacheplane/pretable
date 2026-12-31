@@ -463,6 +463,10 @@ interface CachedEvaluation {
 type EvaluationCache = WeakMap<object, CachedEvaluation>;
 const EVALUATION_CACHE_SHARDS = 256;
 
+// Empty paths, sort keys and aggregate lists carry no row or plan state.
+const EMPTY_ROW_LIST: readonly never[] = Object.freeze([]);
+const noColumnValue = () => undefined;
+
 const internals = Symbol("compiled-query-internals");
 
 export function hasLocalAuthority<TColumns>(
@@ -1802,32 +1806,38 @@ class CompiledQueryPlan<TColumns>
       >;
     }
 
-    const values = new Map<string, unknown>();
-    for (const column of this.#active) {
-      values.set(
-        column.id,
-        this.#readColumnValue(column, input.row, input.rowId),
-      );
+    let valueOf: (columnId: string) => unknown = noColumnValue;
+    if (this.#active.length > 0) {
+      const values = new Map<string, unknown>();
+      for (const column of this.#active) {
+        values.set(
+          column.id,
+          this.#readColumnValue(column, input.row, input.rowId),
+        );
+      }
+      valueOf = (columnId) => values.get(columnId);
     }
 
-    const filterPasses = this.#filterVerdict(input, (columnId) =>
-      values.get(columnId),
-    );
-    const groupPath = Object.freeze(
-      this.#runtimeQuery.rowGroups.map((entry) =>
-        Object.freeze({
-          columnId: entry.columnId,
-          value: values.get(entry.columnId),
-        }),
-      ),
-    ) as readonly CompiledGroupKey<TColumns>[];
+    // Quick Filter can still read the row when no derivations are active.
+    const filterPasses = this.#filterVerdict(input, valueOf);
+    const groupPath =
+      this.#runtimeQuery.rowGroups.length === 0
+        ? EMPTY_ROW_LIST
+        : (Object.freeze(
+            this.#runtimeQuery.rowGroups.map((entry) =>
+              Object.freeze({
+                columnId: entry.columnId,
+                value: valueOf(entry.columnId),
+              }),
+            ),
+          ) as readonly CompiledGroupKey<TColumns>[]);
     return this.#finalizeMetadata(cache, {
       rowId: input.rowId,
       row: input.row,
       sourceOrder: input.sourceOrder,
       filterPasses,
       groupPath,
-      valueOf: (columnId) => values.get(columnId),
+      valueOf,
     });
   }
 
@@ -1852,36 +1862,43 @@ class CompiledQueryPlan<TColumns>
       readonly valueOf: (columnId: string) => unknown;
     },
   ): CompiledRowMetadata<RowForColumns<TColumns>, TRowId, TColumns> {
-    const sortKeys = Object.freeze(
-      this.#runtimeQuery.sort.map((entry) =>
-        Object.freeze({
-          columnId: entry.columnId,
-          value: input.valueOf(entry.columnId),
-        }),
-      ),
-    ) as readonly CompiledSortKey<TColumns>[];
-    const dependency = Object.freeze({
-      sourceOrder: input.sourceOrder,
-      sortKeys,
-    });
-    const aggregateLeaves = Object.freeze(
-      this.#aggregateColumns.map((column) =>
-        Object.freeze({
-          columnId: column.id,
-          aggregate: lowerCalendarDateAggregate(
-            column.type,
-            column.aggregate as
-              string | PretableAggregator<object, unknown, unknown, unknown>,
-          ),
-          allLeaf: Object.freeze({
-            id: input.rowId,
-            row: input.row,
-            value: input.valueOf(column.id),
-            dependency,
+    const sortKeys =
+      this.#runtimeQuery.sort.length === 0
+        ? EMPTY_ROW_LIST
+        : (Object.freeze(
+            this.#runtimeQuery.sort.map((entry) =>
+              Object.freeze({
+                columnId: entry.columnId,
+                value: input.valueOf(entry.columnId),
+              }),
+            ),
+          ) as readonly CompiledSortKey<TColumns>[]);
+    let aggregateLeaves: readonly CompiledAggregateLeaf<TColumns, TRowId>[] =
+      EMPTY_ROW_LIST;
+    if (this.#aggregateColumns.length > 0) {
+      const dependency = Object.freeze({
+        sourceOrder: input.sourceOrder,
+        sortKeys,
+      });
+      aggregateLeaves = Object.freeze(
+        this.#aggregateColumns.map((column) =>
+          Object.freeze({
+            columnId: column.id,
+            aggregate: lowerCalendarDateAggregate(
+              column.type,
+              column.aggregate as
+                string | PretableAggregator<object, unknown, unknown, unknown>,
+            ),
+            allLeaf: Object.freeze({
+              id: input.rowId,
+              row: input.row,
+              value: input.valueOf(column.id),
+              dependency,
+            }),
           }),
-        }),
-      ),
-    ) as unknown as readonly CompiledAggregateLeaf<TColumns, TRowId>[];
+        ),
+      ) as unknown as readonly CompiledAggregateLeaf<TColumns, TRowId>[];
+    }
     const metadata = Object.freeze({
       rowId: input.rowId,
       row: input.row,

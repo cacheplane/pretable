@@ -115,6 +115,52 @@ describe("compileQuery", () => {
     expect(plan.activeColumnIds).toEqual(["sector", "quantity", "label"]);
   });
 
+  test("shares frozen empty lists while caching Quick Filter verdicts per row", () => {
+    const { columns, calls } = setup();
+    const read = vi.fn((_row: object, id: string | number) =>
+      id === 1 ? "Tech" : "Energy",
+    );
+    const derivations = [columns[0]] as const;
+    const plan = compileQuery<typeof derivations>({
+      derivations,
+      query: { filters: [], rowGroups: [], sort: [], quickFilterText: "Tech" },
+      quickFilterBinding: {
+        scope: {},
+        locale: "en",
+        readers: [read],
+        validate() {},
+        retire() {},
+      },
+    });
+    const input = (id: number) => ({
+      rowId: id,
+      sourceOrder: id,
+      slot: id,
+      row: { id, sector: null, quantity: 0, label: "", ignored: "" },
+    });
+    const a = input(1);
+    const b = input(2);
+    const first = plan.evaluate(a);
+    const second = plan.evaluate(b);
+
+    expect(plan.activeColumnIds).toEqual([]);
+    expect(plan.evaluate(a)).toBe(first);
+    expect(second).not.toBe(first);
+    expect(filterVerdict(plan, a)).toBe(true);
+    expect(filterVerdict(plan, b)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(calls.sector).not.toHaveBeenCalled();
+    for (const [left, right] of [
+      [first.groupPath, second.groupPath],
+      [first.aggregateLeaves, second.aggregateLeaves],
+      [sortKeysOf(plan, a), sortKeysOf(plan, b)],
+    ]) {
+      expect(left).toEqual([]);
+      expect(Object.isFrozen(left)).toBe(true);
+      expect(left).toBe(right);
+    }
+  });
+
   test("returns stable cached metadata for an identical row evaluation", () => {
     const { calls, columns } = setup();
     const plan = compileQuery({
@@ -363,6 +409,13 @@ describe("compileQuery", () => {
 
     expect(filterVerdict(plan, hiddenInput)).toBe(false);
     expect(filterVerdict(plan, visibleInput)).toBe(true);
+    const hiddenDependency = hidden.aggregateLeaves[0].allLeaf.dependency;
+    const visibleDependency = visible.aggregateLeaves[0].allLeaf.dependency;
+    expect(hiddenDependency).toEqual({ sourceOrder: 0, sortKeys: [] });
+    expect(visibleDependency).toEqual({ sourceOrder: 1, sortKeys: [] });
+    expect(Object.isFrozen(hiddenDependency)).toBe(true);
+    expect(hiddenDependency).toBe(hidden.aggregateLeaves[1].allLeaf.dependency);
+    expect(hiddenDependency.sortKeys).toBe(visibleDependency.sortKeys);
     // A failing row's leaves are built exactly like a passing row's: which
     // aggregate TREE a leaf joins is the consumer's decision, made from the
     // verdict above, so the metadata carries no filtered variant of its own.
