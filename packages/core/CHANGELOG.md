@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.0
+
+### Minor Changes
+
+- Add `prepareLocalRowModel` for large local datasets. Flat and grouped models can now yield during initialization, report progress by phase and accept cancellation before publishing the first snapshot. Existing synchronous initialization is unchanged. ([#724](https://github.com/cacheplane/pretable/pull/724))
+
 ## 0.37.2
 
 ### Patch Changes
