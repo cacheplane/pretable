@@ -1,3 +1,4 @@
+import {Session} from "node:inspector";
 import { PerformanceObserver } from "node:perf_hooks";
 import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
@@ -10,6 +11,12 @@ export function observeTurns() {
   assert.equal(globalThis.scheduler, undefined);
   const cpu = [],
     wall = [];
+  const session = new Session();
+  session.connect();
+  session.post("Profiler.enable");
+  session.post("Profiler.setSamplingInterval",{interval:500});
+  const origin = performance.now();
+  session.post("Profiler.start");
   let posted = 0;
   const slow = [], gc = [];
   const observer = new PerformanceObserver(list=>gc.push(...list.getEntries()));
@@ -76,6 +83,21 @@ export function observeTurns() {
         "indexing",
         "finalizing",
       ]);
+      session.post("Profiler.stop", (err,{profile:p}) => {
+        if(err)throw err;
+        session.disconnect();
+        const nodes=new Map(p.nodes.map(x=>[x.id,x.callFrame.functionName||x.callFrame.url.slice(-20)]));
+        for(const x of slow.slice(0,8)){
+          let t=origin, data={};
+          for(let i=0;i<p.samples.length;i++) {
+            t+=p.timeDeltas[i]/1000;
+            if(t<x.start+3||t>x.start+x.ms-3) continue;
+            const name=nodes.get(p.samples[i]);
+            data[name]=(data[name]||0)+1;
+          }
+          console.log('STACK_RESULT',JSON.stringify({shape:process.argv[2],phase:x.phase,duration:x.ms,top:Object.entries(data).sort((a,b)=>b[1]-a[1]).slice(0,5)}));
+        }
+      });
       return { turns, phases, cpuMs: stats(cpu), wallMs: stats(wall) };
     },
     async verifyAbort(prepare, options) {

@@ -24,8 +24,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 8
       - run: |
-          test "$(git rev-parse HEAD^)" = 445b23a086651098f6b037680d2f34ab67d96629
-          git diff --exit-code HEAD^ HEAD -- packages
+          test "$(git rev-parse HEAD~2)" = 445b23a086651098f6b037680d2f34ab67d96629
+          git diff --exit-code HEAD~2 HEAD -- packages
           git worktree add --detach "$RUNNER_TEMP/previous" 0077e27d5e5d8dcde3e6c11c87c21c6e61ab9003
           cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
           lscpu | grep 'Model name'
