@@ -25,6 +25,17 @@ export function forwardClipboardEvent(
     // closed shadow tree start at the host.
     if (path.includes(node) || ("host" in root && path.includes(root.host)))
       return;
+    // Text selected outside the grid is what the reader is copying. Focus can
+    // still be on a cell: a script that copies through a selection leaves it.
+    if (type === "copy") {
+      const selection = doc.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        !node.contains(selection.anchorNode)
+      )
+        return;
+    }
     // The replacement stands in for this one, so nothing sees both. That also
     // keeps a grid around this one from forwarding it a second time.
     event.stopImmediatePropagation();

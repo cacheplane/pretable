@@ -215,6 +215,107 @@ describe("PretableSurface paste", () => {
       expect(event.defaultPrevented).toBe(false);
     });
 
+    it.each([
+      ["an input", <input key="o" data-testid="outside" />],
+      ["a textarea", <textarea key="o" data-testid="outside" />],
+      [
+        "an editable region",
+        <div key="o" contentEditable data-testid="outside" tabIndex={0} />,
+      ],
+    ])("leaves a paste into %s beside the grid alone", async (_, field) => {
+      const onPaste = vi.fn();
+      render(
+        <>
+          {field}
+          <PretableSurface<Row>
+            ariaLabel="paste-grid"
+            columns={COLUMNS}
+            getRowId={(row) => row.id}
+            onPaste={onPaste}
+            rows={ROWS}
+            state={cellSelection("r1", "name")}
+            viewportHeight={300}
+          />
+        </>,
+      );
+      const outside = screen.getByTestId("outside");
+      const cell = screen.getByText("n2").closest<HTMLElement>("[role]")!;
+      fireEvent.click(cell);
+      act(() => cell.focus());
+      act(() => outside.focus());
+      expect(outside).toHaveFocus();
+      const seen = vi.fn();
+      outside.addEventListener("paste", seen);
+
+      const events = [
+        firePaste(outside, "mine"),
+        firePaste(document.body, "mine"),
+      ];
+      await flush();
+
+      expect(seen).toHaveBeenCalledTimes(1);
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(events.some((event) => event.defaultPrevented)).toBe(false);
+    });
+
+    it("pastes only into the grid that has focus", async () => {
+      const pastes = [vi.fn(), vi.fn()];
+      render(
+        <>
+          {pastes.map((onPaste, index) => (
+            <PretableSurface<Row>
+              key={index}
+              ariaLabel={`grid-${index}`}
+              columns={COLUMNS}
+              getRowId={(row) => row.id}
+              onPaste={onPaste}
+              rows={ROWS}
+              viewportHeight={300}
+            />
+          ))}
+        </>,
+      );
+      const focusCell = (index: number) => {
+        const cell = within(screen.getByRole("grid", { name: `grid-${index}` }))
+          .getByText("n2")
+          .closest<HTMLElement>("[role]")!;
+        fireEvent.click(cell);
+        act(() => cell.focus());
+      };
+      focusCell(0);
+      focusCell(1);
+      firePaste(document.body, "second");
+      await flush();
+      expect(pastes.map((paste) => paste.mock.calls.length)).toEqual([0, 1]);
+      focusCell(0);
+      firePaste(document.body, "first");
+      await flush();
+      expect(pastes.map((paste) => paste.mock.calls.length)).toEqual([1, 1]);
+    });
+
+    it("leaves a paste into an open cell editor to the editor", async () => {
+      const onPaste = vi.fn();
+      renderPasteGrid({ state: cellSelection("r1", "name"), onPaste });
+      const cell = within(screen.getAllByRole("row")[1]!).getAllByRole(
+        "gridcell",
+      )[0]!;
+      fireEvent.keyDown(cell, { key: "Enter" });
+      const input = screen.getByRole("textbox");
+      expect(input).toHaveFocus();
+      const seen = vi.fn();
+      input.addEventListener("paste", seen);
+
+      const events = [
+        firePaste(input, "mine"),
+        firePaste(document.body, "mine"),
+      ];
+      await flush();
+
+      expect(seen.mock.calls[0]![0]).toBe(events[0]);
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(events.some((event) => event.defaultPrevented)).toBe(false);
+    });
+
     it("stops listening when the grid unmounts", () => {
       const add = vi.spyOn(document, "addEventListener");
       const remove = vi.spyOn(document, "removeEventListener");
