@@ -114,10 +114,10 @@ importers:
         version: 4.1.12(@types/node@26.6.12)(jsdom@30.0.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       webpack:
         specifier: 5.113.0
-        version: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))
+        version: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))
       webpack-cli:
         specifier: 7.3.3
-        version: 7.3.3(json5@2.2.3)(webpack@5.113.0)
+        version: 7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -248,7 +248,7 @@ importers:
     devDependencies:
       '@mdx-js/loader':
         specifier: ^3.1.0
-        version: 3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)))
+        version: 3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)))
       '@mdx-js/react':
         specifier: ^3.1.0
         version: 3.1.1(@types/react@19.3.4)(react@19.3.1)
@@ -257,7 +257,7 @@ importers:
         version: 3.1.1(rollup@4.60.1)
       '@next/mdx':
         specifier: ^16.5.2
-        version: 16.5.2(@mdx-js/loader@3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))))(@mdx-js/react@3.1.1(@types/react@19.3.4)(react@19.3.1))
+        version: 16.5.2(@mdx-js/loader@3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))))(@mdx-js/react@3.1.1(@types/react@19.3.4)(react@19.3.1))
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -2231,6 +2231,9 @@ packages:
   argparse@1.0.10:
     resolution: {integrity: sha512-o5Roy6tNG4SL/FOkCAN6RzjiakZS25RLYFrcMttJqbdd8BWrnA+fGz57iN5Pb06pvBGvl5gQ0B48dJlslXvoTg==}
 
+  argparse@2.0.1:
+    resolution: {integrity: sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==}
+
   aria-query@5.3.0:
     resolution: {integrity: sha512-b0P0sZPKtyu8HkeRAfCq0IfURZK+SuwMjY1UXGBU27wpAiTwQAIlq56IbIO+ytk/JjS1fMR14ee5WBBfKi5J6A==}
 
@@ -2911,6 +2914,10 @@ packages:
 
   js-yaml@3.15.3:
     resolution: {integrity: sha512-QsPdBRWuIiRWy9ig+QjZEKaDTc89F1q8fvfiT2ZKPEm0iZbIxsL3zeivFQY0qyGNIartbFz2UEm8RGgMU5mVBQ==}
+    hasBin: true
+
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   jsdom@30.0.1:
@@ -5038,12 +5045,12 @@ snapshots:
       tinyglobby: 0.2.17
       yaml: 2.9.1
 
-  '@mdx-js/loader@3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)))':
+  '@mdx-js/loader@3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)))':
     dependencies:
       '@mdx-js/mdx': 3.1.1
       source-map: 0.7.6
     optionalDependencies:
-      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))
+      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -5250,11 +5257,11 @@ snapshots:
 
   '@next/env@16.5.2': {}
 
-  '@next/mdx@16.5.2(@mdx-js/loader@3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))))(@mdx-js/react@3.1.1(@types/react@19.3.4)(react@19.3.1))':
+  '@next/mdx@16.5.2(@mdx-js/loader@3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))))(@mdx-js/react@3.1.1(@types/react@19.3.4)(react@19.3.1))':
     dependencies:
       source-map: 0.7.6
     optionalDependencies:
-      '@mdx-js/loader': 3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)))
+      '@mdx-js/loader': 3.1.1(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)))
       '@mdx-js/react': 3.1.1(@types/react@19.3.4)(react@19.3.1)
 
   '@next/safe-image-optimization-darwin-arm64@0.0.5':
@@ -6097,6 +6104,9 @@ snapshots:
     dependencies:
       sprintf-js: 1.0.3
 
+  argparse@2.0.1:
+    optional: true
+
   aria-query@5.3.0:
     dependencies:
       dequal: 2.0.3
@@ -6810,6 +6820,11 @@ snapshots:
       argparse: 1.0.10
       esprima: 4.0.1
 
+  js-yaml@4.3.3:
+    dependencies:
+      argparse: 2.0.1
+    optional: true
+
   jsdom@30.0.1:
     dependencies:
       '@asamuzakjp/css-color': 6.0.7
@@ -7438,12 +7453,12 @@ snapshots:
       '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
 
-  minimizer-webpack-plugin@5.16.2(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))):
+  minimizer-webpack-plugin@5.16.2(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))):
     dependencies:
       jest-worker: 27.5.1
-      schema-utils: 4.8.7(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)))
+      schema-utils: 4.8.7(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)))
       terser: 5.51.4
-      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))
+      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))
     optionalDependencies:
       esbuild: 0.28.2
 
@@ -7903,14 +7918,14 @@ snapshots:
 
   scheduler@0.28.0: {}
 
-  schema-utils@4.8.7(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))):
+  schema-utils@4.8.7(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))):
     dependencies:
       '@types/json-schema': 7.0.15
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       ajv-keywords: 5.1.0(ajv@8.20.0)
     optionalDependencies:
-      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))
+      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))
 
   section-matter@1.0.0:
     dependencies:
@@ -8358,16 +8373,17 @@ snapshots:
 
   webidl-conversions@8.0.1: {}
 
-  webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0):
+  webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0):
     dependencies:
       '@discoveryjs/json-ext': 1.1.0
       commander: 14.0.3
       envinfo: 7.21.0
       interpret: 3.1.1
       rechoir: 1.0.0
-      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0))
+      webpack: 5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0))
       webpack-merge: 6.0.1
     optionalDependencies:
+      js-yaml: 4.3.3
       json5: 2.2.3
 
   webpack-merge@6.0.1:
@@ -8378,7 +8394,7 @@ snapshots:
 
   webpack-sources@3.8.1: {}
 
-  webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)):
+  webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)):
     dependencies:
       '@types/estree': 1.0.11
       '@types/json-schema': 7.0.15
@@ -8391,13 +8407,13 @@ snapshots:
       events: 3.3.0
       graceful-fs: 4.2.12
       mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.16.2(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)))
-      schema-utils: 4.8.7(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(json5@2.2.3)(webpack@5.113.0)))
+      minimizer-webpack-plugin: 5.16.2(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)))
+      schema-utils: 4.8.7(webpack@5.113.0(esbuild@0.28.2)(webpack-cli@7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)))
       tapable: 2.3.6
       watchpack: 2.8.1
       webpack-sources: 3.8.1
     optionalDependencies:
-      webpack-cli: 7.3.3(json5@2.2.3)(webpack@5.113.0)
+      webpack-cli: 7.3.3(js-yaml@4.3.3)(json5@2.2.3)(webpack@5.113.0)
     transitivePeerDependencies:
       - '@minify-html/node'
       - '@napi-rs/image'
