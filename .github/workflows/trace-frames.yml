@@ -1,0 +1,57 @@
+name: Trace preparation frames
+on:
+  push:
+    branches: [blove/trace-frames-bef7a5a98]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/trace-frames.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [many, few]
+    env:
+      SHAPE: ${{ matrix.shape }}
+      OWNER: model
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = bef7a5a98cc04b11868a29ae09f02b076e4dbd27
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" 277f074db810e1e040d1c3a9517c0011a4e115d8
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/react...' build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          for pass in 1 2; do
+            export PASS=$pass
+            export RESULTS="$GITHUB_WORKSPACE/profiles-$pass"
+            mkdir "$RESULTS"
+            versions="baseline candidate"
+            if [ "$pass" = 2 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              export VERSION=$version
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              node scripts/profile-grouped/browser.mjs "$SHAPE" model 1000000 prepare
+            done
+          done
