@@ -15,9 +15,16 @@ import {
 import {
   inspectRowIntegrity,
   type PretableRowIntegrityDiagnostic,
+  type RowIntegrityInspection,
 } from "./row-integrity";
 import type { SlotAllocator } from "./slot-allocator";
-import { slotVectorFromEntries, type SlotVector } from "./slot-vector";
+import {
+  SLOT_VECTOR_CHUNK,
+  SlotVectorBuilder,
+  slotVectorFromEntries,
+  slotVectorGet,
+  type SlotVector,
+} from "./slot-vector";
 
 export interface BuildRowStoreInput<
   TRow extends object,
@@ -64,17 +71,29 @@ export function createSourceOrderTree<TRowId extends PretableRowId>(
   );
 }
 
+function rowsReadError(cause: unknown) {
+  return new PretableRowModelError(
+    "derivation-failed",
+    "The rows input could not be read safely.",
+    { operation: "set-rows", cause },
+  );
+}
+
+function duplicateRowIdError(rowId: PretableRowId) {
+  return new PretableRowModelError(
+    "duplicate-row-id",
+    `Duplicate row ID ${String(rowId)}.`,
+    { operation: "set-rows", rowId },
+  );
+}
+
 function captureRows<TRow extends object>(
   rows: readonly TRow[],
 ): readonly TRow[] {
   try {
     return Array.from(rows);
   } catch (cause) {
-    throw new PretableRowModelError(
-      "derivation-failed",
-      "The rows input could not be read safely.",
-      { operation: "set-rows", cause },
-    );
+    throw rowsReadError(cause);
   }
 }
 
@@ -97,6 +116,74 @@ export function captureRowId<TRow extends object, TRowId extends PretableRowId>(
   }
 }
 
+function createRowStoreDraft<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(input: BuildRowStoreInput<TRow, TRowId, TColumns>) {
+  const mapDraft = instrumentPersistentMap(
+    createPersistentMap<TRowId, RowRecord<TRow, TRowId, TColumns>>(),
+    input.instrumentation,
+  ).asTransient();
+  const sourceDraft = createSourceOrderTree<TRowId>(
+    input.instrumentation,
+  ).asTransient();
+
+  function append(
+    row: TRow,
+    rowId: TRowId,
+    sourceOrder: number,
+    inspection: RowIntegrityInspection<TRowId>,
+  ) {
+    const previous = input.previous?.get(rowId);
+    if (input.instrumentation !== undefined)
+      input.instrumentation.work.rowsEvaluated += 1;
+    // A failed evaluation must not permanently increase slot capacity.
+    // Fresh rows use a placeholder until evaluation succeeds.
+    const metadata = input.queryPlan.evaluate({
+      rowId,
+      row: row as never,
+      sourceOrder,
+      slot: previous !== undefined ? previous.slot : -1,
+    }) as unknown as RowRecord<TRow, TRowId, TColumns>["metadata"];
+    const slot =
+      previous !== undefined ? previous.slot : input.slots.allocate();
+    const publicRow =
+      previous !== undefined &&
+      Object.is(previous.row, row) &&
+      previous.sourceOrder === sourceOrder &&
+      !inspection.sameReferenceMutation
+        ? previous.publicRow
+        : Object.freeze({
+            kind: "data" as const,
+            rowId,
+            row,
+            sourceIndex: sourceOrder,
+            depth: 0,
+          });
+    const record = Object.freeze({
+      rowId,
+      row,
+      sourceOrder,
+      slot,
+      metadata,
+      publicRow,
+      integrity: inspection.integrity,
+    });
+    mapDraft.set(rowId, record);
+    sourceDraft.insertOrReplace(Object.freeze({ rowId, sourceOrder }));
+    return record;
+  }
+
+  return {
+    append,
+    finish: () => ({
+      rows: mapDraft.freeze(),
+      sourceOrder: sourceDraft.freeze(),
+    }),
+  };
+}
+
 /** Builds the canonical persistent store after validating every ID first. */
 export function buildRowStore<
   TRow extends object,
@@ -110,13 +197,7 @@ export function buildRowStore<
   const seen = new Set<TRowId>();
   for (const row of captured) {
     const rowId = captureRowId(row, input.getRowId);
-    if (seen.has(rowId)) {
-      throw new PretableRowModelError(
-        "duplicate-row-id",
-        `Duplicate row ID ${String(rowId)}.`,
-        { operation: "set-rows", rowId },
-      );
-    }
+    if (seen.has(rowId)) throw duplicateRowIdError(rowId);
     seen.add(rowId);
     ids.push(rowId);
   }
@@ -135,63 +216,12 @@ export function buildRowStore<
     (inspection) => inspection.sameReferenceMutation,
   );
 
-  const mapDraft = instrumentPersistentMap(
-    createPersistentMap<TRowId, RowRecord<TRow, TRowId, TColumns>>(),
-    input.instrumentation,
-  ).asTransient();
-  const sourceDraft = createSourceOrderTree<TRowId>(
-    input.instrumentation,
-  ).asTransient();
+  const draft = createRowStoreDraft(input);
   const records: RowRecord<TRow, TRowId, TColumns>[] = [];
-  for (let sourceOrder = 0; sourceOrder < captured.length; sourceOrder += 1) {
-    const row = captured[sourceOrder]!;
-    const rowId = ids[sourceOrder]!;
-    const previous = input.previous?.get(rowId);
-    if (input.instrumentation !== undefined)
-      input.instrumentation.work.rowsEvaluated += 1;
-    // `evaluate` needs a slot up front (it's part of `CompiledRowInput` now,
-    // unread this task), but the REAL slot for a brand-new row is still
-    // resolved after evaluation succeeds, exactly as before this field
-    // existed: `input.slots.allocate()` is a real allocator mutation that
-    // bumps the high-water mark permanently (capacity never shrinks — see
-    // `slot-allocator.ts`), and drawing it before a throwing accessor runs
-    // would leak capacity a release can't undo. A carried row's slot has no
-    // such hazard (no allocator call), so it is used directly. `-1` is a
-    // placeholder for the fresh-slot case only: harmless because nothing
-    // reads `CompiledRowInput.slot` yet.
-    const metadata = input.queryPlan.evaluate({
-      rowId,
-      row: row as never,
-      sourceOrder,
-      slot: previous !== undefined ? previous.slot : -1,
-    }) as unknown as RowRecord<TRow, TRowId, TColumns>["metadata"];
-    const slot =
-      previous !== undefined ? previous.slot : input.slots.allocate();
-    const publicRow =
-      previous !== undefined &&
-      Object.is(previous.row, row) &&
-      previous.sourceOrder === sourceOrder &&
-      !inspections[sourceOrder]!.sameReferenceMutation
-        ? previous.publicRow
-        : Object.freeze({
-            kind: "data" as const,
-            rowId,
-            row,
-            sourceIndex: sourceOrder,
-            depth: 0,
-          });
-    const record = Object.freeze({
-      rowId,
-      row,
-      sourceOrder,
-      slot,
-      metadata,
-      publicRow,
-      integrity: inspections[sourceOrder]!.integrity,
-    });
-    mapDraft.set(rowId, record);
-    sourceDraft.insertOrReplace(Object.freeze({ rowId, sourceOrder }));
-    records.push(record);
+  for (let index = 0; index < captured.length; index += 1) {
+    records.push(
+      draft.append(captured[index]!, ids[index]!, index, inspections[index]!),
+    );
   }
   if (input.previous !== undefined) {
     for (const [rowId, record] of input.previous.entries()) {
@@ -199,8 +229,7 @@ export function buildRowStore<
     }
   }
   return {
-    rows: mapDraft.freeze(),
-    sourceOrder: sourceDraft.freeze(),
+    ...draft.finish(),
     records: Object.freeze(records),
     recordsBySlot: slotVectorFromEntries(
       records.map((record) => [record.slot, record] as const),
@@ -215,5 +244,88 @@ export function buildRowStore<
         inspection.diagnostic === undefined ? [] : [inspection.diagnostic],
       ),
     ),
+  };
+}
+
+/**
+ * Initial ingest with a fresh allocator. Keep the same validation barriers as
+ * buildRowStore, including reading the entire input before calling getRowId.
+ * Each pass can pause after a single row, and finishing only hands off roots.
+ */
+export function* buildInitialRowStoreCooperatively<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  input: Omit<BuildRowStoreInput<TRow, TRowId, TColumns>, "previous">,
+): Generator<
+  "validating" | "evaluating",
+  Pick<
+    BuiltRowStore<TRow, TRowId, TColumns>,
+    "rows" | "sourceOrder" | "recordsBySlot" | "diagnostics"
+  >
+> {
+  const captured = new SlotVectorBuilder<TRow>(0);
+  let count = 0;
+  try {
+    for (const row of input.rows) {
+      if (count === captured.capacity) captured.grow(count + SLOT_VECTOR_CHUNK);
+      captured.write(count, row);
+      count += 1;
+      yield "validating";
+    }
+  } catch (cause) {
+    throw rowsReadError(cause);
+  }
+  const rows = captured.finish();
+  const idBuilder = new SlotVectorBuilder<TRowId>(count);
+  {
+    // A transient trie avoids a whole-set resize during a validation step.
+    const seen = createPersistentMap<TRowId, true>().asTransient();
+    for (let i = 0; i < count; i++) {
+      const rowId = captureRowId(slotVectorGet(rows, i)!, input.getRowId);
+      if (seen.has(rowId)) throw duplicateRowIdError(rowId);
+      seen.set(rowId, true);
+      idBuilder.write(i, rowId);
+      yield "validating";
+    }
+  }
+  const ids = idBuilder.finish();
+
+  const checks = new SlotVectorBuilder<RowIntegrityInspection<TRowId>>(count);
+  for (let i = 0; i < count; i++) {
+    checks.write(
+      i,
+      inspectRowIntegrity(
+        slotVectorGet(rows, i)!,
+        slotVectorGet(ids, i)!,
+        undefined,
+        false,
+      ),
+    );
+    yield "validating";
+  }
+  const inspections = checks.finish();
+
+  yield "evaluating";
+  const draft = createRowStoreDraft(input);
+  const recordsBySlot = new SlotVectorBuilder<
+    RowRecord<TRow, TRowId, TColumns>
+  >(count);
+  for (let i = 0; i < count; i++) {
+    const record = draft.append(
+      slotVectorGet(rows, i)!,
+      slotVectorGet(ids, i)!,
+      i,
+      slotVectorGet(inspections, i)!,
+    );
+    recordsBySlot.write(record.slot, record);
+    yield "evaluating";
+  }
+  return {
+    ...draft.finish(),
+    recordsBySlot: recordsBySlot.finish(),
+    // Same-reference mutation requires a previous revision.
+    diagnostics: Object.freeze([]),
   };
 }

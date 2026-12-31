@@ -1,3 +1,7 @@
+export type {
+  PretablePreparationOptions,
+  PretablePreparationPhase,
+} from "./local-preparation";
 export * from "./column-types";
 export type {
   PretableQuickFilter,
@@ -6,6 +10,7 @@ export type {
 export * from "./compiled-query";
 export {
   createLocalRowModel,
+  prepareLocalRowModel,
   FILTER_FAST_PATH_ROW_LIMIT_DEFAULT,
   SORT_FAST_PATH_ROW_LIMIT_DEFAULT,
   ɵsetLocalRowModelQuickFilter,

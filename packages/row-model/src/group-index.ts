@@ -556,6 +556,28 @@ class PersistentMeasuredGroupTree<
         : compareGroupIds(left.groupId, right.groupId);
   }
 
+  // Cooperative sealing receives unique siblings, one per turn. A single
+  // private root and ID draft avoid registering an intermediate tree's
+  // private fields in the ES2018 WeakMaps for every edge.
+  startSiblingBuild() {
+    if (this.#root !== null) throw new Error("Expected an empty group tree.");
+    let root: MeasuredNode<TRow, TRowId, TColumns> | null = null;
+    const byId = this.#byId.asTransient();
+    return {
+      insert: (entry: GroupNode<TRow, TRowId, TColumns>) => {
+        root = this.#insert(root, entry);
+        byId.set(entry.groupId, entry);
+      },
+      finish: () =>
+        new PersistentMeasuredGroupTree(
+          root,
+          byId.freeze(),
+          this.#compare,
+          this.#instrumentation,
+        ),
+    };
+  }
+
   /** Initial construction only. Entries are unique and owned by the draft. */
   bulkLoad(
     entries: GroupNode<TRow, TRowId, TColumns>[],
@@ -1562,11 +1584,13 @@ interface MutableBuildNode<
   readonly parentGroupId: PretableGroupId | undefined;
   readonly override: boolean | undefined;
   readonly childrenByKey: Map<string, MutableBuildNode<TRow, TRowId, TColumns>>;
-  readonly leaves: TransientOrderStatisticTree<
-    TRowId,
-    OrderedRowEntry<TRow, TRowId, TColumns>,
-    number
-  >;
+  leaves:
+    | TransientOrderStatisticTree<
+        TRowId,
+        OrderedRowEntry<TRow, TRowId, TColumns>,
+        number
+      >
+    | undefined;
   readonly aggregateRoots: MutableAggregateRoots;
   filteredCount: number;
   allCount: number;
@@ -1665,6 +1689,25 @@ export function createGroupIndexBuildDraft<
     operation,
     instrumentation,
   };
+  // Keep empty containers local to this plan and its instrumentation. Each
+  // group gets its own transient only when its first entry arrives.
+  const emptyLeaves = instrumentOrderStatisticTree(
+    createLeafTree<TRow, TRowId, TColumns>(queryPlan, options.packedIds),
+    instrumentation,
+  );
+  const emptyChildrenByKey = instrumentPersistentMap(
+    createPersistentMap<string, GroupNode<TRow, TRowId, TColumns>>(),
+    instrumentation,
+  );
+  // Group comparison depends on the child level.
+  const emptyChildren: PersistentMeasuredGroupTree<TRow, TRowId, TColumns>[] =
+    [];
+  const emptyChildTree = (level: number) =>
+    (emptyChildren[level] ??= createChildTree<TRow, TRowId, TColumns>(
+      queryPlan,
+      level,
+      instrumentation,
+    ));
   let root: GroupIndexRoot<TRow, TRowId, TColumns> | undefined;
   let released = false;
   let sealingStarted = false;
@@ -1676,6 +1719,13 @@ export function createGroupIndexBuildDraft<
   let activeChildrenByKey:
     | ReturnType<
         PersistentMap<string, GroupNode<TRow, TRowId, TColumns>>["asTransient"]
+      >
+    | undefined;
+  const activeTree = () =>
+    emptyChildTree(activeNode === undefined ? 0 : activeNode.depth + 1);
+  let siblingBuild:
+    | ReturnType<
+        PersistentMeasuredGroupTree<TRow, TRowId, TColumns>["startSiblingBuild"]
       >
     | undefined;
   let activeMeasuredChildren:
@@ -1691,8 +1741,9 @@ export function createGroupIndexBuildDraft<
     parentGroupId: PretableGroupId | undefined,
   ): MutableBuildNode<TRow, TRowId, TColumns> => {
     const entry = path[path.length - 1]!;
+    const groupId = makeGroupId(path);
     const node: MutableBuildNode<TRow, TRowId, TColumns> = {
-      groupId: makeGroupId(path),
+      groupId,
       path,
       pathKeys,
       depth: path.length - 1,
@@ -1700,12 +1751,9 @@ export function createGroupIndexBuildDraft<
       value: entry.value,
       key: pathKeys[pathKeys.length - 1]!,
       parentGroupId,
-      override: options.overrides.get(makeGroupId(path)),
+      override: options.overrides.get(groupId),
       childrenByKey: new Map(),
-      leaves: instrumentOrderStatisticTree(
-        createLeafTree<TRow, TRowId, TColumns>(queryPlan, options.packedIds),
-        instrumentation,
-      ).asTransient(),
+      leaves: undefined,
       aggregateRoots: { all: new Map(), filtered: new Map() },
       filteredCount: 0,
       allCount: 0,
@@ -1786,7 +1834,7 @@ export function createGroupIndexBuildDraft<
   const finishRoot = (): GroupIndexRoot<TRow, TRowId, TColumns> =>
     rootFromState(
       {
-        rootsByKey: activeChildrenByKey!.freeze(),
+        rootsByKey: activeChildrenByKey?.freeze() ?? emptyChildrenByKey,
         roots: activeMeasuredChildren!,
         groups: groups.freeze(),
         rowParents: options.carriedRowParents ?? rowParents!.freeze(),
@@ -1821,9 +1869,9 @@ export function createGroupIndexBuildDraft<
         key: mutable.key,
         parentGroupId: mutable.parentGroupId,
         override: mutable.override,
-        childrenByKey: activeChildrenByKey!.freeze(),
+        childrenByKey: activeChildrenByKey?.freeze() ?? emptyChildrenByKey,
         children: activeMeasuredChildren!,
-        leaves: mutable.leaves.freeze(),
+        leaves: mutable.leaves?.freeze() ?? emptyLeaves,
         filteredCount: mutable.filteredCount,
         allCount: mutable.allCount,
         aggregateRoots,
@@ -1902,17 +1950,6 @@ export function createGroupIndexBuildDraft<
     if (activeChildIterator === undefined) {
       activeNode = nodes.pop();
       activeChildIterator = (activeNode?.childrenByKey ?? rootsByKey).entries();
-      activeChildrenByKey = instrumentPersistentMap(
-        createPersistentMap<string, GroupNode<TRow, TRowId, TColumns>>(),
-        instrumentation,
-      ).asTransient();
-      if (siblings === undefined) {
-        activeMeasuredChildren = createChildTree<TRow, TRowId, TColumns>(
-          queryPlan,
-          activeNode === undefined ? 0 : activeNode.depth + 1,
-          instrumentation,
-        );
-      }
     }
 
     if (activeNode !== undefined && sealActiveAggregate()) return false;
@@ -1922,28 +1959,28 @@ export function createGroupIndexBuildDraft<
       const finished = child.finished;
       if (finished === undefined)
         throw new Error("Grouped index children must seal before parents.");
-      activeChildrenByKey!.set(key, finished);
+      activeChildrenByKey ??= emptyChildrenByKey.asTransient();
+      activeChildrenByKey.set(key, finished);
       if (finished.filteredCount > 0) {
         if (siblings !== undefined) siblings.push(finished);
-        else
-          activeMeasuredChildren =
-            activeMeasuredChildren!.insertOrReplace(finished);
+        else {
+          siblingBuild ??= activeTree().startSiblingBuild();
+          siblingBuild.insert(finished);
+        }
       }
       pendingUnits -= 1;
       return false;
     }
 
     if (siblings !== undefined) {
-      const tree = createChildTree<TRow, TRowId, TColumns>(
-        queryPlan,
-        activeNode === undefined ? 0 : activeNode.depth + 1,
-        instrumentation,
-      );
-      activeMeasuredChildren = tree.bulkLoad(
+      activeMeasuredChildren = activeTree().bulkLoad(
         siblings,
         needsInsertionShape(siblings),
       );
       siblings.length = 0;
+    } else {
+      activeMeasuredChildren = siblingBuild?.finish() ?? activeTree();
+      siblingBuild = undefined;
     }
     if (activeNode === undefined) {
       root = finishRoot();
@@ -1997,6 +2034,7 @@ export function createGroupIndexBuildDraft<
         children = current.childrenByKey;
       }
       if (filterPasses) {
+        current!.leaves ??= emptyLeaves.asTransient();
         current!.leaves.insertOrReplace(orderedRowEntry(queryPlan, record));
       }
       rowParents?.set(record.rowId, current!.groupId);
@@ -2030,6 +2068,7 @@ export function createGroupIndexBuildDraft<
       activeChildIterator = undefined;
       activeChildrenByKey = undefined;
       activeMeasuredChildren = undefined;
+      siblingBuild = undefined;
       root = undefined;
     },
   };
@@ -2049,6 +2088,31 @@ export function createGroupIndex<
   reusable?: GroupIndexRoot<TRow, TRowId, TColumns>,
   instrumentation?: LocalRowModelInstrumentation,
 ): GroupIndexRoot<TRow, TRowId, TColumns> {
+  const builder = createIncrementalGroupIndexBuilder<TRow, TRowId, TColumns>(
+    queryPlan,
+    aggregateFilteredRows,
+    overrides,
+    operation,
+    reusable,
+    instrumentation,
+  );
+  for (const record of records) builder.insert(record);
+  return builder.finish();
+}
+
+/** Custom aggregates finalize the changed path after each source record. */
+export function createIncrementalGroupIndexBuilder<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  queryPlan: CompiledQuery<TColumns>,
+  aggregateFilteredRows: boolean,
+  overrides: PersistentMap<PretableGroupId, boolean>,
+  operation: PretableRowModelOperation = "set-rows",
+  reusable?: GroupIndexRoot<TRow, TRowId, TColumns>,
+  instrumentation?: LocalRowModelInstrumentation,
+): Pick<GroupIndexBuildDraft<TRow, TRowId, TColumns>, "insert" | "finish"> {
   const levelCount = queryPlan.query.rowGroups.length;
   const rootsByKey = createPersistentMap<
     string,
@@ -2068,22 +2132,26 @@ export function createGroupIndex<
     operation,
     instrumentation,
   };
-  for (const record of records) {
-    mutatePath(
-      state,
-      record,
-      "insert",
-      context,
-      filterVerdict(queryPlan, record as never),
-    );
-  }
-  // Apply retained overrides after all future/current groups have been materialized.
-  let root = rootFromState(state, context);
-  for (const [groupId, expanded] of overrides.entries()) {
-    if (root.groups.has(groupId))
-      root = setGroupOverride(root, groupId, expanded, operation);
-  }
-  return root;
+  return {
+    insert(record) {
+      mutatePath(
+        state,
+        record,
+        "insert",
+        context,
+        filterVerdict(queryPlan, record as never),
+      );
+    },
+    finish() {
+      // Apply retained overrides only after all groups have been materialized.
+      let root = rootFromState(state, context);
+      for (const [groupId, expanded] of overrides.entries()) {
+        if (root.groups.has(groupId))
+          root = setGroupOverride(root, groupId, expanded, operation);
+      }
+      return root;
+    },
+  };
 }
 
 /**

@@ -50,7 +50,7 @@ function hashString(value: string): number {
   return hash >>> 0;
 }
 
-function hashKey(key: MapKey): number {
+export function hashKey(key: MapKey): number {
   return hashString(typeof key === "string" ? `s:${key}` : `n:${String(key)}`);
 }
 

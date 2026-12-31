@@ -1,4 +1,8 @@
-import { SLOT_VECTOR_CHUNK, slotVectorGet } from "./slot-vector";
+import {
+  SLOT_VECTOR_CHUNK,
+  slotVectorGet,
+  type SlotVector,
+} from "./slot-vector";
 import type { PretableSummaryScope } from "./summary-types";
 import type { PretableRowId } from "./column-types";
 import {
@@ -12,6 +16,7 @@ import {
   attachGroupIndex,
   createGroupIndex,
   createGroupIndexBuildDraft,
+  createIncrementalGroupIndexBuilder,
   hasOnlyBuiltinAggregates,
   dataAt,
   dataRankAtRef,
@@ -34,6 +39,7 @@ import type {
 } from "./internal-types";
 import {
   createMembership,
+  EMPTY_MEMBERSHIP,
   setMembershipBit,
   testMembershipBit,
   type MembershipBitset,
@@ -104,6 +110,82 @@ export function createVisibleIndex<
     rows,
     createGroupIndex(records, queryPlan, aggregateFilteredRows, overrides),
   );
+}
+
+/**
+ * A fresh allocator gives startup dense slots in source order, and initial
+ * expansion has no retained overrides. Each resume indexes at most one row
+ * or seals one group unit, including when a sibling set is very wide.
+ */
+export function* buildInitialVisibleIndexCooperatively<
+  TRow extends object,
+  TRowId extends PretableRowId,
+  TColumns,
+>(
+  recordsBySlot: SlotVector<RowRecord<TRow, TRowId, TColumns>>,
+  capacity: number,
+  queryPlan: CompiledQuery<TColumns>,
+  aggregateFilteredRows: boolean,
+  overrides: PersistentMap<PretableGroupId, boolean>,
+): Generator<
+  "indexing" | "finalizing",
+  {
+    readonly visible: VisibleIndexRoot<TRow, TRowId, TColumns>;
+    readonly visibleSlots: MembershipBitset;
+  }
+> {
+  yield "indexing";
+  const rows = createFlatVisibleTree<TRow, TRowId, TColumns>(queryPlan);
+  if (queryPlan.query.rowGroups.length === 0) {
+    const draft = rows.asTransient();
+    const visibleSlots = createMembership(capacity);
+    for (let slot = 0; slot < capacity; slot++) {
+      const record = slotVectorGet(recordsBySlot, slot)!;
+      if (filterVerdict(queryPlan, record as never)) {
+        draft.insertOrReplace(orderedRowEntry(queryPlan, record));
+        setMembershipBit(visibleSlots, slot);
+      }
+      yield "indexing";
+    }
+    yield "finalizing";
+    return { visible: Object.freeze({ rows: draft.freeze() }), visibleSlots };
+  }
+
+  const draft = hasOnlyBuiltinAggregates(queryPlan)
+    ? createGroupIndexBuildDraft<TRow, TRowId, TColumns>({
+        queryPlan,
+        aggregateFilteredRows,
+        overrides,
+        operation: "set-rows",
+      })
+    : undefined;
+  const builder =
+    draft ??
+    createIncrementalGroupIndexBuilder<TRow, TRowId, TColumns>(
+      queryPlan,
+      aggregateFilteredRows,
+      overrides,
+    );
+  try {
+    for (let slot = 0; slot < capacity; slot++) {
+      builder.insert(slotVectorGet(recordsBySlot, slot)!);
+      yield "indexing";
+    }
+    yield "finalizing";
+    if (draft) {
+      let sealed;
+      do {
+        sealed = draft.sealStep();
+        yield "finalizing";
+      } while (!sealed);
+    }
+    return {
+      visible: attachGroupIndex(rows, builder.finish()),
+      visibleSlots: EMPTY_MEMBERSHIP,
+    };
+  } finally {
+    draft?.release();
+  }
 }
 
 /**
