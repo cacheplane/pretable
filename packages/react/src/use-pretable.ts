@@ -296,7 +296,7 @@ export function mergeModelPresentationColumnsForTesting<
     const schema = schemaById.get(presentation.id);
     if (schema === undefined) {
       throw new TypeError(
-        `Pretable presentation columns must match the row model schema exactly: ${presentation.id}`,
+        `pretable presentation columns must match the row model schema exactly: ${presentation.id}`,
       );
     }
     return {

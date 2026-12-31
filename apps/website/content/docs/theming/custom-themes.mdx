@@ -164,7 +164,7 @@ Declare all three height tokens in every tier you write, and keep them strictly 
 
 ## Validate against the contract
 
-Pretable doesn't enforce that custom themes define all 59 tokens. If you skip one, that token resolves to whatever else is in scope, or to the fallback `grid.css` supplies where one exists. `--pretable-control-border` is one to check in an older theme: without it, fields use `--pretable-rule`, a hairline that is usually too faint to mark a field. `@pretable/ui`'s own contract test holds all three shipped themes to the presence list, checks that every density tier resolves to `<number>px`, and checks that `grid.css` has no `var(--pretable-*)` reference a theme leaves unresolved. If you want the same assurance for your theme, that test is the pattern to copy.
+pretable doesn't enforce that custom themes define all 59 tokens. If you skip one, that token resolves to whatever else is in scope, or to the fallback `grid.css` supplies where one exists. `--pretable-control-border` is one to check in an older theme: without it, fields use `--pretable-rule`, a hairline that is usually too faint to mark a field. `@pretable/ui`'s own contract test holds all three shipped themes to the presence list, checks that every density tier resolves to `<number>px`, and checks that `grid.css` has no `var(--pretable-*)` reference a theme leaves unresolved. If you want the same assurance for your theme, that test is the pattern to copy.
 
 The full token list is in [Token reference](/docs/theming/token-reference).
 

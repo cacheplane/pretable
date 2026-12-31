@@ -2102,7 +2102,7 @@ test("H13 satisfied when pretable beats best comparator on frame parity with at 
 
   const h13 = report.hypotheses.find((h) => h.id === "H13");
 
-  // Pretable 9ms vs best comparator (ag-grid) 14ms → frame parity ratio
+  // pretable 9ms vs best comparator (ag-grid) 14ms → frame parity ratio
   // 9/14 = 0.64, well within 1.10. TanStack fails the absolute thresholds
   // → uniqueness claim supported.
   assert.equal(h13?.status, "satisfied");
@@ -2269,7 +2269,7 @@ test("H14 insufficient when no rate-tagged S5 updates runs exist for pretable", 
 });
 
 test("H14 satisfied when pretable's envelope is 10x or more above the smallest comparator", () => {
-  // Pretable passes at 25k/sec; MUI fails at 500/sec. 25,000 / 500 = 50× gap.
+  // pretable passes at 25k/sec; MUI fails at 500/sec. 25,000 / 500 = 50× gap.
   const runs = [];
   for (const rate of [1000, 5000, 25000]) {
     runs.push(
@@ -2320,7 +2320,7 @@ test("H14 satisfied when pretable's envelope is 10x or more above the smallest c
 
 test("H14 directional when pretable's envelope is within 10x of every comparator", () => {
   const runs = [];
-  // Pretable + ag-grid both pass at 1000 and 5000, fail at 25000.
+  // pretable + ag-grid both pass at 1000 and 5000, fail at 25000.
   for (const adapterId of ["pretable", "ag-grid"]) {
     for (const rate of [1000, 5000]) {
       runs.push(

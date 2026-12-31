@@ -41,7 +41,7 @@ export const provider: Provider = {
     async *watch({ after, signal }) {
       let cursor = after.cursor;
       while (!signal.aborted) {
-        // Only request linked positions. Pretable decides when to pull values.
+        // Only request linked positions. pretable decides when to pull values.
         const result = await post<{
           notices: PretableRemoteNotice[];
           delay: number;

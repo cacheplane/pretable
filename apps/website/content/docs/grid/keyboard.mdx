@@ -240,7 +240,7 @@ Write the new offset **only when it differs from the current one**, and don't re
 
 ## Customizing key behavior
 
-Pretable doesn't expose individual key handlers; there's no `onArrowDown` or `onCopyKey` prop. If you need to intercept (for example, to add Vim-style `j`/`k` bindings, or to swallow `Cmd+A` in a specific mode), wrap the surface in your own keydown listener and call `event.preventDefault()` on the keys you handle. Most consumers don't need this.
+pretable doesn't expose individual key handlers; there's no `onArrowDown` or `onCopyKey` prop. If you need to intercept (for example, to add Vim-style `j`/`k` bindings, or to swallow `Cmd+A` in a specific mode), wrap the surface in your own keydown listener and call `event.preventDefault()` on the keys you handle. Most consumers don't need this.
 
 For programmatic moves from outside the grid (a button, a command palette, telemetry replay), call the model directly:
 

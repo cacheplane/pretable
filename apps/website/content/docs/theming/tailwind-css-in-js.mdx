@@ -8,13 +8,13 @@ nav: Theming
 
 <Example id="token-aware-toolbar" />
 
-That toolbar strip isn't a Pretable component. It's a plain CSS class, in this demo's own stylesheet, reading `var(--pretable-*)`. This is the mechanism both integrations below are built on.
+That toolbar strip isn't a pretable component. It's a plain CSS class, in this demo's own stylesheet, reading `var(--pretable-*)`. This is the mechanism both integrations below are built on.
 
 > This page can't run the Tailwind `pt-*` utility classes live: they only exist once `@pretable/ui/tailwind.css` is imported into your Tailwind build, and this docs site's own build doesn't import it (see `apps/website/app/globals.css`). Wiring it in is a site infrastructure change, out of scope for authoring an example. The utilities are exactly what's documented below; the mechanism proven above (`var(--pretable-*)` resolves live, for any CSS) is what makes them work, once the import is in place.
 
 ## Tailwind v4
 
-`@pretable/ui` includes an opt-in Tailwind v4 bridge. Importing `tailwind.css` registers `--color-pt-*` and `--font-pt-*` shortcuts in Tailwind's `@theme` namespace, giving you utility classes that resolve to the active Pretable tokens.
+`@pretable/ui` includes an opt-in Tailwind v4 bridge. Importing `tailwind.css` registers `--color-pt-*` and `--font-pt-*` shortcuts in Tailwind's `@theme` namespace, giving you utility classes that resolve to the active pretable tokens.
 
 ```css
 @import "tailwindcss";
@@ -23,7 +23,7 @@ That toolbar strip isn't a Pretable component. It's a plain CSS class, in this d
 @import "@pretable/ui/tailwind.css";
 ```
 
-Now you can use Pretable's tokens in Tailwind utilities:
+Now you can use pretable's tokens in Tailwind utilities:
 
 ```tsx
 <aside className="bg-pt-bg-toolbar text-pt-text-dim p-4 border-b border-pt-rule">
@@ -54,13 +54,13 @@ This keeps Preflight from clobbering the grid while letting your utility classes
 
 ## Why the bridge is opt-in
 
-You don't need the bridge to use `@pretable/ui` with Tailwind. The grid renders correctly with just a theme file and `grid.css` imported. The bridge is only useful if you want to style your own application's UI using Pretable's token palette: for example, building a sidebar that color-matches the embedded grid.
+You don't need the bridge to use `@pretable/ui` with Tailwind. The grid renders correctly with just a theme file and `grid.css` imported. The bridge is only useful if you want to style your own application's UI using pretable's token palette: for example, building a sidebar that color-matches the embedded grid.
 
 If you don't want the `pt-*` utilities, skip the `tailwind.css` import. The grid still works.
 
 ## CSS-in-JS
 
-CSS-in-JS libraries (styled-components, emotion, vanilla-extract, stitches, panda) all support runtime CSS custom properties. Reference Pretable's tokens directly via `var(--pretable-*)`, the same reference the demo above's plain CSS class uses:
+CSS-in-JS libraries (styled-components, emotion, vanilla-extract, stitches, panda) all support runtime CSS custom properties. Reference pretable's tokens directly via `var(--pretable-*)`, the same reference the demo above's plain CSS class uses:
 
 ```tsx
 import styled from "styled-components";
@@ -95,5 +95,5 @@ You can use the Tailwind bridge AND CSS-in-JS in the same app; they both resolve
 
 ## Where to go next
 
-- [Override tokens](/docs/theming/override-tokens): change Pretable's token values; both Tailwind utilities and CSS-in-JS automatically reflect the override.
+- [Override tokens](/docs/theming/override-tokens): change pretable's token values; both Tailwind utilities and CSS-in-JS automatically reflect the override.
 - [Token reference](/docs/theming/token-reference): the full list of `--pretable-*` tokens you can reference in either approach.

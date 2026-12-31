@@ -1,6 +1,6 @@
 # Governance
 
-Pretable is maintained by Brian Love.
+pretable is maintained by Brian Love.
 
 ## Decision Making
 
@@ -28,7 +28,7 @@ Maintainers are responsible for:
 
 ## Contribution Rights
 
-Pretable does not currently require a CLA or DCO sign-off. Contributions are
+pretable does not currently require a CLA or DCO sign-off. Contributions are
 accepted under the repository's MIT License, as described in
 [CONTRIBUTING.md](./CONTRIBUTING.md).
 

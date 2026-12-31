@@ -31,7 +31,7 @@ function renderGrid(ariaLabel: string) {
 }
 
 describe("attribute contract", () => {
-  test("every Pretable-emitted data-* attribute is in the data-pretable-* namespace", () => {
+  test("every pretable-emitted data-* attribute is in the data-pretable-* namespace", () => {
     const { container } = renderGrid("Contract grid");
     // Verify the row-select attributes are actually present so the guard is not
     // vacuous for that slice.

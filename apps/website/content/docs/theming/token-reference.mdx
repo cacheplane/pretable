@@ -4,7 +4,7 @@ description: "The 59-token --pretable-* surface, with shape, default, and purpos
 nav: Theming
 ---
 
-Pretable's public theming surface is 59 CSS variables, all `--pretable-*` prefixed. Each theme defines all 59 at `:root`. Three themes ship preset values: `pretable`, the house theme and the documented default, plus the Excel and Material 3 compatibility skins. Consumers override individual tokens at `:root` in their own stylesheet (see [Override tokens](/docs/theming/override-tokens)).
+pretable's public theming surface is 59 CSS variables, all `--pretable-*` prefixed. Each theme defines all 59 at `:root`. Three themes ship preset values: `pretable`, the house theme and the documented default, plus the Excel and Material 3 compatibility skins. Consumers override individual tokens at `:root` in their own stylesheet (see [Override tokens](/docs/theming/override-tokens)).
 
 > Three tokens (`--pretable-row-height`, `--pretable-header-height`, and `--pretable-group-panel-height`) are read by the engine in JavaScript, because it needs them as numbers to lay out rows, the sticky header, and the group panel. The other 56 are CSS-only. The engine resolves the three against the grid's own element, so they inherit from wherever you set them (`:root`, or a wrapper) like every other token. Of the three, the first two are also readable from your own code via [`getDensityHeights`](/docs/grid/density-helpers) in `@pretable/ui`, which takes the element to resolve against.
 
@@ -68,7 +68,7 @@ Pretable's public theming surface is 59 CSS variables, all `--pretable-*` prefix
 
 ## Find (4)
 
-[Find](/docs/grid/find) marks each matching phrase and outlines the current cell. The built-in themes share these light values. Pretable and Material use `#ffce75` for the outline and `#614815` for other matches in dark mode.
+[Find](/docs/grid/find) marks each matching phrase and outlines the current cell. The built-in themes share these light values. pretable and Material use `#ffce75` for the outline and `#614815` for other matches in dark mode.
 
 | Token                          | Description                              | Type  | pretable (default) | Excel     | Material 3 (light) |
 | ------------------------------ | ---------------------------------------- | ----- | ------------------ | --------- | ------------------ |

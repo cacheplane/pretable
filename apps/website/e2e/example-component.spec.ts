@@ -53,7 +53,7 @@ test("toggling Code and back does not tear down the demo; the .md link resolves"
 }) => {
   await page.goto(DOCS_URL, { waitUntil: "domcontentloaded" });
 
-  // The demo is a Pretable grid mounted inside the example's Preview pane,
+  // The demo is a pretable grid mounted inside the example's Preview pane,
   // and the example shell's own tab controls hydrate in the same React root
   // as that grid — so the grid's own hydration signal doubles as the
   // shell's. By the time the grid reports data-pretable-hydrated="true", the

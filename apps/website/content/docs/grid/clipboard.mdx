@@ -85,7 +85,7 @@ Cell text and header text are escaped with the RFC 4180 quoting convention, usin
 
 This matters for wrapped/multi-line cells: a cell holding a newline would otherwise be indistinguishable from a row break, and the paste would split into extra rows. With the rule above, it pastes back into a single cell.
 
-This matches what Excel and Sheets accept on paste, so a copy out of a Pretable grid pastes cleanly into a spreadsheet even when only the plain-text flavor survives, though in practice a spreadsheet takes the [HTML flavor](#html-flavor) instead.
+This matches what Excel and Sheets accept on paste, so a copy out of a pretable grid pastes cleanly into a spreadsheet even when only the plain-text flavor survives, though in practice a spreadsheet takes the [HTML flavor](#html-flavor) instead.
 
 Escaping is applied after your per-column [`format`](#per-column-format) or
 native `dateFormat` / `numberFormat` runs, so output containing a tab or newline is still safe.
@@ -143,7 +143,7 @@ This is what stops Excel from silently reading `1-2` as a date, or `007` as the 
 
 Columns typed `number`, `date`, or `boolean` emit a bare `<td>` so the spreadsheet can parse them as their real type. **Untyped columns also emit a bare `<td>`**: the grid does not guess, because force-formatting an untyped column would turn genuine numbers into left-aligned text. `type` is the lever.
 
-Google Sheets ignores `mso-number-format`. Sheets users get the structure, escaping, and `<br>` benefits, but not the type hint; its equivalent is a proprietary, version-fragile attribute that Pretable deliberately does not emit.
+Google Sheets ignores `mso-number-format`. Sheets users get the structure, escaping, and `<br>` benefits, but not the type hint; its equivalent is a proprietary, version-fragile attribute that pretable deliberately does not emit.
 
 ### Opting out
 
@@ -257,7 +257,7 @@ output must be deterministic across runtimes.
 [Default TSV format](#default-tsv-format)). Reach for it after any custom
 formatting branches to preserve the built-in fallback. A hand-written
 serializer owns native formatting itself; call `serializeRanges(args)` when you
-want Pretable to compile and apply each column's `dateFormat` / `numberFormat` with
+want pretable to compile and apply each column's `dateFormat` / `numberFormat` with
 `args.locale`:
 
 ```tsx

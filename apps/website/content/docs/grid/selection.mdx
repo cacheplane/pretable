@@ -4,7 +4,7 @@ description: "Select cells, check subtotals with selection statistics, and contr
 nav: Grid
 ---
 
-Pretable has **two selection slices**, and knowing which one you are touching saves an afternoon. The grid below runs both at once, each wired to its own callback and echoed in its own caption. Shift-click to extend a range, Cmd/Ctrl-click to add a discontiguous one, drag for a marquee, tick a checkbox, and watch which caption moves:
+pretable has **two selection slices**, and knowing which one you are touching saves an afternoon. The grid below runs both at once, each wired to its own callback and echoed in its own caption. Shift-click to extend a range, Cmd/Ctrl-click to add a discontiguous one, drag for a marquee, tick a checkbox, and watch which caption moves:
 
 <Example id="range-selection" />
 
@@ -131,7 +131,7 @@ The strip reads committed cells in the visible row and column order, including c
 
 **Cells** includes blanks. **Numbers** counts finite JavaScript numbers in columns declared with `type: "number"`. Zero and negatives count. Numeric strings such as the order ID `"0001"` stay text. One selected cell shows only the cell count.
 
-With at least two cells in one column and at least one number, Pretable computes Sum, Average, Min and Max from the raw values. It rounds only the displayed results using the grid locale and the column’s native [number format](/docs/grid/number-formatting). Average divides by the number count. Mixed columns show both counts and **Multiple columns**. A text or all-blank selection shows **No numbers**. If arithmetic overflows, the counts remain with **Outside numeric range**.
+With at least two cells in one column and at least one number, pretable computes Sum, Average, Min and Max from the raw values. It rounds only the displayed results using the grid locale and the column’s native [number format](/docs/grid/number-formatting). Average divides by the number count. Mixed columns show both counts and **Multiple columns**. A text or all-blank selection shows **No numbers**. If arithmetic overflows, the counts remain with **Outside numeric range**.
 
 ## Checkbox column
 

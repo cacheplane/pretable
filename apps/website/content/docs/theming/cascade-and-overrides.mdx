@@ -1,10 +1,10 @@
 ---
 title: Cascade & overrides
-description: "How Pretable's CSS layers work and how to override any part with plain CSS."
+description: "How pretable's CSS layers work and how to override any part with plain CSS."
 nav: Theming
 ---
 
-All of Pretable's grid styling lives in a single cascade layer named `pretable`, and every default selector is wrapped in `:where()` so it carries **zero specificity**. Together these mean your styles win (by layer order, by specificity, or both) without `!important` or specificity tricks.
+All of pretable's grid styling lives in a single cascade layer named `pretable`, and every default selector is wrapped in `:where()` so it carries **zero specificity**. Together these mean your styles win (by layer order, by specificity, or both) without `!important` or specificity tricks.
 
 <Example id="deep-css-override" />
 
@@ -21,7 +21,7 @@ Every override above is a plain selector with no `!important`. The last line of 
    }
    ```
 
-3. **Layer order**: because all Pretable CSS is in `@layer pretable`, anything **unlayered** or in a **later layer** wins regardless of specificity.
+3. **Layer order**: because all pretable CSS is in `@layer pretable`, anything **unlayered** or in a **later layer** wins regardless of specificity.
 
 ## Declare the layer order (Tailwind / reset users)
 
@@ -76,7 +76,7 @@ follow `--pretable-text-header` and `--pretable-rule`.
 
 ## Targeting attributes
 
-Pretable emits a stable set of `data-pretable-*` attributes you can target with CSS:
+pretable emits a stable set of `data-pretable-*` attributes you can target with CSS:
 
 | Element                                                                                   | Attributes                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -115,4 +115,4 @@ and the start-aligned cells by absence:
 }
 ```
 
-These names are stable; `aria-*` and `role` are also targetable but follow ARIA semantics, not Pretable's namespace.
+These names are stable; `aria-*` and `role` are also targetable but follow ARIA semantics, not pretable's namespace.

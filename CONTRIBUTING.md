@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Pretable. This guide covers the public contribution
+Thanks for helping improve pretable. This guide covers the public contribution
 path for issues, pull requests, and package changes.
 
 ## Development Setup
@@ -57,7 +57,7 @@ change freely to support the public packages and benchmark proof surface.
 Use GitHub Issues for reproducible bugs and concrete feature requests. Include:
 
 - Package or app affected.
-- Pretable version or commit.
+- pretable version or commit.
 - Node.js, pnpm, browser, and operating system versions when relevant.
 - A minimal reproduction, failing test, or benchmark command.
 - Expected behavior and actual behavior.
@@ -109,12 +109,12 @@ No changeset is usually needed for internal-only tests, CI, benchmarks,
 repository docs, or non-published apps.
 
 All four public packages belong to one Changesets fixed group and release under
-the same version. While Pretable is on the `0.0.x` train, use patch changesets
+the same version. While pretable is on the `0.0.x` train, use patch changesets
 unless the project is intentionally moving to a new minor or major line.
 
 ## Benchmarks
 
-Pretable performance claims must stay tied to evidence. When changing rendering,
+pretable performance claims must stay tied to evidence. When changing rendering,
 layout, virtualization, scrolling, selection, filtering, sorting, or streaming,
 include the benchmark command you ran and any generated artifact path under
 `status/`.
@@ -123,7 +123,7 @@ Do not claim a benchmark improvement from local impressions alone.
 
 ## CLA And DCO
 
-Pretable does not currently require a Contributor License Agreement or Developer
+pretable does not currently require a Contributor License Agreement or Developer
 Certificate of Origin sign-off. By contributing, you agree that your
 contribution is licensed under the MIT License used by this repository.
 

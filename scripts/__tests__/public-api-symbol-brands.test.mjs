@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 /**
  * **The invariant: no published type may be branded by a `unique symbol`.**
  *
- * A `unique symbol` is nominal PER DECLARATION FILE. Pretable's published
+ * A `unique symbol` is nominal PER DECLARATION FILE. pretable's published
  * declarations exist in more than one file by construction: `tsc` emits
  * `@pretable-internal/*` into each package's own `dist`, and the public-package
  * declaration bundle re-emits the same declarations into `packages/core/dist`

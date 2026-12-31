@@ -4,7 +4,7 @@ description: "Connect a React grid to a versioned server result. Load groups on 
 nav: Server-side data
 ---
 
-Use a remote dataset when your server can count the children of each group exactly and return any range of those children in a stable order. Pretable requests the ranges needed for the viewport as the reader scrolls or expands groups. Your server applies the query and keeps rows, counts and totals on one version.
+Use a remote dataset when your server can count the children of each group exactly and return any range of those children in a stable order. pretable requests the ranges needed for the viewport as the reader scrolls or expands groups. Your server applies the query and keeps rows, counts and totals on one version.
 
 Try the [grouped orders example](/docs/server-data/remote-grouped). Filter to **East**, expand the region, then open **Alder Studio**. You can inspect ten orders and export all 60 matching orders without opening another customer.
 
@@ -221,7 +221,7 @@ export function LiveOrders({
 }
 ```
 
-The built-in toolbar shows **Live** once replay catches up. **Updating** keeps the current version readable while the next one is checked. Pretable combines pending changes and starts at most one automatic pull per second per model, including retries. It never polls for values while idle.
+The built-in toolbar shows **Live** once replay catches up. **Updating** keeps the current version readable while the next one is checked. pretable combines pending changes and starts at most one automatic pull per second per model, including retries. It never polls for values while idle.
 
 - **Pause** keeps the watch running and stops automatic pulls for every view. You can still navigate, expand groups and copy. An update already committed finishes displaying.
 - **Resume** catches up to the latest linked change once replay is complete. With no pending changes, it makes no request.

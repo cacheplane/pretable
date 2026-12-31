@@ -1,6 +1,6 @@
 # Package compatibility
 
-Pretable's public packages support current applications and older build systems
+pretable's public packages support current applications and older build systems
 through package-name imports. The compatibility contract is intentionally about
 published entry points, not files inside a package's `dist` directory.
 
@@ -50,7 +50,7 @@ the adapter relies on React 18 APIs such as `useId` and
 ## Runtime APIs
 
 ES2018 describes the syntax level of the published JavaScript, not every runtime
-API used by Pretable. Applications must provide these APIs natively or through
+API used by pretable. Applications must provide these APIs natively or through
 appropriate polyfills:
 
 - `AbortController`
@@ -63,7 +63,7 @@ appropriate polyfills:
 - `structuredClone`
 
 Browser-only APIs are needed when the associated rendering behavior runs, not
-merely when a framework-neutral package is imported in Node.js. Pretable does
+merely when a framework-neutral package is imported in Node.js. pretable does
 not bundle global polyfills because the application owns its browser and server
 runtime targets.
 

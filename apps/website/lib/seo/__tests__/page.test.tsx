@@ -19,7 +19,7 @@ const home = HOME_PAGE_DESCRIPTOR;
 
 const bench: PageDescriptor = {
   title: "Bench results | pretable",
-  description: "Evidence from the Pretable benchmark harness.",
+  description: "Evidence from the pretable benchmark harness.",
   canonicalPath: "/bench",
   schemaHeadline: "Bench results",
   kind: "webPage",
@@ -27,7 +27,7 @@ const bench: PageDescriptor = {
 
 const docs: PageDescriptor = {
   title: "Filtering | pretable docs",
-  description: "Filter Pretable rows with controlled column state.",
+  description: "Filter pretable rows with controlled column state.",
   canonicalPath: "/docs/grid/filtering",
   schemaHeadline: "Filtering",
   kind: "techArticle",

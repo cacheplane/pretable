@@ -49,7 +49,7 @@ export function getChangeJournalDiagnosticsForTesting(
 ): ChangeJournalDiagnostics {
   const diagnostics = journalDiagnostics.get(journal);
   if (diagnostics === undefined) {
-    throw new TypeError("Diagnostics require a Pretable change journal.");
+    throw new TypeError("Diagnostics require a pretable change journal.");
   }
   return diagnostics;
 }

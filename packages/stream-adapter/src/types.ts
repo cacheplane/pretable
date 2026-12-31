@@ -1,7 +1,7 @@
 /**
  * Structural contract for a row model that accepts atomic row transactions.
  * The adapter depends only on this ID-generic shape, so callers may pass a
- * Pretable row model or a compatible custom implementation.
+ * pretable row model or a compatible custom implementation.
  *
  * @public
  */
@@ -10,7 +10,7 @@ export interface RowModelLike<
   TRowId extends string | number,
 > {
   /**
-   * Reads a row's ID. A Pretable row model publishes the one it was created
+   * Reads a row's ID. A pretable row model publishes the one it was created
    * with. A batcher needs it to merge calls for the same row; without it, calls
    * are sent in order and only neighbours of the same kind are joined.
    */

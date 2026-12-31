@@ -4,7 +4,7 @@ description: Locale-aware decimal, money, and accounting display with native Int
 nav: Grid
 ---
 
-Pretable formats numeric cells with the platform's native `Intl.NumberFormat`:
+pretable formats numeric cells with the platform's native `Intl.NumberFormat`:
 put `numberFormat` on a column and pass the app's `locale` to the surface. The
 regional sales grid below runs three of them side by side, with money on Revenue,
 accounting on Refunds, and a raw percent on Margin:
@@ -45,7 +45,7 @@ const columns: PretableColumn<Order>[] = [
 ];
 ```
 
-Keep the options object stable when possible. Pretable compiles one native
+Keep the options object stable when possible. pretable compiles one native
 formatter per configured column and reuses it until that options object or the
 surface `locale` changes.
 
@@ -90,7 +90,7 @@ const columns: PretableColumn<Order>[] = [
 ];
 ```
 
-Pretable does not force two decimal places. Fraction digits, significant
+pretable does not force two decimal places. Fraction digits, significant
 digits, grouping, notation, sign display, units, and percentages all follow
 the native options you provide and the locale's `Intl` defaults.
 
@@ -172,7 +172,7 @@ native formatting without changing any raw-data behavior.
 
 ## Deliberate limits
 
-Native number formatting is intentionally a presentation primitive. Pretable
+Native number formatting is intentionally a presentation primitive. pretable
 does not add dash-for-zero behavior, numeric alignment beyond the existing
 column `align` option, an export subsystem, or a spreadsheet-style format-code
 DSL. Use `format` or `formatAggregate` for domain-specific text, CSS or `align`

@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a reproducible Pretable bug.
+description: Report a reproducible pretable bug.
 title: "[Bug]: "
 labels:
   - bug
@@ -55,7 +55,7 @@ body:
       label: Environment
       description: Include versions that matter for this bug.
       value: |
-        - Pretable version or commit:
+        - pretable version or commit:
         - React version:
         - Node.js version:
         - pnpm version:

@@ -495,7 +495,7 @@ async function writeHypothesisReport(report) {
 
 /**
  * Find comparator-adapter series for the given (scenarioId, scriptName)
- * slice and return their evidence summaries. Pretable is excluded —
+ * slice and return their evidence summaries. pretable is excluded —
  * callers are expected to construct pretable evidence separately. Each
  * returned entry is the same shape as summarizeRunSeriesEvidence's output,
  * matching the evidence-array contract used by all evaluators.
@@ -846,14 +846,14 @@ function evaluateH12(runs) {
 /**
  * H13 — Streaming Update Frame Budget (comparative).
  *
- * Pretable's `updates` script on the S5 streaming-updates scenario must
+ * pretable's `updates` script on the S5 streaming-updates scenario must
  * (a) clear absolute frame-budget thresholds (frame p95 ≤ 16ms, zero
  * long tasks across the 3-second test), and (b) match or beat the best
  * measured comparator's frame p95 within a 10% parity band — the same
  * structure as H1 for the scroll wedge.
  *
  * Each adapter wires its idiomatic streaming pattern in apps/bench/src/
- * (Pretable: stream-adapter batcher → applyTransaction; AG Grid: native
+ * (pretable: stream-adapter batcher → applyTransaction; AG Grid: native
  * applyTransaction; MUI: apiRef.updateRows; TanStack: setRows merge).
  * If no comparator data is available, status falls back to "directional"
  * (absolute thresholds met but uniqueness unmeasured).
@@ -1044,21 +1044,21 @@ function highestPassingStreamingRate(rateSeriesMap) {
 /**
  * H14 — Streaming Operating Envelope.
  *
- * Pretable's `updates` script on S5 should sustain its frame budget
+ * pretable's `updates` script on S5 should sustain its frame budget
  * (frame p95 ≤ 16ms, zero long tasks) across the full operating
- * envelope. Reports the highest rate at which Pretable still passes,
+ * envelope. Reports the highest rate at which pretable still passes,
  * compares to the highest passing rate of the best comparator, and
- * checks whether at least one comparator breaks before Pretable does.
+ * checks whether at least one comparator breaks before pretable does.
  *
  * Status:
- * - insufficient: no rate-tagged Pretable run.
- * - failing: Pretable doesn't pass at the H13 baseline rate (1,000/sec).
- * - directional: Pretable's envelope is unique-or-tied with comparators
+ * - insufficient: no rate-tagged pretable run.
+ * - failing: pretable doesn't pass at the H13 baseline rate (1,000/sec).
+ * - directional: pretable's envelope is unique-or-tied with comparators
  *   but no comparator's envelope is meaningfully smaller (uniqueness
  *   not supported).
- * - satisfied: Pretable passes at ≥ 1,000/sec AND at least one
- *   comparator's envelope is smaller than Pretable's by 10× or more
- *   (e.g., MUI tops out at < 500 while Pretable sustains 25,000+).
+ * - satisfied: pretable passes at ≥ 1,000/sec AND at least one
+ *   comparator's envelope is smaller than pretable's by 10× or more
+ *   (e.g., MUI tops out at < 500 while pretable sustains 25,000+).
  */
 function evaluateH14(runs) {
   const byAdapter =
@@ -1115,7 +1115,7 @@ function evaluateH14(runs) {
   }
 
   // Identify the comparator with the smallest envelope (or no envelope).
-  // A "meaningfully smaller" envelope is ≥ 10× below Pretable's.
+  // A "meaningfully smaller" envelope is ≥ 10× below pretable's.
   const smallestCompetitor = competitorEnvelopes.reduce((acc, current) => {
     const currentEnvelope =
       current.envelope === null ? -Infinity : current.envelope;
@@ -1154,13 +1154,13 @@ function evaluateH14(runs) {
  *
  * The bench's `visible_row_count_drift` metric measures how many rows
  * the surface added or removed between the start and end of the
- * 3-second flat `updates` run. Pretable's stream-adapter holds drift at zero
+ * 3-second flat `updates` run. pretable's stream-adapter holds drift at zero
  * across the operating envelope; AG Grid's row recycling makes its
  * drift visible (22+ rows at sub-5k/sec rates).
  *
  * Status:
- * - insufficient: no rate-tagged Pretable run.
- * - failing: Pretable's max drift across all sampled rates exceeds 1.
+ * - insufficient: no rate-tagged pretable run.
+ * - failing: pretable's max drift across all sampled rates exceeds 1.
  * - directional: every measured comparator's drift also stays ≤ 1.
  * - satisfied: pretable drift ≤ 1 AND at least one comparator drifts > 5.
  */
@@ -1409,7 +1409,7 @@ export function evaluateH19(runs) {
   const baselineEvidence = summarizeRunSeriesEvidence(baselineSeries);
   // evidence shape: [pretable format-overhead summary, pretable scroll
   // baseline summary, ...comparator scroll-with-format absolute summaries].
-  // Pretable's first two entries form the format-overhead delta the H19
+  // pretable's first two entries form the format-overhead delta the H19
   // status verdict consumes; comparator entries are absolute format p95
   // for cross-adapter reference, NOT deltas vs their own scroll baselines.
   const comparatorEvidence = findComparatorEvidence(runs, {
@@ -1540,7 +1540,7 @@ export function evaluateH21(runs) {
 /**
  * H22 — autosize comparator parity on S2.
  *
- * Pretable's autosize must (a) complete within a single 60Hz frame
+ * pretable's autosize must (a) complete within a single 60Hz frame
  * (interaction_latency_ms ≤ 16) and (b) be within 10% of the best
  * measured comparator (ag-grid | mui). Reuses the same min-repeat gate
  * as H1: parity verdicts in the tight zone (0.9–1.2) require

@@ -87,7 +87,7 @@ The **anchor** is the top-left of the target area:
 
 <Callout type="note">
   **Multi-range selections are not replayed.** ag-grid writes the same matrix
-  into every active range; Excel largely refuses multi-area paste. Pretable
+  into every active range; Excel largely refuses multi-area paste. pretable
   picks one range, the focused one, and writes the block there once.
 </Callout>
 
@@ -226,7 +226,7 @@ That means the payload is a **snapshot**: `PastedCell.row` is the row as it was 
 
 ## Overflow clips and reports
 
-The grid cannot invent row ids under a controlled data model, so a block that runs past the last row is **clipped**, and the dropped rows and columns are counted in `payload.clipped`. Excel grows the sheet; ag-grid clips silently. Pretable clips and tells you, which is enough to grow the data yourself.
+The grid cannot invent row ids under a controlled data model, so a block that runs past the last row is **clipped**, and the dropped rows and columns are counted in `payload.clipped`. Excel grows the sheet; ag-grid clips silently. pretable clips and tells you, which is enough to grow the data yourself.
 
 `clipped` counts rows and columns, not cells, and it does not carry their text. It counts the **target area**, i.e. the block _after_ tiling, so when a block [tiled](#shape-mismatch) into a larger selection `clipped.rows` can be larger than the block itself has rows.
 
@@ -331,7 +331,7 @@ Per-cell `rejected[].message` text is deliberately **not** passed to `pasteAnnou
 
 The parser is the exact inverse of the escaping [copy](/docs/grid/clipboard#escaping) applies:
 
-- **Quote iff needed.** A field is quoted only when it contains a TAB, CR, LF, or `"`; embedded quotes are doubled. So `"say ""hi"""` parses back to `say "hi"`, and a quoted field may contain tabs and newlines without splitting a cell. Unlike ag-grid (which never quotes on copy and leaves quote characters in the value on paste), a wrapped, multi-line cell survives a Pretable copy → paste round trip intact.
+- **Quote iff needed.** A field is quoted only when it contains a TAB, CR, LF, or `"`; embedded quotes are doubled. So `"say ""hi"""` parses back to `say "hi"`, and a quoted field may contain tabs and newlines without splitting a cell. Unlike ag-grid (which never quotes on copy and leaves quote characters in the value on paste), a wrapped, multi-line cell survives a pretable copy → paste round trip intact.
 - **A `"` that is not the first character of a field is literal.** `a"b` parses as `a"b`, because a correctly escaped field never emits one there.
 - **`\r\n`, `\n` and `\r` all end a row**, so Excel-on-Windows, Excel-on-Mac, and Sheets all parse.
 - **Exactly one trailing blank line is trimmed** (Excel-on-Windows appends one). A second trailing blank line survives as an empty row.
