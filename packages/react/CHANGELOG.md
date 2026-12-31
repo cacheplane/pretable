@@ -1,5 +1,14 @@
 # @pretable/react
 
+## 0.38.1
+
+### Patch Changes
+
+- Write the product name as "pretable" in error messages, type comments and package READMEs. ([#726](https://github.com/cacheplane/pretable/pull/726))
+- Updated dependencies [[`277f074`](https://github.com/cacheplane/pretable/commit/277f074db810e1e040d1c3a9517c0011a4e115d8), [`277f074`](https://github.com/cacheplane/pretable/commit/277f074db810e1e040d1c3a9517c0011a4e115d8)]:
+  - @pretable/ui@0.38.1
+  - @pretable/core@0.38.1
+
 ## 0.38.0
 
 ### Patch Changes
