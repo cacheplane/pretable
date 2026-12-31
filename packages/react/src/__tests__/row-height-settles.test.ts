@@ -57,14 +57,27 @@ function mount(options: {
   return { cell, measure, run };
 }
 
-test("a filled cell with overflowing text holds the height it already fits", () => {
+test("a filled cell with overflowing text comes down to its own height, and stays", () => {
   const { run } = mount({
     fills: true,
     natural: 40,
     overflow: 0.24,
     applied: 48,
   });
-  expect(run(4)).toEqual([48, 48, 48, 48]);
+  expect(run(4)).toEqual([42, 42, 42, 42]);
+});
+
+test("a row does not shrink while one of its cells is being edited", () => {
+  const { cell, run } = mount({
+    fills: true,
+    natural: 40,
+    overflow: 0.24,
+    applied: 48,
+  });
+  cell.setAttribute("data-pretable-edit-status", "editing");
+  expect(run(3)).toEqual([48, 48, 48]);
+  cell.removeAttribute("data-pretable-edit-status");
+  expect(run(2)).toEqual([42, 42]);
 });
 
 test("a filled cell too short for its content grows once, to fit", () => {
@@ -87,9 +100,9 @@ test("content that does not fill its cell still sets the row height", () => {
   expect(run(3)).toEqual([91, 91, 91]);
 });
 
-test("measuring leaves the cell's inline style alone, and costs one pass once settled", () => {
+test("measuring leaves the cell's inline style alone, and contents that do not fill cost one pass", () => {
   const { cell, measure, run } = mount({
-    fills: true,
+    fills: false,
     natural: 40,
     overflow: 0,
     applied: 48,

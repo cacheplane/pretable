@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { PretableSurface, type PretableColumn } from "@pretable/react";
 
 /**
@@ -58,13 +59,22 @@ const COLUMNS: PretableColumn<Row>[] = [
 const getRowId = (row: Row) => row.id;
 
 export default function RowHeightSettleFixture() {
+  const [long, setLong] = useState(false);
+  const rows = useMemo(
+    () =>
+      long
+        ? ROWS.map((row) => ({ ...row, notes: `${NOTES} `.repeat(3) }))
+        : ROWS,
+    [long],
+  );
   return (
     <main style={{ padding: 24 }}>
       <h1>Row height settles</h1>
       <style>{`[data-pretable-wrap="true"] { line-height: 17.3px; }`}</style>
+      <button onClick={() => setLong(!long)}>Toggle long notes</button>
       <PretableSurface
         ariaLabel="Row height settles"
-        rows={ROWS}
+        rows={rows}
         columns={COLUMNS}
         getRowId={getRowId}
         viewportHeight={320}

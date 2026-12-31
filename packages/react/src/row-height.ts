@@ -180,14 +180,18 @@ export function measureRenderedRowHeight(
     );
   const measured = toRowHeight(heights);
 
-  // Only growth can run away, and only an element can fill its cell: text has
-  // the same height in any box. So the second layout is paid by rows that are
-  // about to grow because of a cell with elements in it, and by no others.
   // Every surface writes the applied height inline.
   const applied = parsePxLength(row.style.height);
-  if (!(applied > 0) || measured <= applied) return measured;
+  if (!(applied > 0) || measured < applied) return measured;
+  if (measured === applied && applied <= minRowHeight) return measured;
+  // The row would keep its height or grow. If a cell that says so is filled by
+  // an element, it may only be repeating the applied height, so it is measured
+  // again with nothing to fill. Text has the same height in any box, and
+  // contents that stop short of the row are not filling it: neither pays for
+  // the second layout.
   const suspects = measuredCells.flatMap((cell, index) =>
-    cell.childElementCount > 0 && toRowHeight([heights[index]!]) > applied
+    cell.childElementCount > 0 &&
+    heights[index]! + verticalPadding + borderHeight > applied - 0.05
       ? [index]
       : [],
   );
@@ -198,7 +202,10 @@ export function measureRenderedRowHeight(
   suspects.forEach((index, position) => {
     heights[index] = unstretched[position]!;
   });
-  // Never below the applied height: a filled cell already fits, and shrinking
-  // the row under an open editor would only make the next pass grow it again.
-  return Math.max(applied, toRowHeight(heights));
+  const settled = toRowHeight(heights);
+  // An open editor gives up room to its error, so it fits a row shorter than
+  // its unstretched height. The row does not move under it.
+  return row.querySelector("[data-pretable-edit-status]")
+    ? Math.max(applied, settled)
+    : settled;
 }

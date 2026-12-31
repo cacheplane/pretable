@@ -107,9 +107,24 @@ test("cells that fill their row, and fractional wrapped lines, settle", async ({
   }
   const single = await rowHeight(page, "filled");
   const wrapped = await rowHeight(page, "wrapped");
-  // Both rows hold the height they were first planned at, which already fits.
   expect(wrapped).toBeGreaterThan(single);
   expect(wrapped).toBeLessThan(200);
+});
+
+test("a row with a filled cell comes back down when its text gets shorter", async ({
+  page,
+}) => {
+  await page.goto("/fixtures/row-height-settle");
+  await waitForGridReady(page);
+  const toggle = page.getByRole("button", { name: "Toggle long notes" });
+  const before = await rowHeight(page, "wrapped");
+  await toggle.click();
+  await expect
+    .poll(() => rowHeight(page, "wrapped"))
+    .toBeGreaterThan(before * 2);
+  await toggle.click();
+  await expect.poll(() => rowHeight(page, "wrapped")).toBe(before);
+  expect(await heightsOverFrames(page, "wrapped")).toEqual([before]);
 });
 
 /**

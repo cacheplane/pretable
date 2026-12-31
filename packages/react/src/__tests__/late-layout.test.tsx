@@ -3,6 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { observeLateLayout } from "../late-layout";
 import { PretableSurface } from "../pretable-surface";
 import type { PretableColumn } from "../types";
 
@@ -96,4 +97,59 @@ it("keeps one set of late-layout listeners under StrictMode and none after unmou
   view.unmount();
   expect(cancel).toHaveBeenCalledWith(frame);
   expect(live).toEqual([]);
+});
+
+it("measures again for a transition of layout only, in any window", async () => {
+  // Another window's elements are not instances of this one's Element.
+  const frame = document.body.appendChild(document.createElement("iframe"));
+  const doc = frame.contentDocument!;
+  const viewport = doc.body.appendChild(doc.createElement("div"));
+  viewport.innerHTML = "<div data-pretable-row><i></i></div>";
+  const target = viewport.querySelector("i")!;
+  expect(target instanceof Element).toBe(false);
+  const onRows = vi.fn();
+  const stop = observeLateLayout(viewport, onRows, vi.fn());
+  const asks = async (propertyName: string) => {
+    onRows.mockClear();
+    target.dispatchEvent(
+      Object.assign(new Event("transitionend", { bubbles: true }), {
+        propertyName,
+      }),
+    );
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    return onRows.mock.calls.length === 1;
+  };
+  for (const property of [
+    "all",
+    "width",
+    "max-height",
+    "inline-size",
+    "padding-left",
+    "margin-top",
+    "border-bottom-width",
+    "row-gap",
+    "flex-basis",
+    "font-size",
+    "line-height",
+    "letter-spacing",
+    "--cell-width",
+  ])
+    expect(await asks(property), property).toBe(true);
+  for (const property of [
+    "color",
+    "border-bottom-color",
+    "border-top-left-radius",
+    "background-size",
+    "fill",
+    "stroke-width",
+    "stroke-dashoffset",
+    "clip-path",
+    "transform",
+    "opacity",
+    "outline-width",
+    "text-decoration-color",
+  ])
+    expect(await asks(property), property).toBe(false);
+  stop();
+  frame.remove();
 });

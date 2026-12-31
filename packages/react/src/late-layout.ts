@@ -1,6 +1,10 @@
-/** Transitions that only move or repaint a box never change its row's height. */
-const PAINT_ONLY =
-  /color|shadow|opacity|outline|filter|visibility|^(top|left|right|bottom|inset|translate|rotate|scale|transform)/;
+/**
+ * Properties whose transition can change how tall a cell's contents are. The
+ * rest move or repaint a box. A registered custom property (`--`) counts,
+ * because a size computed from one reports no transition of its own.
+ */
+const AFFECTS_LAYOUT =
+  /^(all$|--|((min|max)-)?(width|height|(inline|block)-size)$|padding|margin|border-(.+-)?(width|spacing)$|(row-|column-)?gap$|column-(count|width)$|flex|grid-|align-|aspect-ratio$|box-sizing$|display$|float$|clear$|position$|contain-intrinsic-|font-|line-height$|(letter|word)-spacing$|word-break$|overflow-wrap$|hyphens$|white-space|text-(indent|wrap|transform|size-adjust)|tab-size$|vertical-align$|writing-mode$|zoom$|-webkit-line-clamp$)/;
 
 /**
  * Reports layout that changes after the commit that was measured.
@@ -24,8 +28,9 @@ export function observeLateLayout(
   const targets = new Set<Element>();
   let frame = 0;
   const settled = (event: TransitionEvent) => {
-    const target = event.target;
-    if (!(target instanceof Element) || PAINT_ONLY.test(event.propertyName))
+    // Not `instanceof`: a grid rendered into another window has its Element.
+    const target = event.target as Element;
+    if (target.nodeType !== 1 || !AFFECTS_LAYOUT.test(event.propertyName))
       return;
     // The grid sets these heights itself, from the measurement.
     if (
