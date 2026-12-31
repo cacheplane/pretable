@@ -22,6 +22,7 @@
       "detail": "Superseded, not wrong: the numbers stand for the versions named above and are kept so the measurement history stays readable. A re-measure is tracked separately and must run on a quiet machine, after the TanStack 9 decision (#277)."
     }
   },
+  "muiPagination": "MUI X Data Grid Community pages its rows and shows at most 100 on a page. apps/bench/src/mui-adapter.tsx set no page size, so MUI ran at that maximum: it was given all 3,000 rows and sorted and filtered them, but laid out and scrolled one page of at most 100, while the other three grids had every row in one scroll area. Its frame times and structural counts describe a 100-row page.",
   "runsetId": "2026-05-12-comparator-aware-evaluators",
   "generatedAt": "2026-05-13T00:53:04.344Z",
   "adapters": [
