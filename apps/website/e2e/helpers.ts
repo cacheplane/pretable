@@ -437,21 +437,22 @@ export async function revealHeaderButtons(page: Page, scope: string) {
   await row.evaluate((el) =>
     el.scrollIntoView({ block: "center", behavior: "instant" }),
   );
-  // Aimed by the scrollport: sideways, the row's own left edge scrolls away.
-  const view = (await page
-    .locator(`${scope} [data-pretable-scroll-viewport]`)
-    .boundingBox())!;
-  await page.mouse.move(view.x + 20, (await row.boundingBox())!.y + 4);
   await expect
-    .poll(() =>
-      row.evaluate((el) =>
+    .poll(async () => {
+      // Aimed each time, because the page can still move under the mouse. By
+      // the scrollport: sideways, the row's own left edge scrolls away.
+      const view = (await page
+        .locator(`${scope} [data-pretable-scroll-viewport]`)
+        .boundingBox())!;
+      await page.mouse.move(view.x + 20, (await row.boundingBox())!.y + 4);
+      return row.evaluate((el) =>
         [
           ...el.querySelectorAll(
             "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
           ),
         ].every((button) => getComputedStyle(button).opacity === "1"),
-      ),
-    )
+      );
+    })
     .toBe(true);
 }
 
