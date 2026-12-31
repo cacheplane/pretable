@@ -166,6 +166,68 @@ async function flush(): Promise<void> {
 }
 
 describe("PretableSurface paste", () => {
+  // Firefox fires copy and paste at the text selection, or at the body, unless
+  // a text field has focus. A focused cell is not one.
+  describe("when the browser aims the paste outside the grid", () => {
+    it("pastes at the focused cell, and listeners on the way see one event", async () => {
+      const onPaste = vi.fn();
+      const onPasteCapture = vi.fn();
+      const seenByDocument = vi.fn();
+      render(
+        <div onPasteCapture={onPasteCapture}>
+          <PretableSurface<Row>
+            ariaLabel="paste-grid"
+            columns={COLUMNS}
+            getRowId={(row) => row.id}
+            onPaste={onPaste}
+            rows={ROWS}
+            viewportHeight={300}
+          />
+        </div>,
+      );
+      document.addEventListener("paste", seenByDocument);
+      const cell = screen.getByText("n2").closest<HTMLElement>("[role]")!;
+      fireEvent.click(cell);
+      act(() => cell.focus());
+
+      const event = firePaste(document.body, "new");
+      await flush();
+      document.removeEventListener("paste", seenByDocument);
+
+      expect(onPaste).toHaveBeenCalledTimes(1);
+      expect(onPaste.mock.calls[0]![0].cells).toMatchObject([
+        { rowId: "r2", columnId: "note", value: "new" },
+      ]);
+      expect(onPasteCapture).toHaveBeenCalledTimes(1);
+      expect(seenByDocument).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("leaves the paste alone while focus is elsewhere", async () => {
+      const onPaste = vi.fn();
+      renderPasteGrid({ onPaste, state: cellSelection("r1", "name") });
+      act(() => (document.activeElement as HTMLElement).blur());
+
+      const event = firePaste(document.body, "new");
+      await flush();
+
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("stops listening when the grid unmounts", () => {
+      const add = vi.spyOn(document, "addEventListener");
+      const remove = vi.spyOn(document, "removeEventListener");
+      const { unmount } = renderPasteGrid({ onPaste: vi.fn() });
+      const added = add.mock.calls.filter(([type]) => type === "paste");
+      unmount();
+      expect(added.length).toBeGreaterThan(0);
+      expect(
+        remove.mock.calls.filter(([type]) => type === "paste"),
+      ).toHaveLength(added.length);
+    });
+  });
+
   it("trims user-entered date text before validating canonical values", async () => {
     const onPaste = vi.fn();
     const raw = [

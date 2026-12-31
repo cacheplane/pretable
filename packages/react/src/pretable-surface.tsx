@@ -121,6 +121,7 @@ import type { PretableRejectedWrites } from "./rejected-write";
 import { defaultMessages, eligibilityLabels } from "./messages";
 import { computeColumnDropTarget } from "./column-drag-geometry";
 import { cellAddressFromElement } from "./marquee-drag";
+import { forwardClipboardEvent } from "./forward-clipboard-event";
 import { observeLateLayout } from "./late-layout";
 import { measureRenderedRowHeight } from "./row-height";
 import {
@@ -7326,6 +7327,7 @@ function LocalSurface<
         if (!node.closest("[hidden]")) handlePaste(event);
       };
       node.addEventListener("paste", onPaste);
+      const stopForwarding = forwardClipboardEvent(node, "paste");
       // Right-pinned insets and the horizontal render window both follow the
       // scrollport width. Preserve the table anchor while Pivot is visible.
       const resize = () => {
@@ -7362,6 +7364,7 @@ function LocalSurface<
         observer?.disconnect();
         stopLateLayout();
         node.removeEventListener("paste", onPaste);
+        stopForwarding();
         pasteTokenRef.current += 1;
       };
     },

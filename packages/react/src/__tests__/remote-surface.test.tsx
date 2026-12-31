@@ -397,12 +397,21 @@ it("copies the focused cell and a loaded rectangle and exports only the requeste
     await Promise.resolve();
   });
   const first = await screen.findByText("42");
+  const viewport = first.closest("[data-pretable-scroll-viewport]")!;
   fireEvent.click(first);
   const clipboardData = { setData: vi.fn() };
   fireEvent.copy(first, { clipboardData });
   expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", "42");
   fireEvent.keyDown(first, { key: "ArrowDown", shiftKey: true });
   fireEvent.copy(document.activeElement!, { clipboardData });
+  expect(clipboardData.setData).toHaveBeenCalledWith(
+    "text/plain",
+    expect.stringMatching(/^42\r?\n43$/),
+  );
+  // Firefox fires copy at the body when the focused element is not a text field.
+  expect(viewport.contains(document.activeElement)).toBe(true);
+  clipboardData.setData.mockClear();
+  expect(fireEvent.copy(document.body, { clipboardData })).toBe(false);
   expect(clipboardData.setData).toHaveBeenCalledWith(
     "text/plain",
     expect.stringMatching(/^42\r?\n43$/),
