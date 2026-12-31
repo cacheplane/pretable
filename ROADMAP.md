@@ -1,8 +1,8 @@
-# Pretable roadmap
+# pretable roadmap
 
 Last reviewed on 2026-12-30 (UTC)
 
-Pretable is a batteries-included, domain-neutral React data grid. Correctness,
+pretable is a batteries-included, domain-neutral React data grid. Correctness,
 performance, and developer experience govern its roadmap. Financial-grade
 applications are a proving ground, not the product boundary.
 
@@ -11,7 +11,7 @@ applications are a proving ground, not the product boundary.
 - Performance and correctness are product features: every major capability gets
   an explicit complexity/memory budget, deterministic workload, and committed
   evidence.
-- Pretable ships working grid behavior and UI, not interfaces alone.
+- pretable ships working grid behavior and UI, not interfaces alone.
 - One canonical derived model governs rendering, focus, selection, editing,
   clipboard, accessibility, and virtualization.
 - The grid remains finance-capable but domain-agnostic; applications own
@@ -454,14 +454,14 @@ This comparison covers AG Grid Community and Enterprise. Links in the last
 column describe AG Grid capabilities. The order below groups related gaps.
 The [recommended sequence](#recommended-next-feature) sets the priorities.
 
-| Area                           | Pretable 0.37.0                                                                                                | Remaining gap                                                                                                                                                             |
+| Area                           | pretable 0.37.0                                                                                                | Remaining gap                                                                                                                                                             |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Find                           | Local Find with highlights, counts and keyboard navigation across offscreen rows and columns                   | [Case-sensitive search, direct jumps by match number and API events][find]                                                                                                |
 | Quick Filter                   | All terms across approved visible columns before grouping on complete local tables                             | [Custom parsing, matching and filtering before or after pivot aggregation][quick-filter]. Hidden fields stay excluded by design.                                          |
 | Column filters                 | Typed column menus, a nested AND/OR builder and pivot filter descriptions                                      | [Type-ahead expressions][advanced-filter], [filters below headers][floating-filter] and provider-specific operator controls                                               |
 | Selection statistics           | Distinct cell and numeric counts across authorized local ranges, plus four metrics for a single numeric column | [Configurable aggregate lists and custom status panels][status]. Remote and pivot statistics need separate scope and access rules.                                        |
 | Range editing                  | [Apply][range-guide], [Fill Down][down-guide] and optional downward drag in one column, plus tiled paste       | [Horizontal fill, multiple sources and series][fill], [clearing ranges and multi-column edits][cells] and larger atomic selections                                        |
-| Batch editing                  | [Review][batch-guide] up to 16 changes. Field checks use the proposed row. Copy and exports use saved values.  | [Staged paste and draft-aware clipboard and fill operations][batch]. Pretable pauses grid paste and fill during a batch.                                                  |
+| Batch editing                  | [Review][batch-guide] up to 16 changes. Field checks use the proposed row. Copy and exports use saved values.  | [Staged paste and draft-aware clipboard and fill operations][batch]. pretable pauses grid paste and fill during a batch.                                                  |
 | Other editing                  | Typed cell saves, atomic range writes, validated paste and local undo/redo                                     | [Full-row editors][full-row], [row-level validation errors][row-validation], [cut][clipboard], [row reordering][row-drag] and [group edits][group-edit]                   |
 | Local row selection            | Matching checks skip ineligible saved rows, include closed groups and survive filters.                         | [Eligibility outside matching mode][row-eligibility], [all descendants regardless of filter, group-only selection and selection through totals][group-selection]          |
 | Remote selection               | Select all covers loaded leaves in expanded groups. Full-result CSV is independent of selection.               | [Selection of unloaded rows and groups][remote-selection] with explicit exceptions, server interpretation and a stable result version                                     |
@@ -557,7 +557,7 @@ scope. Additional framework renderers require a separate product decision.
 
 ## Not planned
 
-- A hosted Pretable backend or authentication system.
+- A hosted pretable backend or authentication system.
 - Finance-domain valuation, formula, scenario, or permission policy.
 - A chart, page-layout, or financial-application platform.
 - Persistence of complete runtime grid snapshots.

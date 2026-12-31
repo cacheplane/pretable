@@ -2,7 +2,7 @@
   "name": "@pretable-internal/grid-core",
   "version": "0.0.1",
   "private": true,
-  "description": "Internal grid state engine for Pretable.",
+  "description": "Internal grid state engine for pretable.",
   "license": "MIT",
   "type": "module",
   "files": [

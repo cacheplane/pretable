@@ -2,7 +2,7 @@
   "name": "@pretable-internal/layout-core",
   "version": "0.0.1",
   "private": true,
-  "description": "Internal variable-height layout and viewport planning utilities for Pretable.",
+  "description": "Internal variable-height layout and viewport planning utilities for pretable.",
   "license": "MIT",
   "type": "module",
   "files": [

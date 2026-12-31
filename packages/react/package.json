@@ -1,7 +1,7 @@
 {
   "name": "@pretable/react",
   "version": "0.37.1",
-  "description": "React components and hooks for Pretable.",
+  "description": "React components and hooks for pretable.",
   "license": "MIT",
   "repository": {
     "type": "git",

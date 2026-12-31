@@ -1,7 +1,7 @@
 {
   "name": "@pretable/stream-adapter",
   "version": "0.37.1",
-  "description": "Streaming row adapters for Pretable.",
+  "description": "Streaming row adapters for pretable.",
   "license": "MIT",
   "repository": {
     "type": "git",

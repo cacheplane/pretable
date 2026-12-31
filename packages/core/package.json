@@ -1,7 +1,7 @@
 {
   "name": "@pretable/core",
   "version": "0.37.1",
-  "description": "Framework-agnostic grid state primitives for Pretable.",
+  "description": "Framework-agnostic grid state primitives for pretable.",
   "license": "MIT",
   "repository": {
     "type": "git",
