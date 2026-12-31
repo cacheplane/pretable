@@ -1,12 +1,12 @@
 # @pretable/stream-adapter
 
-RAF-batched streaming integration for [Pretable](https://pretable.dev/). It bridges async sources such as SSE, WebSockets, and partial JSON into an ID-generic row model with one atomic transaction per animation frame.
+RAF-batched streaming integration for [Pretable](https://pretable.dev/). It bridges async sources such as SSE, WebSockets, and partial JSON into an ID-generic row model with one transaction per animation frame in the ordinary case.
 
 ## When to reach for this
 
 Use `@pretable/stream-adapter` when a live source emits faster than the browser should publish row-model revisions. The package ships:
 
-- A **batcher** that coalesces `add`, `{ id, changes }` updates, and ID removals into one transaction per RAF tick.
+- A **batcher** that merges `add`, `{ id, changes }` updates, and ID removals into one transaction per RAF tick.
 - Two **connectors** that consume `AsyncIterable` sources and target a structural row model.
 - Two **parsers** that turn raw UTF-8 string streams into typed row iterables.
 
@@ -73,19 +73,23 @@ batcher.remove([7]);
 // The scheduled RAF flushes automatically; flush() is also available.
 ```
 
+Calls for the same row within a frame are merged in call order, so you can add a row and patch it straight away. The batcher finds an added row's ID with the row model's own `getRowId`, whatever the key. A custom `RowModelLike` can provide `getRowId`, or you can pass it: `createBatcher(rowModel, { getRowId: (row) => row.sku })`. With neither, nothing is merged by ID: calls are sent in order, and only neighbours of the same kind share a transaction.
+
+One transaction cannot name a row twice, so adding a row and removing it, or removing it and adding it back, takes two in the same flush. **A flush that needs several transactions is not atomic.** Subscribers see each one, and if the model rejects one, those before it stay applied and the rest of the flush is dropped. Calls made by a subscriber during a flush are applied after the transactions already pending.
+
 The batcher preserves string and number IDs. It detaches the transaction payload before publication, clears the published batch before calling the model, and remains usable if `applyTransaction` throws.
 
 ## API
 
 See **[`stream-adapter.api.md`](./stream-adapter.api.md)** for the generated public-API report.
 
-- `createBatcher(rowModel)` returns a `TransactionBatcher<TRow, TRowId>`.
+- `createBatcher(rowModel, options?)` returns a `TransactionBatcher<TRow, TRowId>`.
 - `connectElementStream(rowModel, stream)` adds complete streamed rows.
 - `connectPartialStream(rowModel, stream, options)` updates one fixed row ID.
 - `parseElementStream(stream)` parses complete top-level array elements.
 - `parsePartialStream(stream)` parses incremental partial objects.
 - `RowModelLike<TRow, TRowId>` is the dependency-free structural model contract.
-- `PartialStreamOptions<TRow, TRowId>`, `TransactionBatcher<TRow, TRowId>`, and `StreamConnection` describe the connector and lifecycle handles.
+- `PartialStreamOptions<TRow, TRowId>`, `BatcherOptions<TRow, TRowId>`, `TransactionBatcher<TRow, TRowId>`, and `StreamConnection` describe the connector and lifecycle handles.
 
 ## License
 

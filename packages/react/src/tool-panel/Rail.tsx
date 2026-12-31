@@ -9,9 +9,10 @@ export interface ToolPanelRailProps {
   label: string;
   sections: readonly ToolPanelSectionDescriptor[];
   activeSection: string | null;
-  /** The pane element's id — every tab points its `aria-controls` here,
-   * because there is one pane and the tabs swap what fills it. */
-  paneId: string;
+  /** The pane element's id while the pane is rendered, else undefined. Every
+   * tab points its `aria-controls` here, because there is one pane and the
+   * tabs swap what fills it — but only while there is an element to name. */
+  paneId: string | undefined;
   /** `${baseId}-tab-${sectionId}`, shared with the pane's `aria-labelledby`. */
   tabId: (id: string) => string;
   onActiveSectionChange: (next: string | null) => void;

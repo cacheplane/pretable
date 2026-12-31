@@ -33,7 +33,7 @@ Tailwind v4 users import the same two files, plus the opt-in bridge:
 
 ## CSS API (v1 contract)
 
-`@pretable/ui` ships six CSS entrypoints. The `[data-pretable-*]` selectors `grid.css` targets and the 58 `--pretable-*` tokens the theme files define are the v1 styling contract — pretable's React components (`<Pretable>`, `<PretableSurface>`, `<LabeledGridSurface>`) emit the data attributes these stylesheets target.
+`@pretable/ui` ships six CSS entrypoints. The `[data-pretable-*]` selectors `grid.css` targets and the 59 `--pretable-*` tokens the theme files define are the v1 styling contract — pretable's React components (`<Pretable>`, `<PretableSurface>`, `<LabeledGridSurface>`) emit the data attributes these stylesheets target.
 
 ### Entrypoints
 

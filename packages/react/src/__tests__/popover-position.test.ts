@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { menuPopoverStyle, popoverStyle } from "../overlay/popover-position";
 
@@ -40,6 +40,7 @@ function rect(
 
 afterEach(() => {
   setViewport(originalWidth, originalHeight);
+  vi.unstubAllGlobals();
 });
 
 describe("popoverStyle", () => {
@@ -53,6 +54,20 @@ describe("popoverStyle", () => {
     expect(style.position).toBe("fixed");
   });
 
+  it("wants more room below on a coarse pointer, whose controls are taller", () => {
+    setViewport(390, 844);
+    // 240px below, more above: enough for a mouse, not for a 356px calendar.
+    const anchor = rect(560, 20, 592, 120);
+    expect(popoverStyle(anchor).top).toBe(596);
+
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)",
+    }));
+    const style = popoverStyle(anchor);
+    expect(style.top).toBeUndefined();
+    expect(style.bottom).toBe(844 - 560 + 4);
+  });
+
   it("flips upward, anchored by bottom, when there is no room below", () => {
     setViewport(1024, 768);
     // Anchor near the viewport bottom: ~28px below, ~700px above.
@@ -62,6 +77,18 @@ describe("popoverStyle", () => {
     // Distance from the viewport bottom edge to the anchor's top, plus GAP.
     expect(style.bottom).toBe(768 - 720 + 4);
     expect(style.left).toBe(200);
+  });
+
+  it("says how much room a flipped popover has, so its top stays on screen", () => {
+    setViewport(1024, 768);
+    const space = "--pretable-popover-space" as keyof ReturnType<
+      typeof popoverStyle
+    >;
+    // The anchor's top, less the gap to it and the margin at the screen edge.
+    expect(popoverStyle(rect(720, 200, 740, 300))[space]).toBe("708px");
+    expect(menuPopoverStyle(rect(720, 200, 740, 300))[space]).toBe("708px");
+    // Opening downward the top is on screen already.
+    expect(popoverStyle(rect(100, 200, 120, 300))[space]).toBeUndefined();
   });
 
   it("stays downward when neither side has room (below is the larger side)", () => {

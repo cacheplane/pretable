@@ -51,6 +51,7 @@ export function connectPartialStream<
 ): StreamConnection {
   const iterator = stream[Symbol.asyncIterator]();
   const issueAwareRowModel: RowModelLike<TRow, TRowId> = {
+    getRowId: rowModel.getRowId,
     applyTransaction(transaction) {
       const result = rowModel.applyTransaction(transaction);
       if (result === undefined || result.issues === undefined) return result;

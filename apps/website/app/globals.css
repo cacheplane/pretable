@@ -102,11 +102,11 @@
   --pretable-seam-color: var(--pt-rule);
 }
 
-/* Do not remove without fixing @pretable/react first: this prevents a hang.
-   grid.css gives a cell's validation error a line-height of 1.2. Hanken
-   Grotesk's glyph box is 1.3em, so the text overflows its line by a pixel, the
-   row measures a pixel taller, and the row grows again without end. Any font
-   taller than 1.2em does it. The editor e2e specs fail if this goes. */
+/* Do not remove without fixing the grid packages first: this prevents a hang in
+   WebKit. grid.css gives a cell's validation error `line-height: normal`, which
+   WebKit rounds to 18px for Hanken Grotesk at 14px, while the text's Range,
+   which the row is measured from, is 18.24px. The row then grows without end.
+   e2e/editor-kit.spec.ts fails in WebKit if this goes. */
 [data-pretable-edit-error] {
   line-height: 1.35;
 }

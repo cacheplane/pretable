@@ -126,6 +126,8 @@ function Review<Row extends object>({
   const button = dialog.fillDown ? state.fillButton : state.button;
   const { review, error, checking } = dialog;
   const fatal = error === "invalid" ? undefined : error;
+  // FillDownReview renders its source and destinations only for a usable preview.
+  const preview = !error && review?.fillDown && !review.fillDown.sourceError;
   const backdrop = useRef(false);
   useLayoutEffect(() => {
     const node = modal.current!;
@@ -181,8 +183,7 @@ function Review<Row extends object>({
         dialog.fillDown
           ? [
               id + "-targets",
-              id + "-source",
-              id + "-count",
+              ...(preview ? [id + "-source", id + "-count"] : []),
               id + "-feedback",
             ].join(" ")
           : id + "-targets"

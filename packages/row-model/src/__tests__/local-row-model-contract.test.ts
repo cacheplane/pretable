@@ -176,6 +176,9 @@ describe("createLocalRowModel flat snapshot contract", () => {
     expect(snapshot.visibleDataRowCount).toBe(100);
     expect(state.status).toEqual({ kind: "ready" });
     expect(listener).not.toHaveBeenCalled();
+    expect(model.getRowId?.(model.getState().snapshot.dataRowAt(0)!.row)).toBe(
+      model.getState().snapshot.dataRowAt(0)!.rowId,
+    );
     expect(model.getColumns()).toBe(model.getColumns());
     expect(model.getColumns()).toEqual(columns);
     expect(model.getColumns()).not.toBe(columns);

@@ -4,7 +4,7 @@ description: "RAF-batch async sources into an explicit Pretable row model."
 nav: Streaming
 ---
 
-`@pretable/stream-adapter` connects an async source to an explicit row model. It coalesces producer events into at most one atomic row-model transaction per animation frame, no matter how fast the source emits.
+`@pretable/stream-adapter` connects an async source to an explicit row model. It coalesces producer events into one atomic row-model transaction per animation frame, no matter how fast the source emits. Naming a row twice in ways one transaction cannot hold, such as adding it and removing it in the same frame, takes a second, and [that flush is not atomic](/docs/streaming/api-reference).
 
 There are two source shapes, and they behave nothing alike. An element stream appends a whole new row per event; a partial stream patches one fixed row ID over and over. A partial stream adds a row only if you hand it a `createRow` factory, and never more than the one row it targets. Watch both:
 

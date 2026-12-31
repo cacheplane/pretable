@@ -4,7 +4,7 @@ description: "Three themes ship with @pretable/ui: pretable, the house theme and
 nav: Theming
 ---
 
-Three themes ship with `@pretable/ui`. One of them is the house theme and the default; the other two are compatibility skins, built to imitate a design language your application may already be speaking. All three declare the same 58 tokens, so switching between them is a one-line change to which file you import.
+Three themes ship with `@pretable/ui`. One of them is the house theme and the default; the other two are compatibility skins, built to imitate a design language your application may already be speaking. All three declare the same 59 tokens, so switching between them is a one-line change to which file you import.
 
 If you have no reason to choose otherwise, import `pretable.css`. The rest of this page is about what that choice is doing for you, and about the two cases where one of the skins is the better answer.
 
@@ -44,7 +44,7 @@ Look back at the grid above while you read these; every one of them is on the pa
 
 Stay on `pretable` unless one of the two cases below describes your application.
 
-> This page can't put Excel and Material side by side with the demo above as three live grids. All three themes write their 58 tokens at a bare `:root`. That's not a limitation of any one theme, it's what "one-line import, nothing else to configure" means for a consumer. On this page, `:root` is shared by the whole site: the nav, the sidebar, and every other example on every other page all resolve `--pretable-*` from whatever last won `:root`. A second live theme here wouldn't sit beside the first; it would replace it, repainting the docs site around this one demo. The comparisons below are exact CSS and exact token values, not screenshots, but they're comparisons you run locally rather than ones this page can render live. See [Token reference](/docs/theming/token-reference) for every value side by side in a table.
+> This page can't put Excel and Material side by side with the demo above as three live grids. All three themes write their 59 tokens at a bare `:root`. That's not a limitation of any one theme, it's what "one-line import, nothing else to configure" means for a consumer. On this page, `:root` is shared by the whole site: the nav, the sidebar, and every other example on every other page all resolve `--pretable-*` from whatever last won `:root`. A second live theme here wouldn't sit beside the first; it would replace it, repainting the docs site around this one demo. The comparisons below are exact CSS and exact token values, not screenshots, but they're comparisons you run locally rather than ones this page can render live. See [Token reference](/docs/theming/token-reference) for every value side by side in a table.
 
 ## Excel, the spreadsheet skin
 
@@ -93,7 +93,7 @@ A theme is one import. To move off the default, swap the file:
 + @import "@pretable/ui/themes/material.css";
 ```
 
-Because all three define the same 58 tokens at `:root`, nothing else in your stylesheet has to change: anything you wrote against `var(--pretable-*)` keeps resolving.
+Because all three define the same 59 tokens at `:root`, nothing else in your stylesheet has to change: anything you wrote against `var(--pretable-*)` keeps resolving.
 
 You can also import more than one and pick between them with your own scoped CSS, but that is an advanced pattern and it ships bytes you are not using. For most applications, pick one theme at build time and override the individual tokens you need. See [Override tokens](/docs/theming/override-tokens) for that pattern.
 

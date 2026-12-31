@@ -130,6 +130,46 @@ describe("ToolPanel shell", () => {
     expect(getByTestId("fake-section")).toBeInTheDocument();
   });
 
+  it("never leaves a tab's aria-controls or the pane's aria-labelledby pointing at an absent element", () => {
+    const { getAllByRole, getByRole, queryByRole, unmount } = render(<Host />);
+    const expectCoherent = (active: string | null) => {
+      const pane = queryByRole("tabpanel");
+      for (const tab of getAllByRole("tab")) {
+        const selected = tab.getAttribute("aria-label") === active;
+        expect(tab).toHaveAttribute("aria-selected", String(selected));
+        if (active === null) {
+          expect(tab).not.toHaveAttribute("aria-controls");
+        } else {
+          // One pane, whose contents the tabs swap: every tab names it.
+          expect(
+            document.getElementById(tab.getAttribute("aria-controls")!),
+          ).toBe(pane);
+        }
+        if (selected) {
+          expect(
+            document.getElementById(pane!.getAttribute("aria-labelledby")!),
+          ).toBe(tab);
+        }
+      }
+      if (active === null) expect(pane).toBeNull();
+      else expect(pane).toBeInTheDocument();
+    };
+
+    expectCoherent(null);
+    fireEvent.click(getByRole("tab", { name: "Columns" }));
+    expectCoherent("Columns");
+    fireEvent.click(getByRole("tab", { name: "Filters" }));
+    expectCoherent("Filters");
+    fireEvent.click(getByRole("tab", { name: "Filters" }));
+    expectCoherent(null);
+
+    // A controlled id no section answers to opens no pane either, so a
+    // non-null activeSection alone must not bring the reference back.
+    unmount();
+    render(<Host initial="gone" />);
+    expectCoherent(null);
+  });
+
   it("clicking the active tab closes the pane and reports null", () => {
     const onChange = vi.fn();
     const { getByRole, queryByRole } = render(

@@ -1,10 +1,17 @@
-import type { RowModelLike, TransactionBatcher } from "./types";
+import { buildTransactions, type BatchCall } from "./build-transactions";
+import type { BatcherOptions, RowModelLike, TransactionBatcher } from "./types";
 
 /**
  * Create a `requestAnimationFrame`-batched mutator that coalesces
- * `add` / `update` / `remove` calls into a single `applyTransaction` per
- * frame. Use this when driving a row model from a stream that emits faster
- * than the browser can render.
+ * `add` / `update` / `remove` calls into one `applyTransaction` per frame.
+ * Use this when driving a row model from a stream that emits faster than the
+ * browser can render.
+ *
+ * Calls for the same row within a frame are merged, in call order, using the
+ * model's own `getRowId`. A frame takes more than one transaction only when one
+ * cannot express it, such as adding a row and removing it. That flush is not
+ * atomic: if the model rejects a transaction, the ones before it stay applied
+ * and the rest are dropped.
  *
  * @example
  * ```ts
@@ -19,13 +26,14 @@ import type { RowModelLike, TransactionBatcher } from "./types";
 export function createBatcher<
   TRow extends object,
   TRowId extends string | number,
->(rowModel: RowModelLike<TRow, TRowId>): TransactionBatcher<TRow, TRowId> {
-  let addBuffer: TRow[] = [];
-  let updateBuffer: Array<{
-    id: TRowId;
-    changes: Partial<TRow>;
-  }> = [];
-  let removeBuffer: TRowId[] = [];
+>(
+  rowModel: RowModelLike<TRow, TRowId>,
+  options: BatcherOptions<TRow, TRowId> = {},
+): TransactionBatcher<TRow, TRowId> {
+  const getRowId = options.getRowId ?? rowModel.getRowId;
+  let buffer: BatchCall<TRow, TRowId>[] = [];
+  let applying = false;
+  let flushAgain = false;
   let rafId: number | null = null;
   let disposed = false;
   let rejectError!: (error: unknown) => void;
@@ -49,9 +57,7 @@ export function createBatcher<
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-    addBuffer = [];
-    updateBuffer = [];
-    removeBuffer = [];
+    buffer = [];
     const listeners = [...errorListeners];
     errorListeners.clear();
     for (const listener of listeners) {
@@ -78,41 +84,29 @@ export function createBatcher<
   }
 
   function applyBuffered(): void {
-    if (
-      addBuffer.length === 0 &&
-      updateBuffer.length === 0 &&
-      removeBuffer.length === 0
-    ) {
+    // Applying a transaction runs subscribers. One that flushes must not get
+    // ahead of the transactions still pending, so its calls go after them.
+    if (applying) {
+      flushAgain = true;
       return;
     }
-
-    const bufferedAdds = addBuffer;
-    const bufferedUpdates = updateBuffer;
-    const bufferedRemovals = removeBuffer;
-    addBuffer = [];
-    updateBuffer = [];
-    removeBuffer = [];
-
-    const transaction: {
-      add?: TRow[];
-      update?: Array<{ id: TRowId; changes: Partial<TRow> }>;
-      remove?: TRowId[];
-    } = {};
-
-    if (bufferedAdds.length > 0) {
-      transaction.add = bufferedAdds.map((row) => ({ ...row }));
+    applying = true;
+    try {
+      do {
+        flushAgain = false;
+        const calls = buffer;
+        buffer = [];
+        for (const transaction of buildTransactions(calls, getRowId)) {
+          rowModel.applyTransaction(transaction);
+          if (disposed) return;
+        }
+      } while (flushAgain);
+    } finally {
+      applying = false;
+      // Only a failure leaves a requested flush unmade. Its calls still count.
+      if (flushAgain && buffer.length > 0) scheduleFlush();
+      flushAgain = false;
     }
-    if (bufferedUpdates.length > 0) {
-      transaction.update = bufferedUpdates.map(({ id, changes }) => ({
-        id,
-        changes: { ...changes },
-      }));
-    }
-    if (bufferedRemovals.length > 0) {
-      transaction.remove = [...bufferedRemovals];
-    }
-
-    rowModel.applyTransaction(transaction);
   }
 
   return {
@@ -132,17 +126,18 @@ export function createBatcher<
     },
     add(rows) {
       if (disposed) return;
-      addBuffer.push(...rows);
+      if (rows.length > 0) buffer.push({ kind: "add", rows: [...rows] });
       scheduleFlush();
     },
     update(patches) {
       if (disposed) return;
-      updateBuffer.push(...patches);
+      if (patches.length > 0)
+        buffer.push({ kind: "update", patches: [...patches] });
       scheduleFlush();
     },
     remove(ids) {
       if (disposed) return;
-      removeBuffer.push(...ids);
+      if (ids.length > 0) buffer.push({ kind: "remove", ids: [...ids] });
       scheduleFlush();
     },
     flush() {
@@ -160,9 +155,7 @@ export function createBatcher<
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-      addBuffer = [];
-      updateBuffer = [];
-      removeBuffer = [];
+      buffer = [];
       errorListeners.clear();
     },
   };

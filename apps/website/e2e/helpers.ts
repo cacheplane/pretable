@@ -429,3 +429,173 @@ export async function openGroupingPane(page: Page): Promise<void> {
   }
   await expect(section).toBeVisible();
 }
+
+/** Hover a grid's header row and wait for its buttons to finish fading in. */
+export async function revealHeaderButtons(page: Page, scope: string) {
+  const row = page.locator(`${scope} [data-pretable-header-row]`);
+  // Centred, because the site's own sticky header covers the top of the screen.
+  await row.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  // Aimed by the scrollport: sideways, the row's own left edge scrolls away.
+  const view = (await page
+    .locator(`${scope} [data-pretable-scroll-viewport]`)
+    .boundingBox())!;
+  await page.mouse.move(view.x + 20, (await row.boundingBox())!.y + 4);
+  await expect
+    .poll(() =>
+      row.evaluate((el) =>
+        [
+          ...el.querySelectorAll(
+            "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
+          ),
+        ].every((button) => getComputedStyle(button).opacity === "1"),
+      ),
+    )
+    .toBe(true);
+  // The site gives reduced motion a one-frame transition on everything.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+}
+
+/**
+ * Where each drawn end-aligned header's label and buttons are, in px.
+ *
+ * `label` is the part of the text that paints: the text's own range, clipped to
+ * the span that may truncate it. `cut` says whether it does. `buttons` is only
+ * the ones showing: with a mouse, hover the header row first.
+ */
+export const endAlignedHeaders = (page: Page, scope: string) =>
+  page
+    .locator(
+      `${scope} [data-pretable-header-cell][data-pretable-column-align="end"]`,
+    )
+    .evaluateAll((cells) =>
+      cells.map((cell) => {
+        const text = document
+          .createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+          .nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const full = range.getBoundingClientRect();
+        const box = text.parentElement!;
+        const clip = box.getBoundingClientRect();
+        const cellBox = cell.getBoundingClientRect();
+        const arrow = cell
+          .querySelector("[data-pretable-sort-indicator]")
+          ?.getBoundingClientRect();
+        return {
+          id: cell.getAttribute("data-pretable-column-id")!,
+          cell: { left: cellBox.left, right: cellBox.right },
+          label: {
+            left: Math.max(full.left, clip.left),
+            right: Math.min(full.right, clip.right),
+          },
+          cut: box.scrollWidth > box.clientWidth,
+          ellipsis: getComputedStyle(box).textOverflow === "ellipsis",
+          arrow: arrow && { left: arrow.left, right: arrow.right },
+          buttons: [
+            ...(cell.nextElementSibling?.querySelectorAll(
+              "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
+            ) ?? []),
+          ]
+            .filter((button) => getComputedStyle(button).opacity !== "0")
+            .map((button) => {
+              const { left, right } = button.getBoundingClientRect();
+              return { left, right };
+            }),
+        };
+      }),
+    );
+
+/** Fails if a header button covers a label or an arrow, or leaves its column. */
+export function expectClearLabels(
+  headers: Awaited<ReturnType<typeof endAlignedHeaders>>,
+  scope: string,
+) {
+  for (const { id, cell, label, arrow, buttons } of headers) {
+    const where = `${scope} ${id}`;
+    expect(buttons.length, `${where} shows buttons`).toBeGreaterThan(0);
+    for (const button of buttons) {
+      for (const [name, box] of [
+        ["label", label],
+        ["arrow", arrow],
+      ] as const) {
+        if (!box || box.right <= box.left) continue;
+        const overlap =
+          Math.min(button.right, box.right) - Math.max(button.left, box.left);
+        expect(overlap, `${where}: button over its ${name}`).toBeLessThan(0.5);
+      }
+      expect(button.left, `${where}: button in its cell`).toBeGreaterThan(
+        cell.left - 0.5,
+      );
+      expect(button.right, `${where}: button in its cell`).toBeLessThan(
+        cell.right + 0.5,
+      );
+    }
+  }
+}
+
+/**
+ * Which control answers at each point across a header cell, as runs in px from
+ * its leading edge, and the part of its label that paints.
+ *
+ * `foreign` is another column's control. Engines round a box's left edge out to
+ * a whole pixel when they hit test, so a run of 1px is the edge, not an overlap.
+ */
+export async function headerRuns(header: Locator) {
+  await expect(header).toBeVisible();
+  return header.evaluate((cell) => {
+    cell.scrollIntoView({
+      block: "center",
+      inline: "nearest",
+      behavior: "instant",
+    });
+    const id = cell.getAttribute("data-pretable-column-id");
+    const box = cell.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    const all: { owner: string; from: number; to: number }[] = [];
+    for (let x = 0.25; x < box.width; x += 0.5) {
+      const hit = document.elementFromPoint(box.left + x, y);
+      const overlays = hit?.closest("[data-pretable-header-overlays]");
+      const owner = !hit
+        ? "other"
+        : overlays
+          ? overlays.getAttribute("data-pretable-column-id") !== id
+            ? "foreign"
+            : hit.closest("[data-pretable-filter-funnel]")
+              ? "filter"
+              : hit.closest("[data-pretable-column-menu-button]")
+                ? "menu"
+                : "resize"
+          : cell.contains(hit)
+            ? "sort"
+            : "other";
+      const last = all.at(-1);
+      if (last?.owner === owner) last.to = x + 0.25;
+      else all.push({ owner, from: x - 0.25, to: x + 0.25 });
+    }
+    const text = document
+      .createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+      .nextNode()!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const full = range.getBoundingClientRect();
+    const span = text.parentElement!;
+    const clip = span.getBoundingClientRect();
+    return {
+      runs: all.filter(
+        (run) => run.owner !== "foreign" || run.to - run.from > 1,
+      ),
+      label: {
+        left: Math.max(full.left, clip.left) - box.left,
+        right: Math.min(full.right, clip.right) - box.left,
+        cut: span.scrollWidth > span.clientWidth,
+      },
+    };
+  });
+}

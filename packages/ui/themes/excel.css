@@ -40,6 +40,9 @@
   /* Lines */
   --pretable-rule: #d4d4d4; /* Excel desktop default RGB 211,211,211 */
   --pretable-rule-strong: #a6a6a6;
+  /* Fields, pickers and checkboxes owe 3:1 against what is around them, and
+     Excel's frame gray is 2.43:1 on white. 3.95:1 here, 3.56:1 on the strip. */
+  --pretable-control-border: #808080;
   --pretable-rule-header: var(
     --pretable-rule-strong
   ); /* Excel underlines its header with the frame colour */
@@ -96,7 +99,7 @@
     transparent
   );
   --pretable-checkbox-bg: var(--pretable-bg-grid);
-  --pretable-checkbox-border: var(--pretable-rule-strong);
+  --pretable-checkbox-border: var(--pretable-control-border);
   --pretable-checkbox-checked-bg: var(--pretable-accent);
   --pretable-checkbox-checked-fg: #fff;
   --pretable-resize-handle: transparent;
@@ -142,6 +145,14 @@
     "Helvetica Neue", Arial, sans-serif;
   --pretable-font-mono:
     ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+}
+
+/* A finger gets 24px rows: at 20px the group and checkbox targets of two rows
+   are closer than WCAG 2.5.8 allows. Before the tiers, so they still win. */
+@media (pointer: coarse) {
+  :root {
+    --pretable-row-height: 24px;
+  }
 }
 
 /* :root is already compact; only non-default tiers need explicit selectors. */

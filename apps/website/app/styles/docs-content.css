@@ -647,11 +647,6 @@
     }
   }
 
-  /* Modal dialogs are centred by the margin the reset removes. */
-  .docs-stage dialog {
-    margin: auto;
-  }
-
   .docs-stage code:not(:where(dialog *, [data-pretable-scroll-viewport] *)) {
     font-family: var(--pretable-font-mono);
     font-size: 0.93em;
@@ -765,18 +760,6 @@
       background-color: var(--pt-surface);
     }
   }
-}
-
-/*
- * With columns pinned on both sides, grid.css draws the header's left seam one
- * right-pinned group too far along: the ::after box starts after the in-flow
- * pinned cells, and sticky can only push it further. Ordering it first puts it
- * back on the pinned edge, and changes nothing with one side pinned. home.css
- * does the same. Delete both once packages/ui does.
- */
-.docs-stage
-  :is([data-pretable-header-row], [data-pretable-column-group-row])::after {
-  order: -1;
 }
 
 /* --- Forced colours --------------------------------------------------- */

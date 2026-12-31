@@ -97,6 +97,12 @@
      It no longer frames the container or underlines the header, so it no
      longer owes 3:1 against either. 1.77:1 on the white surfaces it edges. */
   --pretable-rule-strong: #c2c2cb;
+  /* The boundary of a field, a picker or an unchecked checkbox. WCAG 1.4.11
+     asks 3:1 of it against every surface it sits on, hovered and selected
+     rows included, so it is not the hairline: 3.80:1 on the paper, 3.55:1 on
+     the rail and the tool panel. A literal in each block, so a dark wrapper
+     inside a light page gets the dark value. */
+  --pretable-control-border: #82828d;
   /* No frame. The compatibility skins set this to a 1px line. */
   --pretable-frame: 0;
   /* No cage. This is the single biggest visual difference from a spreadsheet,
@@ -186,10 +192,8 @@
      an affordance inherit a decorative value. */
   --pretable-selection-bg: rgba(37, 84, 207, 0.07);
   --pretable-checkbox-bg: #ffffff;
-  /* An affordance, so it owes the 3:1 non-text floor on BOTH surfaces it sits
-     on: 3.24:1 on the paper, 3.03:1 on the header rail under the select-all
-     box. */
-  --pretable-checkbox-border: #8e8e99;
+  /* The same value as --pretable-control-border, for the same 3:1 floor. */
+  --pretable-checkbox-border: #82828d;
   --pretable-checkbox-checked-bg: #2554cf;
   --pretable-checkbox-checked-fg: #ffffff;
   --pretable-resize-handle: transparent;
@@ -309,6 +313,7 @@
   --pretable-rule: #25252c; /* 1.21:1 on the grid */
   --pretable-rule-header: #2a2a32; /* 1.22:1 on the header */
   --pretable-rule-strong: #3a3a44; /* 1.63:1 on the grid, 1.40:1 on the lifted tier */
+  --pretable-control-border: #7a7a88; /* 4.35:1 on the grid, 3.73:1 on the lifted tier */
   --pretable-frame: 0;
   --pretable-rule-vertical: transparent;
 
@@ -343,7 +348,7 @@
   /* Grid controls */
   --pretable-selection-bg: rgba(138, 176, 255, 0.12);
   --pretable-checkbox-bg: #141418;
-  --pretable-checkbox-border: #6a6a78; /* 3.45:1 on the paper, 3.25:1 on the rail */
+  --pretable-checkbox-border: #7a7a88; /* 4.35:1 on the paper, 4.10:1 on the rail */
   --pretable-checkbox-checked-bg: #8ab0ff;
   /* Dark ink, not white. White on a light-blue chip is 1.70:1 — the defect
      Material ships because it left this token out of its dark block. */

@@ -16,6 +16,11 @@ const GAP = 4;
 const MARGIN = 8;
 /** Below-space under which the popover prefers to flip upward. */
 const MIN_SPACE = 160;
+/**
+ * The same for a finger. `@pretable/ui` makes the controls inside 44px tall on
+ * a coarse pointer, so a range filter is 222px and a six-week calendar 356.
+ */
+const MIN_SPACE_COARSE = 360;
 
 /**
  * Where the popover sits: `position: fixed` coordinates from the anchor rect.
@@ -24,8 +29,10 @@ const MIN_SPACE = 160;
  * Vertically it opens below the anchor, and flips above it when there is not
  * enough room below and more room above. A flipped popover is anchored by
  * `bottom` rather than `top`, so its own (unknown, content-driven) height
- * never has to be measured. No `max-height` is set — each popover's CSS owns
- * its own height cap.
+ * never has to be measured. That height is then what could push its top off the
+ * screen, so `--pretable-popover-space` says how much there is. It is a custom
+ * property and not a `max-height` because each popover's CSS owns its own cap,
+ * and an inline one would override it.
  */
 function placement(rect: DOMRect): CSSProperties {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
@@ -39,14 +46,23 @@ function placement(rect: DOMRect): CSSProperties {
 
   const spaceBelow = vh - rect.bottom - GAP - MARGIN;
   const spaceAbove = rect.top - GAP - MARGIN;
-  const flip = spaceBelow < MIN_SPACE && spaceAbove > spaceBelow;
+  const coarse =
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(pointer: coarse)").matches;
+  const minSpace = coarse ? MIN_SPACE_COARSE : MIN_SPACE;
+  const flip = spaceBelow < minSpace && spaceAbove > spaceBelow;
 
   return {
     position: "fixed",
-    ...(flip ? { bottom: vh - rect.top + GAP } : { top: rect.bottom + GAP }),
+    ...(flip
+      ? {
+          bottom: vh - rect.top + GAP,
+          "--pretable-popover-space": `${spaceAbove}px`,
+        }
+      : { top: rect.bottom + GAP }),
     left: Math.max(MARGIN, left),
     zIndex: 50,
-  };
+  } as CSSProperties;
 }
 
 /**

@@ -45,6 +45,7 @@
   /* Lines */
   --pretable-rule: #cccccc; /* outline-variant — decorative dividers */
   --pretable-rule-strong: #797979; /* outline */
+  --pretable-control-border: #797979; /* outline — 4.24:1 on the grid, 3.92:1 on chrome */
   --pretable-rule-header: var(--pretable-rule-strong);
   --pretable-frame: 1px solid var(--pretable-rule-strong);
   /* Aliased to --pretable-rule so this theme's appearance is unchanged by the
@@ -110,7 +111,7 @@
     transparent
   );
   --pretable-checkbox-bg: var(--pretable-bg-grid);
-  --pretable-checkbox-border: var(--pretable-rule-strong);
+  --pretable-checkbox-border: var(--pretable-control-border);
   --pretable-checkbox-checked-bg: var(--pretable-accent);
   --pretable-checkbox-checked-fg: #fff;
   --pretable-resize-handle: transparent;
@@ -198,6 +199,7 @@
 
   --pretable-rule: #494949; /* outline-variant (dark) */
   --pretable-rule-strong: #939393; /* outline (dark) */
+  --pretable-control-border: #939393; /* outline (dark) — 5.55:1 on the grid */
 
   --pretable-bg-hover: rgba(230, 230, 230, 0.08); /* on-surface @ 8% — dark */
   --pretable-bg-selected: #00497d; /* secondary-container — M3 baseline blue (dark) */

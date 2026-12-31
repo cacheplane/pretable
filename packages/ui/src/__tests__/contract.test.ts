@@ -16,6 +16,7 @@ const TOKENS = [
   "pretable-rule",
   "pretable-rule-strong",
   "pretable-rule-header",
+  "pretable-control-border",
   "pretable-frame",
   "pretable-rule-vertical",
   "pretable-rule-width",
@@ -96,24 +97,35 @@ const GRID_CSS = path.resolve(__dirname, "../../grid.css");
  *   seam can be drawn as one gradient per plane instead of a shadow per cell.
  *   Layout math, not skin: a theme colours the seam through
  *   `--pretable-seam-color` and has no business moving it off its column.
+ * - `--pretable-column-width`: a column's drawn width, set on its header cell
+ *   and header overlays so the buttons of an end-aligned column can reach the
+ *   leading edge from their anchor on the trailing one.
+ * - `--pretable-popover-space`: the height available to a popover that opened
+ *   upward, set on that popover.
  */
 const RUNTIME_VARS = new Set([
   "--pretable-group-depth",
   "--pretable-pinned-left-edge",
   "--pretable-pinned-right-edge",
+  "--pretable-column-width",
+  "--pretable-popover-space",
 ]);
 
 /**
  * `--pretable-*` custom properties grid.css DECLARES on an element and then
- * reads back. The header overlays and grouped leaf headers own these
+ * reads back. The header overlays and header cells own these
  * measurements. The coarse-pointer media query adjusts touch spacing.
- *
- * The group control space reserves room for the visible leaf controls.
  *
  * - `--pretable-header-resize-slot`: how far back from a column's trailing edge
  *   the resize strip starts. @pretable/react writes it as the strip's inline
  *   `left`, and the rule here derives the strip's WIDTH from the same value so
  *   a themed offset cannot detach the strip from the edge it hugs.
+ * - `--pretable-header-funnel-slot` / `--pretable-header-menu-slot`: the same
+ *   for the two buttons, built from `-target-width`, `-target-gap` and
+ *   `-target-grow`, which a coarse pointer and a narrow column change. The
+ *   `-first-slot`, `-slot-shift`, `-control-space`, `-controls-shown`,
+ *   `-trailing-padding` and `-label-wrap` names work out where the pair goes on
+ *   an end-aligned column and what a label gives up for it.
  *
  * Exempting a name from the `:root` check does NOT exempt it from resolving:
  * the loop below demands grid.css declare each of these itself, so a typo'd or
@@ -121,7 +133,17 @@ const RUNTIME_VARS = new Set([
  */
 const ELEMENT_SCOPED_VARS = new Set([
   "--pretable-header-resize-slot",
-  "--pretable-group-control-space",
+  "--pretable-header-funnel-slot",
+  "--pretable-header-menu-slot",
+  "--pretable-header-first-slot",
+  "--pretable-header-slot-shift",
+  "--pretable-header-control-space",
+  "--pretable-header-controls-shown",
+  "--pretable-header-label-wrap",
+  "--pretable-header-target-grow",
+  "--pretable-header-target-width",
+  "--pretable-header-target-gap",
+  "--pretable-header-trailing-padding",
 ]);
 
 function loadCSS(absolutePath: string): () => void {
@@ -371,7 +393,8 @@ describe("token contract", () => {
       "--pretable-rule": "#ececf0",
       "--pretable-rule-header": "#e6e6eb",
       "--pretable-rule-strong": "#c2c2cb",
-      "--pretable-checkbox-border": "#8e8e99",
+      "--pretable-control-border": "#82828d",
+      "--pretable-checkbox-border": "#82828d",
       "--pretable-selection-bg": "rgba(37, 84, 207, 0.07)",
     };
     const DARK: Record<string, string> = {
@@ -384,7 +407,8 @@ describe("token contract", () => {
       "--pretable-rule": "#25252c",
       "--pretable-rule-header": "#2a2a32",
       "--pretable-rule-strong": "#3a3a44",
-      "--pretable-checkbox-border": "#6a6a78",
+      "--pretable-control-border": "#7a7a88",
+      "--pretable-checkbox-border": "#7a7a88",
       "--pretable-selection-bg": "rgba(138, 176, 255, 0.12)",
     };
     // [foreground token, background token, minimum ratio]. Header ink is

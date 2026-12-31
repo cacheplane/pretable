@@ -41,6 +41,7 @@ IDs must be unique and stable across replacements for the same logical row. Sele
 | Member                                                                | Purpose                                                  |
 | --------------------------------------------------------------------- | -------------------------------------------------------- |
 | `getState()` / `subscribe(listener)`                                  | Stable observable `{ snapshot, status }`.                |
+| `getRowId(row)`                                                       | Read a row's ID with the model's own accessor.           |
 | `setRows(rows)`                                                       | Replace source rows in authoritative source order.       |
 | `applyTransaction({ add, update, remove })`                           | Publish one typed atomic mutation.                       |
 | `setQuery(query)`                                                     | Atomically rebuild filters, sort, and grouping.          |

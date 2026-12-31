@@ -12,12 +12,13 @@ See the generated [`stream-adapter.api.md`](https://github.com/cacheplane/pretab
 
 | Type                                 | Purpose                                                                                                 |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `RowModelLike<TRow, TRowId>`         | Structural atomic-transaction target with string or number IDs.                                         |
+| `RowModelLike<TRow, TRowId>`         | Structural atomic-transaction target with string or number IDs, and an optional `getRowId`.             |
 | `StreamConnection`                   | `{ done: Promise<void>; dispose(): void }`.                                                             |
 | `TransactionBatcher<TRow, TRowId>`   | RAF-batched `add`, `{ id, changes }` update, remove, flush, dispose, plus `error` and `subscribeError`. |
+| `BatcherOptions<TRow, TRowId>`       | Optional `getRowId`, for a custom model without one.                                                    |
 | `PartialStreamOptions<TRow, TRowId>` | Fixed `rowId`, optional `onIssue`, and optional complete-row `createRow`.                               |
 
-## `createBatcher(rowModel)`
+## `createBatcher(rowModel, options?)`
 
 ```ts
 const batcher = createBatcher(rowModel);
@@ -27,7 +28,11 @@ batcher.remove(["old-row"]);
 batcher.flush();
 ```
 
-Scheduled work coalesces into one transaction per animation frame. Calls are appended, not merged: two `update`s for the same row become two `{ id, changes }` entries inside that one transaction, applied in call order.
+Scheduled work coalesces into one transaction per animation frame. Calls for the same row within a frame are merged in call order: a patch for a row added in that frame is folded into the row, and two `update`s become one. Adding a row and removing it, or removing it and adding it back, takes two transactions in the same flush, because one transaction cannot name a row twice.
+
+A flush that needs several transactions is not atomic. Subscribers see each one, and if the model rejects one, those before it stay applied and the rest of the flush is dropped. Calls made by a subscriber during a flush are applied after the transactions already pending.
+
+The batcher finds an added row's ID with the row model's own `getRowId`, so a model keyed by something other than `id` needs nothing extra. A custom `RowModelLike` can provide `getRowId`, or you can pass it: `createBatcher(rowModel, { getRowId: (row) => row.sku })`. With neither, calls are sent in order and only neighbours of the same kind share a transaction.
 
 `batcher.error` rejects with an asynchronous transaction failure. It is a promise, so it only ever reports the first failure; `batcher.subscribeError(listener)` delivers the same failure to a callback and returns an unsubscribe function. Subscribing after a failure invokes the listener immediately, so there is no race between wiring it up and the failure landing.
 

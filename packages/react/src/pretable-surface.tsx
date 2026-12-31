@@ -2882,7 +2882,8 @@ function LocalSurface<
       return { min: PANE_MIN_WIDTH_PX, max: null };
     }
     // The grid keeps `surface − rail − pane`: 36 mirrors the rail's
-    // stylesheet `inline-size` (grid.css), and 160 is the grid-area floor —
+    // stylesheet `inline-size` (grid.css; 44 on a coarse pointer, which takes
+    // 8 from the floor), and 160 is the grid-area floor —
     // room for one 40px-minimum column beside a pinned selection column with
     // the scrollbar's gutter, a UX floor rather than a contract. `max` never
     // drops below `min`, or a small container would make the clamp oscillate.
@@ -9213,6 +9214,13 @@ function LocalSurface<
             plannedCol.pinned === "left" || pinnedRightEdge !== undefined,
           );
 
+          // What @pretable/ui needs to reach the column's LEADING edge from
+          // the anchor above, where an end-aligned column's buttons go. The
+          // drawn width, so the buttons follow a resize as it is dragged.
+          const columnWidthStyle = {
+            "--pretable-column-width": `${effWidth}px`,
+          } as CSSProperties;
+
           // The header's half of the roving tabindex. Every header cell is
           // `-1` unless the engine's cursor is on THIS one — the same rule the
           // body cells follow, and the reason a five-column grid is one tab
@@ -9244,13 +9252,6 @@ function LocalSurface<
               data-pretable-column-id={column.id}
               data-pretable-column-type={column.type}
               data-pretable-column-align={resolveColumnAlign(column)}
-              data-pretable-group-controls={
-                columnGroupDepth && (showFilterFunnel || showColumnMenu)
-                  ? showFilterFunnel && showColumnMenu
-                    ? 2
-                    : 1
-                  : undefined
-              }
               data-pretable-focused={headerIsFocused ? "true" : "false"}
               data-pretable-pinned={plannedCol.pinned}
               key={column.id}
@@ -9523,6 +9524,7 @@ function LocalSurface<
                 gap: 4,
                 textAlign: logical ? "start" : "left",
                 ...inlinePosition(positionStyle, logical),
+                ...columnWidthStyle,
               }}
               type="button"
             >
@@ -9576,7 +9578,10 @@ function LocalSurface<
                 key={`${column.id}::header-overlays`}
                 data-pretable-header-overlays=""
                 data-pretable-column-id={column.id}
-                style={inlinePosition(overlayAnchorStyle, logical)}
+                style={{
+                  ...inlinePosition(overlayAnchorStyle, logical),
+                  ...columnWidthStyle,
+                }}
               >
                 {showResizeHandle ? (
                   <div

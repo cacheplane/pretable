@@ -67,12 +67,9 @@
 .orders [data-pretable-header-cell][data-pretable-column-id="quarter"],
 .orders
   [data-pretable-header-row]:hover
-  [data-pretable-header-cell]:is(
-    [data-pretable-column-id="id"],
-    [data-pretable-column-id="amount"]
-  ),
+  [data-pretable-header-cell][data-pretable-column-id="id"],
 .orders
-  [data-pretable-header-cell]:has(
+  [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
     + [data-pretable-header-overlays] :focus-visible
   ) {
   padding-right: 26px;
@@ -100,8 +97,14 @@
   [data-pretable-header-cell]:has(
     + [data-pretable-header-overlays] [data-pretable-filter-active="true"]
   ) {
-  padding-right: 26px;
   color: var(--pretable-accent);
+}
+
+.orders
+  [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
+    + [data-pretable-header-overlays] [data-pretable-filter-active="true"]
+  ) {
+  padding-right: 26px;
 }
 
 .orders [data-pretable-body-state="empty"] {
@@ -115,11 +118,7 @@
 }
 
 @media (pointer: coarse) {
-  .orders
-    [data-pretable-header-cell]:is(
-      [data-pretable-column-id="id"],
-      [data-pretable-column-id="amount"]
-    ) {
+  .orders [data-pretable-header-cell][data-pretable-column-id="id"] {
     padding-right: 26px;
   }
 

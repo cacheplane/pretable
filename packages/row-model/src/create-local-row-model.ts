@@ -1964,6 +1964,7 @@ export function createLocalRowModel<
     },
     getState: () => state,
     getColumns: () => columns,
+    getRowId,
     acquireSummaryScopes(scopes: readonly PretableSummaryScope[]): () => void {
       assertCommandAllowed("set-derivations");
       const unique = [...new Set(scopes)];

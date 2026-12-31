@@ -1254,11 +1254,59 @@ test("keeps a long source verbatim and includes offscreen destinations in keyboa
   }
 });
 
+test("describes the Fill Down dialog only by elements it currently renders", async () => {
+  const shared = fillSetup();
+  render(<PretableSurface {...shared} />);
+  const described = () => {
+    const dialog = screen.getByRole("dialog", { name: "Fill Down" });
+    const ids = dialog.getAttribute("aria-describedby")!.split(" ");
+    expect(ids.filter((id) => !document.getElementById(id))).toEqual([]);
+    return ids.length;
+  };
+  // Before the review is ready there is no source or destination list.
+  fireEvent.click(fillAction());
+  expect(described()).toBe(2);
+  // With the preview showing, all four parts describe the dialog.
+  await screen.findByRole("button", { name: "Fill 1 cell" });
+  expect(described()).toBe(4);
+  // A conflict removes the preview again and leaves its message.
+  act(() => {
+    shared.model.applyTransaction({
+      update: [{ id: 2, changes: { status: "Urgent" } }],
+    });
+  });
+  await screen.findByRole("button", { name: "Review again" });
+  expect(described()).toBe(2);
+});
+
+test("describes the Fill Down dialog only by rendered elements when the source is blank", async () => {
+  render(
+    <PretableSurface
+      {...fillSetup(
+        fillRows.map((row) => (row.id === 2 ? { ...row, status: "" } : row)),
+      )}
+    />,
+  );
+  fireEvent.click(fillAction());
+  await screen.findByRole("button", { name: "Close" });
+  const ids = screen
+    .getByRole("dialog", { name: "Fill Down" })
+    .getAttribute("aria-describedby")!
+    .split(" ");
+  expect(ids.filter((id) => !document.getElementById(id))).toEqual([]);
+});
+
 test("does not turn a lock refusal into a retry when data later changes", async () => {
   const shared = fillSetup(fillRows, true);
   render(<PretableSurface {...shared} />);
   fireEvent.click(await reviewFill());
   await screen.findByRole("button", { name: "Close" });
+  // The refusal replaces the preview, so the dialog must stop naming it.
+  const ids = screen
+    .getByRole("dialog", { name: "Fill Down" })
+    .getAttribute("aria-describedby")!
+    .split(" ");
+  expect(ids.filter((id) => !document.getElementById(id))).toEqual([]);
   act(() => {
     shared.model.applyTransaction({
       update: [{ id: 2, changes: { status: "Urgent" } }],

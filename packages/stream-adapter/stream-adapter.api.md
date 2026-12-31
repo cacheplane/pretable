@@ -5,13 +5,18 @@
 ```ts
 
 // @public
+export interface BatcherOptions<TRow extends object, TRowId extends string | number> {
+    readonly getRowId?: (row: TRow) => TRowId;
+}
+
+// @public
 export function connectElementStream<TRow extends object, TRowId extends string | number>(rowModel: RowModelLike<TRow, TRowId>, stream: AsyncIterable<TRow>): StreamConnection;
 
 // @public
 export function connectPartialStream<TRow extends object, TRowId extends string | number>(rowModel: RowModelLike<TRow, TRowId>, stream: AsyncIterable<Partial<TRow>>, options: PartialStreamOptions<TRow, TRowId>): StreamConnection;
 
 // @public
-export function createBatcher<TRow extends object, TRowId extends string | number>(rowModel: RowModelLike<TRow, TRowId>): TransactionBatcher<TRow, TRowId>;
+export function createBatcher<TRow extends object, TRowId extends string | number>(rowModel: RowModelLike<TRow, TRowId>, options?: BatcherOptions<TRow, TRowId>): TransactionBatcher<TRow, TRowId>;
 
 // @public
 export function parseElementStream<TRow>(stream: AsyncIterable<string>): AsyncIterable<TRow>;
@@ -48,6 +53,7 @@ export interface RowModelLike<TRow extends object, TRowId extends string | numbe
             readonly rowId?: TRowId;
         }[];
     };
+    readonly getRowId?: (row: TRow) => TRowId;
 }
 
 // @public

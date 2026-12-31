@@ -36,7 +36,7 @@
 }
 
 .demo select {
-  border-color: var(--pretable-text-header);
+  border-color: var(--pretable-control-border);
 }
 
 .demo button,

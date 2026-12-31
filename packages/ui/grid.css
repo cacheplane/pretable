@@ -158,25 +158,6 @@
     border-right: none;
   }
 
-  /* Leave space for the leaf controls when visible. Without it, the
-     trailing funnel can sit directly on a right-aligned number heading. */
-  :where([data-pretable-group-controls]) {
-    --pretable-group-control-space: 32px;
-  }
-  :where([data-pretable-group-controls="2"]) {
-    --pretable-group-control-space: 56px;
-  }
-  :where([data-pretable-group-controls] > strong:empty) {
-    display: none;
-  }
-  :where(
-    [data-pretable-header-row]:hover [data-pretable-group-controls],
-    [data-pretable-group-controls]:has(
-      + [data-pretable-header-overlays] [data-pretable-filter-active="true"]
-    )
-  ) {
-    padding-inline-end: var(--pretable-group-control-space);
-  }
   /* Pinned header cells — the header row paints --pretable-bg-header behind
      the whole strip, but each header cell on top of it is a transparent box,
      so an unpinned header's label reads straight through a pinned one once it
@@ -267,7 +248,7 @@
     justify-content: space-between;
     gap: 6px;
     padding-inline: 6px;
-    border: 1px solid var(--pretable-rule);
+    border: 1px solid var(--pretable-control-border, var(--pretable-rule));
     border-radius: var(--pretable-radius-control);
     background: var(--pretable-bg-grid);
     color: var(--pretable-text-cell);
@@ -299,7 +280,7 @@
     margin: 0;
     padding: 4px 0;
     list-style: none;
-    max-height: 220px;
+    max-height: min(220px, var(--pretable-popover-space, 100vh));
     overflow-y: auto;
     background: var(--pretable-bg-grid);
     border: 1px solid var(--pretable-rule-strong);
@@ -352,7 +333,7 @@
   :where([data-pretable-text-input]) {
     box-sizing: border-box;
     padding-inline: 6px;
-    border: 1px solid var(--pretable-rule);
+    border: 1px solid var(--pretable-control-border, var(--pretable-rule));
     border-radius: var(--pretable-radius-control);
     background: var(--pretable-bg-grid);
     color: var(--pretable-text-cell);
@@ -362,7 +343,7 @@
   :where([data-pretable-textarea]) {
     box-sizing: border-box;
     padding-inline: 6px;
-    border: 1px solid var(--pretable-rule);
+    border: 1px solid var(--pretable-control-border, var(--pretable-rule));
     border-radius: var(--pretable-radius-control);
     background: var(--pretable-bg-grid);
     color: var(--pretable-text-cell);
@@ -630,6 +611,13 @@
     [data-pretable-pinned-left] [data-pretable-header-row],
     [data-pretable-pinned-left] [data-pretable-scroll-content]
   )::after {
+    /* First in the flow, like the mirror below. Sticky only ever pushes a box
+       FORWARD from its flow position. Laid out after the header's in-flow
+       pinned cells, this one started past the edge as soon as a right-pinned
+       group added its width to theirs, and the header's seam landed that far
+       inside the scrolling columns. The body never showed it: its rows are
+       absolute, so its seams have an empty line to themselves. */
+    order: -1;
     left: var(--pretable-pinned-left-edge);
     background: linear-gradient(
       to right,
@@ -1252,6 +1240,8 @@
        funnel target  [-28, -4)   24px reachable — the `::after` further down
        menu glyph     [-46, -28)  18px drawn, and that box is its whole target
 
+     In columns under 46px the funnel target gives up to 6px of that back.
+
      The funnel's 18px glyph carries a 24px tap target (the transparent
      `::after` below), so it reaches to -28 and the menu has to start there, not
      at -22 + 18 = -40. At -40 the menu button — later in tree order, same
@@ -1274,8 +1264,47 @@
      re-spaced — with no funnel beside it there is nothing to clip. */
   :where([data-pretable-header-overlays]) {
     --pretable-header-resize-slot: -4px;
-    --pretable-header-funnel-slot: -22px;
-    --pretable-header-menu-slot: -46px;
+    --pretable-header-funnel-slot: calc(
+      -18px - var(--pretable-header-target-gap) -
+        var(--pretable-header-target-grow)
+    );
+    --pretable-header-menu-slot: calc(
+      var(--pretable-header-funnel-slot) - var(--pretable-header-target-width)
+    );
+  }
+
+  /* What the slots above are made of. The label reads the same numbers to know
+     how much room to give up, so they are on the header cell too.
+
+     -target-width: a button's hit area. The menu takes only its glyph of it on
+                    a fine pointer.
+     -target-gap:   between the trailing edge and the first target.
+     -target-grow:  how far a hit area reaches past the glyph's trailing side.
+                    The coarse block adds it to center a wider target.
+
+     Two buttons beside the strip need 46px, and a column can be 40. The six
+     pixels come out of the funnel's hit area, never out of a glyph and never
+     out of the next header. */
+  :where([data-pretable-header-cell], [data-pretable-header-overlays]) {
+    --pretable-header-target-width: 24px;
+    --pretable-header-target-gap: 4px;
+    --pretable-header-target-grow: 0px;
+  }
+  :where(
+    [data-pretable-header-overlays]:has(
+      > [data-pretable-filter-funnel-slot] + [data-pretable-column-menu-slot]
+    ),
+    [data-pretable-header-cell]:has(
+      + [data-pretable-header-overlays]
+        > [data-pretable-filter-funnel-slot]
+        + [data-pretable-column-menu-slot]
+    )
+  ) {
+    --pretable-header-target-width: clamp(
+      18px,
+      var(--pretable-column-width) - 22px,
+      24px
+    );
   }
 
   /* Column resize handle (sub-project C) */
@@ -1386,7 +1415,7 @@
     position: absolute;
     top: 50%;
     right: 0;
-    width: 24px;
+    width: var(--pretable-header-target-width);
     height: 24px;
     transform: translateY(-50%);
   }
@@ -1795,6 +1824,20 @@
   :where([data-pretable-date-day][aria-disabled="true"]) {
     color: var(--pretable-text-dim);
     cursor: default;
+  }
+
+  /* A popover that opened upward is placed by its bottom edge, so one taller
+     than the room above would lose its top, where the operator and the month
+     buttons are. @pretable/react sets the room on those; without it there is no
+     cap. border-box, because the room is for the whole box. */
+  :where(
+    [data-pretable-filter-menu],
+    [data-pretable-column-menu],
+    [data-pretable-date-popover]
+  ) {
+    box-sizing: border-box;
+    max-height: var(--pretable-popover-space, none);
+    overflow-y: auto;
   }
 
   /* Tooltip / popover */
@@ -2423,8 +2466,8 @@
      --pretable-selection-bg.
      A square 24px box. NO `position: relative`: unlike the two ⋮ buttons this
      one sits IN FLOW among later siblings, so making it a positioned box
-     would paint it above them. It buys no hit area with a ::after and needs
-     no containing block. */
+     would paint it above them. On a fine pointer it buys no hit area with a
+     ::after and needs no containing block; the coarse block adds both. */
   /* [data-pretable-tool-group-remove] (the group-by row's ✕) shares every
      rule: same glyph, same quiet treatment, one set of declarations. */
   :where([data-pretable-filter-row-remove], [data-pretable-tool-group-remove]) {
@@ -2483,7 +2526,7 @@
     justify-content: space-between;
     gap: 4px;
     padding-inline: 6px;
-    border: 1px solid var(--pretable-rule);
+    border: 1px solid var(--pretable-control-border, var(--pretable-rule));
     border-radius: var(--pretable-radius-control);
     background: var(--pretable-bg-grid);
     color: var(--pretable-text-cell);
@@ -2653,9 +2696,6 @@
       min-inline-size: 44px;
       min-block-size: 44px;
     }
-    :where([data-pretable-group-controls]) {
-      padding-inline-end: var(--pretable-group-control-space);
-    }
 
     /* No resize strip. 4px is not a target a finger can acquire at any size,
        and dragging a column edge inside a ~324px viewport is a poor interaction
@@ -2675,15 +2715,48 @@
       display: none;
     }
 
-    /* The 48px the strip freed, spent as two 24px targets that ABUT rather than
-       overlap: the menu's hit area runs [-54, -30] off the trailing edge and
-       the funnel's [-30, -6], so neither can steal from the other. 48px is 34%
-       of a 140px column — against the 72px that three compliant targets would
-       have needed, which is 51% and would have covered the label they sit
-       beside. */
-    :where([data-pretable-header-overlays]) {
-      --pretable-header-funnel-slot: -24px;
-      --pretable-header-menu-slot: -48px;
+    /* Two targets that ABUT rather than overlap, with no strip beside them. In a
+       narrow column each is 24px wide: the menu's hit area runs [-54, -30] off
+       the trailing edge and the funnel's [-30, -6]. Two of 44 would leave 8px
+       of a 96px column to sort by, so a target grows only out of what is left
+       once 120px of the column stays with the label. It reaches 44px at a
+       164px column with one button and at 208px with two. Under 54px, two
+       targets give up the gap and then share what there is, 20px each at the
+       40px minimum. */
+    :where([data-pretable-header-cell], [data-pretable-header-overlays]) {
+      --pretable-header-target-gap: clamp(
+        0px,
+        var(--pretable-column-width) - 48px,
+        6px
+      );
+      --pretable-header-target-grow: clamp(
+        0px,
+        (var(--pretable-column-width) - 144px) / 2,
+        10px
+      );
+      --pretable-header-target-width: calc(
+        24px + 2 * var(--pretable-header-target-grow)
+      );
+    }
+    :where(
+      [data-pretable-header-cell]:has(
+        + [data-pretable-header-overlays]
+          > [data-pretable-filter-funnel-slot]
+          + [data-pretable-column-menu-slot]
+      ),
+      [data-pretable-header-overlays]:has(
+        > [data-pretable-filter-funnel-slot] + [data-pretable-column-menu-slot]
+      )
+    ) {
+      --pretable-header-target-grow: clamp(
+        0px,
+        (var(--pretable-column-width) - 168px) / 4,
+        10px
+      );
+      --pretable-header-target-width: calc(
+        min(24px, var(--pretable-column-width) / 2) + 2 *
+          var(--pretable-header-target-grow)
+      );
     }
 
     /* There is no hover on a phone, so a hover-revealed control is not subtle,
@@ -2696,6 +2769,12 @@
     :where([data-pretable-filter-funnel]) {
       opacity: 1;
     }
+    /* As tall as the header; one pixel is the header row's own border. */
+    :where([data-pretable-filter-funnel])::after {
+      right: calc(-1 * var(--pretable-header-target-grow));
+      width: var(--pretable-header-target-width);
+      height: clamp(24px, calc(var(--pretable-header-height) - 1px), 44px);
+    }
 
     /* WCAG 2.5.8 for the ⋮, bought exactly the way the funnel buys its own 250
        lines up: the GLYPH stays 18x18 and the missing 6px comes from a
@@ -2706,10 +2785,11 @@
        and @pretable/react's virtualisation both measure header and row height
        in JavaScript, and a rule that grew the painted header would
        desynchronise painted layout from measured layout.
-       `right: 0` mirrors the funnel, and here that is load-bearing rather than
-       symmetric: anchored to the button's trailing edge the box grows leftward
-       into the header cell — a sort target hundreds of px wide — instead of
-       back over the funnel. Centred, the two 24px boxes would overlap by 6px,
+       Anchoring to the right mirrors the funnel, and here that is load-bearing
+       rather than symmetric: from the button's trailing edge the box grows
+       leftward into the header cell instead of back over the funnel, and only
+       the width gained above is shared between both sides, because the slots
+       moved apart by it. Centred, the two 24px boxes would overlap by 6px,
        and the menu (later in tree order, same stacking context) would take
        those pixels off the funnel. That is precisely the ~17px-wide funnel this
        block exists to fix; a centred box would have re-created it one slot
@@ -2725,9 +2805,9 @@
       content: "";
       position: absolute;
       top: 50%;
-      right: 0;
-      width: 24px;
-      height: 24px;
+      right: calc(-1 * var(--pretable-header-target-grow));
+      width: var(--pretable-header-target-width);
+      height: clamp(24px, calc(var(--pretable-header-height) - 1px), 44px);
       transform: translateY(-50%);
     }
 
@@ -2743,46 +2823,186 @@
       opacity: 1;
     }
 
-    /* WCAG 2.5.8 for the tool panel's row controls, bought the way the ⋮
-       above buys it: the glyphs stay put and the missing pixels come from a
-       transparent, out-of-flow ::after, so the 28px row cannot change size.
-       CENTRED, unlike the header's right-anchored boxes, because here there
-       is no neighbouring target to steal from — the label beside the kebab
-       and the row padding beside the grip are not tap targets, and the
-       grip's box runs out inside the 7px gap before it can reach the
-       checkbox. */
-    :where([data-pretable-tool-row-grip])::after,
-    :where([data-pretable-tool-row-menu-button])::after {
+    /* 44px hit areas for the glyph-sized controls. The drawn box stays put
+       and a transparent, out-of-flow ::after takes the taps, so a row's
+       height, which JavaScript measures, cannot change. In a grid row the
+       cell clips the box to the cell. A boolean cell's checkbox keeps its
+       drawn size: a tap beside it selects the cell or activates the row. The
+       row-select cell has no action of its own to lose. */
+    :where(
+      [data-pretable-group-twisty],
+      [data-pretable-checkbox]:not(
+        [data-pretable-matching-check],
+        [data-pretable-bool-cell]
+      ),
+      [data-pretable-chip-remove],
+      [data-pretable-tool-group-remove],
+      [data-pretable-filter-row-remove]
+    ) {
+      position: relative;
+    }
+    :where(
+      [data-pretable-group-twisty],
+      [data-pretable-checkbox]:not(
+        [data-pretable-matching-check],
+        [data-pretable-bool-cell]
+      ),
+      [data-pretable-chip-remove],
+      [data-pretable-tool-row-menu-button],
+      [data-pretable-tool-group-remove],
+      [data-pretable-filter-row-remove]
+    )::after {
       content: "";
       position: absolute;
       top: 50%;
       left: 50%;
-      width: 24px;
-      height: 24px;
+      width: 44px;
+      height: 44px;
       transform: translate(-50%, -50%);
     }
+    /* A disabled control sends no click, so a wider one would swallow taps
+       meant for what is behind it. */
+    :where(
+        [data-pretable-filter-funnel],
+        [data-pretable-column-menu-button],
+        [data-pretable-group-twisty],
+        [data-pretable-checkbox],
+        [data-pretable-chip-remove],
+        [data-pretable-tool-row-menu-button],
+        [data-pretable-tool-group-remove],
+        [data-pretable-filter-row-remove]
+      ):where(:disabled)::after {
+      content: none;
+    }
+    /* The header cell does not clip by itself, and the select-all column is
+       narrower than 44px. */
+    :where([data-pretable-row-select-header]) {
+      overflow: hidden;
+    }
+    /* The chip's ✕ stops half way across the gap to the next chip: 5px is
+       the chip's own padding and border. */
+    :where([data-pretable-chip-remove])::after {
+      left: auto;
+      inset-inline-end: calc(-5px - var(--pretable-cell-padding-x) / 2);
+      transform: translateY(-50%);
+    }
 
-    /* WCAG 2.5.8 for the pane's resize seam, bought with the same
-       transparent out-of-flow ::after as the row controls above — the drawn
-       strip stays 7px so the seam reads as a seam, and the missing 17px
-       come from a box centred on it. CENTRED, unlike the header's
-       right-anchored menu box, and that is a judged trade rather than an
-       oversight: the ~8px that land pane-side overlap only the section's
-       padding gutter (the row grips start 8px in and carry 24px targets of
-       their own), and the grid-side pixels cover no target at all on a
-       coarse pointer, where the scrollbar is an overlay. The header REMOVED
-       its 4px column-resize strip on coarse pointers; this one is kept and
-       inflated instead because a full-height seam can actually be acquired
-       by a finger — the header strip's problem was 4px inside a column, not
-       resizing itself. */
+    /* The tool panel has room to grow, unlike a grid row, so its controls
+       take real space: 44px rows, and margins that keep neighbouring hit
+       areas from overlapping. */
+    :where(
+      [data-pretable-tool-column-row],
+      [data-pretable-tool-group-row],
+      [data-pretable-aggregate-row]
+    ) {
+      block-size: 44px;
+    }
+    :where([data-pretable-tool-column-row], [data-pretable-tool-group-row]) {
+      gap: 0;
+      padding-inline: 0;
+    }
+    :where([data-pretable-tool-row-grip]) {
+      align-items: center;
+      justify-content: center;
+      inline-size: 44px;
+      block-size: 44px;
+    }
+    :where([data-pretable-tool-column-row] > [data-pretable-checkbox]) {
+      flex: none;
+      margin-inline: 14px;
+    }
+    :where([data-pretable-tool-row-menu-button]) {
+      margin-inline: 13px;
+    }
+    :where([data-pretable-tool-group-remove]) {
+      margin-inline: 10px;
+    }
+    :where([data-pretable-filter-row-remove]) {
+      margin: 10px;
+    }
+    :where([data-pretable-tool-rail]) {
+      box-sizing: content-box;
+      inline-size: 44px;
+    }
+    :where([data-pretable-tool-tab]) {
+      inline-size: 44px;
+      block-size: 44px;
+    }
+
+    /* A 24px target for the pane's resize seam; the drawn strip stays 7px.
+       The box runs from 6px outside the pane, where the last column's funnel
+       ends, to 18px inside it, and the section's padding clears it. */
     :where([data-pretable-pane-resize])::after {
       content: "";
       position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 50%;
-      width: 24px;
-      transform: translateX(-50%);
+      inset-block: 0;
+      inset-inline-start: -3px;
+      inline-size: 24px;
+    }
+    :where([data-pretable-tool-section]) {
+      padding-inline: 18px 10px;
+    }
+
+    /* Labelled buttons, pickers and fields. Not inside a cell, where the row
+       decides the height. */
+    :where(
+      [data-pretable-button],
+      [data-pretable-select],
+      [data-pretable-text-input],
+      [data-pretable-textarea]
+    ):where(:not([data-pretable-cell] *)) {
+      min-block-size: 44px;
+      min-inline-size: 44px;
+    }
+    :where(
+      [data-pretable-filter-join],
+      [data-pretable-menu-item],
+      [data-pretable-filter-set] label,
+      [data-pretable-filter-row-set] label,
+      [data-pretable-tool-grouping] label
+    ) {
+      min-block-size: 44px;
+    }
+    /* iOS Safari zooms the page when a field under 16px takes focus. */
+    :where(
+      [data-pretable-select],
+      [data-pretable-text-input],
+      [data-pretable-textarea],
+      .pretable-cell-editor
+    ) {
+      font-size: max(16px, var(--pretable-font-size-cell));
+    }
+
+    /* One line of text plus padding: 1.5 and 1.4 are the line heights the
+       list and the calendar set. */
+    :where([data-pretable-option]) {
+      padding-block: max(
+        var(--pretable-cell-padding-y),
+        calc((44px - 1.5em) / 2)
+      );
+    }
+    :where([data-pretable-date-day]) {
+      padding-block: calc((44px - 1.4em) / 2);
+    }
+    :where(
+      [data-pretable-date-previous-month],
+      [data-pretable-date-next-month]
+    ) {
+      inline-size: 44px;
+      block-size: 44px;
+    }
+
+    /* Side by side: two stacked steppers would each get half a row. They
+       take 44px each where the column is wide enough, and never under 24. */
+    :where([data-pretable-number-steppers]) {
+      flex: none;
+      flex-direction: row;
+      inline-size: clamp(48px, 100% - 96px, 88px);
+    }
+    :where([data-pretable-number-increment], [data-pretable-number-decrement]) {
+      flex: 1;
+      min-inline-size: 0;
+      block-size: 100%;
     }
   }
 
@@ -3174,6 +3394,7 @@
   }
   :where([data-pretable-find-field]) {
     flex: 1;
+    border-color: var(--pretable-control-border, var(--pretable-rule));
     padding-inline-start: 10px;
     color: var(--pretable-text-header);
     font-weight: 400;
@@ -3277,7 +3498,7 @@
     background: color-mix(in srgb, var(--pretable-focus-ring) 5%, transparent);
     border-color: color-mix(
       in srgb,
-      var(--pretable-focus-ring) 47%,
+      var(--pretable-focus-ring) 80%,
       transparent
     );
   }
@@ -3546,6 +3767,163 @@
   }
 }
 
+/* ---- A header's label beside its controls --------------------------------
+   The filter and menu buttons count back from a column's trailing edge. That is
+   where an end-aligned label sits, so on those columns they move to the label's
+   empty side, in the same order, and the label stays over its digits.
+
+   In a column too narrow for both, the LABEL yields: it ends in an ellipsis
+   for as long as the buttons show. The sort arrow and the buttons never
+   shrink. A start- or end-aligned label does not move when they appear. A
+   centered one does, because the space it is centered in is smaller.
+
+   --pretable-column-width comes from @pretable/react: the overlay is a
+   zero-width box on the trailing edge and cannot find the leading one.
+
+   Right-to-left text comes in two kinds. A grid that lays its columns out
+   logically ([data-pretable-inline-table]) mirrors all of this. Any other grid
+   keeps physical columns with the buttons on the right, so an end-aligned label
+   already sits away from them: an inline-start margin does not move a box
+   placed by `left`, so the buttons stay, and the inline-start padding is the
+   room beside them. */
+@layer pretable {
+  /* An empty arrow box still costs the label a flex gap, which held it off the
+     digits below and off the room the buttons need. */
+  :where([data-pretable-header-cell] > strong:empty) {
+    display: none;
+  }
+
+  /* Both slots shift by one amount, which puts the first target flush with the
+     leading edge and preserves whatever spacing a theme or a coarse pointer
+     gave the pair. Never forwards: in the narrowest columns the pair already
+     fills everything the resize strip leaves. */
+  :where(
+    [data-pretable-header-cell][data-pretable-column-align="end"]
+      + [data-pretable-header-overlays]
+  ) {
+    --pretable-header-first-slot: var(--pretable-header-funnel-slot);
+    --pretable-header-slot-shift: min(
+      0px,
+      var(--pretable-header-target-width) - 18px -
+        var(--pretable-header-target-grow) - var(--pretable-column-width) -
+        var(--pretable-header-first-slot)
+    );
+  }
+  :where(
+    [data-pretable-header-overlays]:has(
+      > [data-pretable-filter-funnel-slot] + [data-pretable-column-menu-slot]
+    )
+  ) {
+    --pretable-header-first-slot: var(--pretable-header-menu-slot);
+  }
+  :where([data-pretable-filter-funnel-slot], [data-pretable-column-menu-slot]) {
+    margin-inline-start: var(--pretable-header-slot-shift, 0px);
+  }
+
+  /* What the label gives up: one target per button. */
+  :where(
+    [data-pretable-header-cell]:has(
+      + [data-pretable-header-overlays]
+        > :is(
+          [data-pretable-filter-funnel-slot],
+          [data-pretable-column-menu-slot]
+        )
+    )
+  ) {
+    --pretable-header-control-space: var(--pretable-header-target-width);
+  }
+  :where(
+    [data-pretable-header-cell]:has(
+      + [data-pretable-header-overlays]
+        > [data-pretable-filter-funnel-slot]
+        + [data-pretable-column-menu-slot]
+    )
+  ) {
+    --pretable-header-control-space: calc(
+      2 * var(--pretable-header-target-width)
+    );
+  }
+  /* Only while a button shows, on the same triggers that reveal one, so at
+     rest a long label keeps the whole column and may still wrap. */
+  :where(
+    [data-pretable-header-row]:hover [data-pretable-header-cell],
+    [data-pretable-header-cell]:has(
+      + [data-pretable-header-overlays]
+        :is(
+          [data-pretable-filter-active="true"],
+          [data-pretable-column-menu-button][aria-expanded="true"],
+          [data-pretable-filter-funnel]:focus-visible,
+          [data-pretable-column-menu-button]:focus-visible
+        )
+    )
+  ) {
+    --pretable-header-controls-shown: var(--pretable-header-control-space);
+    --pretable-header-label-wrap: nowrap;
+  }
+  @media (pointer: coarse) {
+    :where([data-pretable-header-cell]) {
+      --pretable-header-controls-shown: var(--pretable-header-control-space);
+      --pretable-header-label-wrap: nowrap;
+    }
+  }
+  /* Capped at the column, because padding wider than the box would grow the
+     header cell over its neighbour. */
+  :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
+    padding-inline-start: min(
+      var(--pretable-header-controls-shown, var(--pretable-cell-padding-x)),
+      var(--pretable-column-width, 100vw) - var(--pretable-cell-padding-x) - 1px
+    );
+  }
+  /* The buttons are on the right of physical columns in either direction. The
+     label may run up to the first DRAWN button: the 6px its hit area reaches
+     past that are worth more here as text than as an ellipsis. */
+  :where(
+    [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
+        + [data-pretable-header-overlays]
+          > :is(
+            [data-pretable-filter-funnel-slot],
+            [data-pretable-column-menu-slot]
+          )
+      )
+  ) {
+    --pretable-header-trailing-padding: min(
+      var(--pretable-header-target-gap) - 6px +
+        var(
+          --pretable-header-controls-shown,
+          var(--pretable-cell-padding-x) - var(--pretable-header-target-gap) +
+            6px
+        ),
+      var(--pretable-column-width) - var(--pretable-cell-padding-x) - 1px
+    );
+    padding-right: var(--pretable-header-trailing-padding);
+  }
+  :where(
+    [data-pretable-inline-table]:dir(rtl)
+      [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
+        + [data-pretable-header-overlays]
+          > :is(
+            [data-pretable-filter-funnel-slot],
+            [data-pretable-column-menu-slot]
+          )
+      )
+  ) {
+    padding-right: var(--pretable-cell-padding-x);
+    padding-left: var(--pretable-header-trailing-padding);
+  }
+  /* The default header's label and its arrow; a custom header owns its own. */
+  :where(
+    [data-pretable-header-cell] > span:first-child:has(+ strong:last-child)
+  ) {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: var(--pretable-header-label-wrap, normal);
+  }
+  :where([data-pretable-header-cell] > span:first-child + strong:last-child) {
+    flex: none;
+  }
+}
+
 @layer pretable {
   /* The pivot shares the rail, pane and theme with the source table. */
   :where([data-pretable-pivot]) {
@@ -3562,6 +3940,9 @@
     border: 1px solid var(--pretable-rule);
     border-radius: var(--pretable-radius-control, 6px);
     background: var(--pretable-bg-grid);
+  }
+  :where([data-pretable-pivot] select) {
+    border-color: var(--pretable-control-border, var(--pretable-rule));
   }
   :where([data-pretable-pivot] button) {
     display: inline-flex;
@@ -3883,6 +4264,9 @@
     color: var(--pretable-text-error);
   }
   :where(dialog[data-pretable-pivot]) {
+    /* Declared, not left to the browser: a CSS reset zeroes the default. The
+       drawer below pins itself to the inline end instead. */
+    margin: auto;
     background: var(--pretable-bg-grid);
     border: 1px solid var(--pretable-rule);
     border-radius: var(--pretable-radius);
@@ -4007,6 +4391,14 @@
     :where([data-pretable-pivot] button, [data-pretable-pivot] select) {
       min-height: 44px;
       min-width: 44px;
+    }
+    :where([data-pretable-pivot] select) {
+      font-size: max(16px, var(--pretable-font-size-cell));
+    }
+    /* Keep the dot by the icon now that the tab around it is 44px. */
+    :where([data-pretable-tool-tab][data-pretable-pending])::after {
+      top: 11px;
+      inset-inline-end: 11px;
     }
   }
 }
@@ -4173,7 +4565,7 @@
   :where(.pt-excel-field div) {
     min-height: 38px;
     padding-inline: 12px;
-    border: 1px solid var(--pt-edge);
+    border: 1px solid var(--pretable-control-border, var(--pretable-rule));
     border-radius: 8px;
   }
   :where(.pt-excel-field input) {
@@ -4394,6 +4786,12 @@
     min-block-size: 34px;
     padding: 6px 12px;
     font: inherit;
+  }
+  :where(
+    [data-pretable-range-dialog] input,
+    [data-pretable-range-dialog] select
+  ) {
+    border-color: var(--pretable-control-border, var(--pretable-rule));
   }
   :where([data-pretable-range-tools] button) {
     display: inline-flex;
