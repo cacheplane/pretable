@@ -627,21 +627,11 @@ test("cockpit: paste a TSV block into Qty (real clipboard on Chromium)", async (
     // it is NOT coverage of the OS clipboard or of the ⌘V key path.
     await page.evaluate((text) => {
       const target = document.activeElement ?? document.body;
-      let event: Event;
-      try {
-        const data = new DataTransfer();
-        data.setData("text/plain", text);
-        event = new ClipboardEvent("paste", {
-          bubbles: true,
-          cancelable: true,
-          clipboardData: data,
-        });
-      } catch {
-        event = new Event("paste", { bubbles: true, cancelable: true });
-        Object.defineProperty(event, "clipboardData", {
-          value: { getData: () => text },
-        });
-      }
+      // Not a ClipboardEvent: Firefox builds one but leaves its data empty.
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: () => text },
+      });
       target.dispatchEvent(event);
     }, tsv);
   }
