@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.1
+
+### Patch Changes
+
+- Write the product name as "pretable" in error messages, type comments and package READMEs. ([#726](https://github.com/cacheplane/pretable/pull/726))
+
 ## 0.38.0
 
 ### Minor Changes

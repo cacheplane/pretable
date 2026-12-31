@@ -1,6 +1,6 @@
 {
   "name": "@pretable/stream-adapter",
-  "version": "0.38.0",
+  "version": "0.38.1",
   "description": "Streaming row adapters for pretable.",
   "license": "MIT",
   "repository": {
