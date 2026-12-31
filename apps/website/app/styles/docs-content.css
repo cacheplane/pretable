@@ -389,11 +389,6 @@
   background: none;
 }
 
-/* API reference: the name column stays narrower than what describes it. */
-[data-api-reference] .docs-table th:first-child:nth-last-child(2) {
-  width: 40%;
-}
-
 /* A table that scrolls sideways shows its scrollbar, which macOS otherwise
    hides until the reader is already scrolling. */
 .docs-table::-webkit-scrollbar {
@@ -408,7 +403,7 @@
 /* On a phone each row becomes a block: the name, then each value beside its
    column's heading. Table.tsx restates the roles that `display` removes. */
 @media (max-width: 767.98px) {
-  .docs-table:is(.docs-table-stack, [data-api-reference] *) {
+  .docs-table:is(.docs-table-stack, .docs-table-reference) {
     position: relative;
     border-top: 1px solid var(--pt-rule);
 
@@ -465,9 +460,10 @@
   }
 }
 
-/* Props: the name over its default, beside the type over its description. */
+/* Reference: the name over its default, beside the type over its description.
+   Any of them but the name can be missing, so Table.tsx says which is which. */
 @media (min-width: 768px) {
-  .docs-table-props {
+  .docs-table-reference {
     position: relative;
     border-top: 1px solid var(--pt-rule);
 
@@ -496,17 +492,42 @@
       border: 0;
     }
 
-    td:nth-child(3) {
+    [data-part="name"],
+    [data-part="meta"] {
+      grid-column: 1;
+    }
+
+    [data-part="type"],
+    [data-part="description"] {
+      grid-column: 2;
+    }
+
+    [data-part="name"],
+    [data-part="type"],
+    [data-part="description"] {
+      grid-row: 1;
+    }
+
+    [data-part="meta"] {
+      grid-row: 2;
       color: var(--pt-text-muted);
     }
 
-    td:nth-child(3)::before {
+    [data-part="meta"] ~ [data-part="description"] {
+      grid-row: 1 / span 2;
+    }
+
+    [data-part="type"] ~ [data-part="description"] {
+      grid-row: 2;
+    }
+
+    [data-part="meta"]::before {
       content: attr(data-label) ": ";
       content: attr(data-label) ": " / "";
     }
   }
 
-  .docs-prose .docs-table-props code:not([class]) {
+  .docs-prose .docs-table-reference code:not([class]) {
     overflow-wrap: anywhere;
   }
 }

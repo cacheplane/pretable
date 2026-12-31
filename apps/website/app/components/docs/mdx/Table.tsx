@@ -25,18 +25,49 @@ function textOf(node: ReactNode): string {
 const rowsOf = (section: Parent | undefined): Parent[] =>
   section ? elementsOf(section.props.children) : [];
 
-const PROP_COLUMNS = "Prop,Type,Default,Description";
+/** What names a row when the table lists the parts of an API. */
+const NAME_COLUMNS = new Set([
+  "Prop",
+  "Field",
+  "Option",
+  "Config option",
+  "Member",
+  "Type",
+  "Area",
+]);
+
+/** Short facts about the named thing, set under its name. */
+const META_COLUMNS = new Set(["Default", "Required", "Native ref"]);
+
+/**
+ * The place of each column in a reference table, or `null` when the table is
+ * not one. A reference table names a prop, field or member in its first column
+ * and has at most one column of each other kind.
+ */
+export function referenceParts(labels: readonly string[]): string[] | null {
+  if (!NAME_COLUMNS.has(labels[0] ?? "") || labels.length < 2) return null;
+  const parts = labels.map((label, column) =>
+    column === 0
+      ? "name"
+      : label === "Type"
+        ? "type"
+        : META_COLUMNS.has(label)
+          ? "meta"
+          : "description",
+  );
+  return new Set(parts).size === parts.length ? parts : null;
+}
 
 /**
  * A Markdown table in a scroll region.
  *
  * On a phone, a table of three or more columns stacks: each row becomes a block
  * and each value sits beside its column's heading, which every body cell
- * carries as `data-label`. API reference pages stack every table. See
- * `.docs-table-stack` in docs-content.css. A table of props, whose types are too
- * long for a column, sets each row on two lines at every width. Stacking sets `display` on table
- * elements, and browsers drop table semantics when that happens, so the roles
- * are written out.
+ * carries as `data-label`. See `.docs-table-stack` in docs-content.css. A
+ * reference table, whose types are too long for a column, looks the same on
+ * every page: the name beside its type and description. See
+ * `.docs-table-reference`. Both set `display` on table elements, and browsers
+ * drop table semantics when that happens, so the roles are written out.
  */
 export function Table({ children }: { children?: ReactNode }) {
   const sections = elementsOf(children);
@@ -44,13 +75,14 @@ export function Table({ children }: { children?: ReactNode }) {
   const labels = rowsOf(head)
     .flatMap((row) => elementsOf(row.props.children))
     .map((cell) => textOf(cell.props.children).trim());
+  const parts = referenceParts(labels);
 
   return (
     <ScrollRegion
       className={cx(
         "docs-table",
         labels.length > 2 && "docs-table-stack",
-        labels.join() === PROP_COLUMNS && "docs-table-props",
+        parts && "docs-table-reference",
       )}
       label={`Table: ${labels.filter(Boolean).join(", ")}`}
     >
@@ -75,6 +107,7 @@ export function Table({ children }: { children?: ReactNode }) {
                               ? "rowheader"
                               : "cell",
                           "data-label": labels[column],
+                          "data-part": parts?.[column],
                         },
                   ),
                 ),
