@@ -31,6 +31,7 @@ import {
 import type { PretableAggregator } from "./column-types";
 import {
   createCandidateOrderStatisticTree,
+  foldInsertedOrderStatisticTree,
   instrumentOrderStatisticTree,
   type OrderStatisticTree,
   type TransientOrderStatisticTree,
@@ -553,6 +554,54 @@ class PersistentMeasuredGroupTree<
       : result > 0
         ? 1
         : compareGroupIds(left.groupId, right.groupId);
+  }
+
+  /** Initial construction only. Entries are unique and owned by the draft. */
+  bulkLoad(
+    entries: GroupNode<TRow, TRowId, TColumns>[],
+    preserveInsertionShape: boolean,
+  ): MeasuredGroupTree<TRow, TRowId, TColumns> {
+    if (this.#root !== null)
+      throw new Error("Bulk loading requires an empty group tree.");
+    if (entries.length === 0) return this;
+    type Node = MeasuredNode<TRow, TRowId, TColumns>;
+    const byId = this.#byId.asTransient();
+    const finish = (
+      entry: GroupNode<TRow, TRowId, TColumns>,
+      left: Node | null,
+      right: Node | null,
+    ): Node => {
+      byId.set(entry.groupId, entry);
+      return measuredNode(entry, left, right, this.#instrumentation);
+    };
+    let root: Node | null;
+    if (preserveInsertionShape) {
+      // The order-statistic tree also breaks ties by lexicographic string ID.
+      root = foldInsertedOrderStatisticTree(
+        entries,
+        (entry) => entry.groupId,
+        this.#compare,
+        finish,
+      );
+    } else {
+      entries.sort((left, right) => this.#compareEntries(left, right));
+      const build = (start: number, end: number): Node | null => {
+        if (start === end) return null;
+        const middle = Math.floor((start + end) / 2);
+        return finish(
+          entries[middle]!,
+          build(start, middle),
+          build(middle + 1, end),
+        );
+      };
+      root = build(0, entries.length);
+    }
+    return new PersistentMeasuredGroupTree(
+      root,
+      byId.freeze(),
+      this.#compare,
+      this.#instrumentation,
+    );
   }
 
   #insert(
@@ -1540,6 +1589,8 @@ export interface GroupIndexBuildDraft<
    * and charge no seal units at all (#500 cycle 2).
    */
   sealStep(): boolean;
+  /** Seal the entire initial build, bulk loading eligible sibling sets. */
+  sealSynchronously(): void;
   finish(): GroupIndexRoot<TRow, TRowId, TColumns>;
   release(): void;
 }
@@ -1553,10 +1604,24 @@ export function hasOnlyBuiltinAggregates<TColumns>(
   );
 }
 
+function defaultNumericColumnIds<TColumns>(
+  plan: CompiledQuery<TColumns>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const column of plan.derivations as readonly {
+    id: string;
+    type: string;
+    compare?: unknown;
+  }[]) {
+    if (column.type === "number" && !column.compare) ids.add(column.id);
+  }
+  return ids;
+}
+
 /**
  * Unpublished grouped index builder. It owns transient leaves, aggregate
  * trees, and membership maps for the unpublished initial rebuild, then seals
- * group nodes bottom-up one cooperative unit at a time. Published revisions
+ * group nodes bottom-up, synchronously or one unit at a time. Published revisions
  * continue to use the persistent changed-path updater below.
  */
 export function createGroupIndexBuildDraft<
@@ -1615,15 +1680,6 @@ export function createGroupIndexBuildDraft<
     | undefined;
   let activeMeasuredChildren:
     MeasuredGroupTree<TRow, TRowId, TColumns> | undefined;
-  let rootIterator:
-    | Iterator<readonly [string, MutableBuildNode<TRow, TRowId, TColumns>]>
-    | undefined;
-  let persistentRootsByKey:
-    | ReturnType<
-        PersistentMap<string, GroupNode<TRow, TRowId, TColumns>>["asTransient"]
-      >
-    | undefined;
-  let measuredRoots: MeasuredGroupTree<TRow, TRowId, TColumns> | undefined;
 
   const assertActive = () => {
     if (released) throw new Error("Released grouped index build draft.");
@@ -1730,8 +1786,8 @@ export function createGroupIndexBuildDraft<
   const finishRoot = (): GroupIndexRoot<TRow, TRowId, TColumns> =>
     rootFromState(
       {
-        rootsByKey: persistentRootsByKey!.freeze(),
-        roots: measuredRoots!,
+        rootsByKey: activeChildrenByKey!.freeze(),
+        roots: activeMeasuredChildren!,
         groups: groups.freeze(),
         rowParents: options.carriedRowParents ?? rowParents!.freeze(),
       },
@@ -1824,6 +1880,80 @@ export function createGroupIndexBuildDraft<
     return true;
   };
 
+  // The default numeric comparator uses collation for mixed pairs. Even a
+  // later transaction can introduce a non-transitive comparison, making
+  // group lookup depend on the original AVL insertion paths.
+  let defaultNumericColumns: Set<string> | undefined;
+  const needsInsertionShape = (
+    siblings: readonly GroupNode<TRow, TRowId, TColumns>[],
+  ): boolean => {
+    if (siblings.length < 2) return false;
+    defaultNumericColumns ??= defaultNumericColumnIds(queryPlan);
+    return defaultNumericColumns.has(siblings[0]!.columnId);
+  };
+
+  // The root level is the final sibling set, with no parent to finalize.
+  // Only synchronous construction supplies a buffer. Cooperative callers
+  // install each edge immediately so finishing a level never requires a sort.
+  const advanceSeal = (
+    siblings?: GroupNode<TRow, TRowId, TColumns>[],
+  ): boolean => {
+    if (root !== undefined) return true;
+    if (activeChildIterator === undefined) {
+      activeNode = nodes.pop();
+      activeChildIterator = (activeNode?.childrenByKey ?? rootsByKey).entries();
+      activeChildrenByKey = instrumentPersistentMap(
+        createPersistentMap<string, GroupNode<TRow, TRowId, TColumns>>(),
+        instrumentation,
+      ).asTransient();
+      if (siblings === undefined) {
+        activeMeasuredChildren = createChildTree<TRow, TRowId, TColumns>(
+          queryPlan,
+          activeNode === undefined ? 0 : activeNode.depth + 1,
+          instrumentation,
+        );
+      }
+    }
+
+    if (activeNode !== undefined && sealActiveAggregate()) return false;
+    const next = activeChildIterator.next();
+    if (!next.done) {
+      const [key, child] = next.value;
+      const finished = child.finished;
+      if (finished === undefined)
+        throw new Error("Grouped index children must seal before parents.");
+      activeChildrenByKey!.set(key, finished);
+      if (finished.filteredCount > 0) {
+        if (siblings !== undefined) siblings.push(finished);
+        else
+          activeMeasuredChildren =
+            activeMeasuredChildren!.insertOrReplace(finished);
+      }
+      pendingUnits -= 1;
+      return false;
+    }
+
+    if (siblings !== undefined) {
+      const tree = createChildTree<TRow, TRowId, TColumns>(
+        queryPlan,
+        activeNode === undefined ? 0 : activeNode.depth + 1,
+        instrumentation,
+      );
+      activeMeasuredChildren = tree.bulkLoad(
+        siblings,
+        needsInsertionShape(siblings),
+      );
+      siblings.length = 0;
+    }
+    if (activeNode === undefined) {
+      root = finishRoot();
+      return true;
+    }
+    finalizeActiveNode();
+    pendingUnits -= 1;
+    return false;
+  };
+
   const draft: GroupIndexBuildDraft<TRow, TRowId, TColumns> = {
     get pendingFinalizationCount() {
       return pendingUnits;
@@ -1874,68 +2004,17 @@ export function createGroupIndexBuildDraft<
     sealStep() {
       assertActive();
       sealingStarted = true;
-      if (root !== undefined) return true;
-      if (activeNode !== undefined) {
-        if (sealActiveAggregate()) return false;
-        const next = activeChildIterator!.next();
-        if (!next.done) {
-          const [key, child] = next.value;
-          const finished = child.finished;
-          if (finished === undefined)
-            throw new Error("Grouped index children must seal before parents.");
-          activeChildrenByKey!.set(key, finished);
-          if (finished.filteredCount > 0) {
-            activeMeasuredChildren =
-              activeMeasuredChildren!.insertOrReplace(finished);
-          }
-          pendingUnits -= 1;
-          return false;
-        }
-        finalizeActiveNode();
-        pendingUnits -= 1;
-        return false;
+      return advanceSeal();
+    },
+    sealSynchronously() {
+      assertActive();
+      if (sealingStarted)
+        throw new Error("Grouped index sealing already started.");
+      sealingStarted = true;
+      const siblings: GroupNode<TRow, TRowId, TColumns>[] = [];
+      while (!advanceSeal(siblings)) {
+        // Reuse one buffer across all levels, including the roots.
       }
-
-      const mutable = nodes.pop();
-      if (mutable !== undefined) {
-        activeNode = mutable;
-        activeChildIterator = mutable.childrenByKey.entries();
-        activeMeasuredChildren = createChildTree<TRow, TRowId, TColumns>(
-          queryPlan,
-          mutable.depth + 1,
-          instrumentation,
-        );
-        activeChildrenByKey = instrumentPersistentMap(
-          createPersistentMap<string, GroupNode<TRow, TRowId, TColumns>>(),
-          instrumentation,
-        ).asTransient();
-        return draft.sealStep();
-      }
-
-      if (rootIterator === undefined) {
-        rootIterator = rootsByKey.entries();
-        measuredRoots = createChildTree<TRow, TRowId, TColumns>(
-          queryPlan,
-          0,
-          instrumentation,
-        );
-        persistentRootsByKey = instrumentPersistentMap(
-          createPersistentMap<string, GroupNode<TRow, TRowId, TColumns>>(),
-          instrumentation,
-        ).asTransient();
-      }
-      const next = rootIterator.next();
-      if (!next.done) {
-        const [key, mutableRoot] = next.value;
-        const finished = mutableRoot.finished!;
-        persistentRootsByKey!.set(key, finished);
-        if (finished.filteredCount > 0)
-          measuredRoots = measuredRoots!.insertOrReplace(finished);
-        pendingUnits -= 1;
-        return false;
-      }
-      root = finishRoot();
-      return true;
     },
     finish() {
       assertActive();
@@ -1951,9 +2030,6 @@ export function createGroupIndexBuildDraft<
       activeChildIterator = undefined;
       activeChildrenByKey = undefined;
       activeMeasuredChildren = undefined;
-      rootIterator = undefined;
-      persistentRootsByKey = undefined;
-      measuredRoots = undefined;
       root = undefined;
     },
   };
