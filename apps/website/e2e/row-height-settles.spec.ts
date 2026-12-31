@@ -111,3 +111,56 @@ test("cells that fill their row, and fractional wrapped lines, settle", async ({
   expect(wrapped).toBeGreaterThan(single);
   expect(wrapped).toBeLessThan(200);
 });
+
+/**
+ * The end of a transition asks for a measurement (late-layout.ts), so a
+ * measurement that started one would ask for the next, for as long as the page
+ * is open. Contents sized from their cell in container units would do that:
+ * the trial layout changes their computed height.
+ */
+test("measuring a row starts no transition in what fills its cell", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const counted = window as unknown as { started: number };
+    counted.started = 0;
+    document.addEventListener("transitionrun", (event) => {
+      if ((event.target as Element).closest("[data-pretable-row]"))
+        counted.started += 1;
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = `
+        [data-pretable-cell] { container-type: size }
+        [data-filled] { height: 100cqh !important; transition: height 50ms }`;
+      document.head.append(style);
+    });
+  });
+  await page.goto("/fixtures/row-height-settle");
+  await waitForGridReady(page);
+  const started = () =>
+    page.evaluate(() => {
+      const counted = window as unknown as { started: number };
+      const seen = counted.started;
+      counted.started = 0;
+      return seen;
+    });
+  // A fresh measurement, asked for the way a finished transition asks.
+  await page.waitForTimeout(500);
+  await started();
+  await page
+    .locator('[data-pretable-row-id="filled"] [data-filled]')
+    .first()
+    .evaluate((box) =>
+      box.dispatchEvent(
+        new TransitionEvent("transitionend", {
+          bubbles: true,
+          propertyName: "height",
+        }),
+      ),
+    );
+  await page.waitForTimeout(500);
+  expect(await started()).toBe(0);
+  expect(await heightsOverFrames(page, "filled")).toHaveLength(1);
+});

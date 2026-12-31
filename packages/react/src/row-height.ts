@@ -96,17 +96,39 @@ function measureCellContentHeight(cell: HTMLElement): number {
  * the row's flex box, which would otherwise stretch them straight back.
  */
 function measureUnstretchedCellHeights(cells: HTMLElement[]): number[] {
-  const styles = cells.map((cell) => cell.style.cssText);
+  // The trial layout must start no transition, in a cell or in what fills it.
+  // One would hold the old size through the measurement, and its end would ask
+  // for the next measurement, without end (see observeLateLayout).
+  const elements = cells.flatMap((cell) => [
+    cell,
+    ...cell.querySelectorAll<HTMLElement | SVGElement>("*"),
+  ]);
+  const styles = elements.map((element) =>
+    element.hasAttribute("style") ? element.style.cssText : null,
+  );
+  const restore = (index: number) => {
+    const element = elements[index]!;
+    element.style.cssText = styles[index] ?? "";
+    if (styles[index] === null) element.removeAttribute("style");
+  };
+  const still = (element: HTMLElement | SVGElement) =>
+    element.style.setProperty("transition", "none", "important");
   try {
+    elements.forEach(still);
     for (const cell of cells) {
       cell.style.setProperty("height", "auto", "important");
       cell.style.setProperty("align-self", "flex-start", "important");
     }
     return cells.map(measureCellContentHeight);
   } finally {
-    cells.forEach((cell, index) => {
-      cell.style.cssText = styles[index]!;
+    // The sizes have to be back, in a style pass of their own, before
+    // transitions are, or going back would start the same ones.
+    elements.forEach((element, index) => {
+      restore(index);
+      still(element);
     });
+    cells[0]?.getBoundingClientRect();
+    elements.forEach((_, index) => restore(index));
   }
 }
 
