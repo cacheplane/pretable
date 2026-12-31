@@ -9,7 +9,7 @@ const usd = new Intl.NumberFormat("en-US", {
 });
 
 export const columns: PretableColumn<Trade>[] = [
-  { id: "symbol", header: "Symbol", widthPx: 90 },
+  { id: "symbol", header: "Symbol", widthPx: 100 },
   { id: "side", header: "Side", type: "enum", widthPx: 80 },
   { id: "desk", header: "Desk", type: "enum", widthPx: 100 },
   { id: "quantity", header: "Qty", type: "number", widthPx: 90 },

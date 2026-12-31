@@ -12,7 +12,7 @@ const usd = new Intl.NumberFormat("en-US", {
 // below rather than by the column declarations, so nothing here needs the
 // helper's literal column-id tuple.
 export const columns: PretableColumn<Instrument>[] = [
-  { id: "symbol", header: "Symbol", widthPx: 90, minWidthPx: 60 },
+  { id: "symbol", header: "Symbol", widthPx: 100, minWidthPx: 60 },
   { id: "name", header: "Name", widthPx: 160 },
   { id: "sector", header: "Sector", widthPx: 120 },
   {

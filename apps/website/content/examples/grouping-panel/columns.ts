@@ -30,6 +30,7 @@ export const columns: PretableColumn<Position>[] = [
     id: "marketValue",
     header: "Market value",
     type: "number",
+    widthPx: 160,
     aggregate: "sum",
     format: ({ value }) => usd.format(value as number),
     formatAggregate: ({ value }) =>

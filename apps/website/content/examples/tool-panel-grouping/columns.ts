@@ -15,7 +15,7 @@ const count = new Intl.NumberFormat("en-US");
 // `Default (None)` — the difference between "the prop's choice" and "an
 // override" is the thing the pane makes visible.
 export const columns: PretableColumn<Holding>[] = [
-  { id: "symbol", header: "Symbol", widthPx: 90 },
+  { id: "symbol", header: "Symbol", widthPx: 120 },
   { id: "desk", header: "Desk", type: "enum", widthPx: 110 },
   { id: "sector", header: "Sector", type: "enum", widthPx: 120 },
   {
@@ -34,7 +34,7 @@ export const columns: PretableColumn<Holding>[] = [
     id: "marketValue",
     header: "Market value",
     type: "number",
-    widthPx: 120,
+    widthPx: 150,
     aggregate: "sum",
     format: ({ value }) => usd.format(value as number),
     formatAggregate: ({ value }) =>

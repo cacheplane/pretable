@@ -15,7 +15,7 @@ export const columns: PretableColumn<Trade>[] = [
   { id: "id", header: "ID", pinned: "left", widthPx: 80 },
   { id: "time", header: "Time", widthPx: 110 },
   { id: "account", header: "Account", widthPx: 120 },
-  { id: "symbol", header: "Symbol", widthPx: 90 },
+  { id: "symbol", header: "Symbol", widthPx: 100 },
   { id: "side", header: "Side", widthPx: 80 },
   { id: "quantity", header: "Qty", type: "number", widthPx: 90 },
   {
