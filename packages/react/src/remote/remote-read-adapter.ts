@@ -22,6 +22,7 @@ import {
   prepareSuccessor,
   RemoteGeometry,
 } from "./remote-geometry";
+import { observeLateLayout } from "../late-layout";
 import { measureRenderedRowHeight } from "../row-height";
 
 const DOM_CEILING = 8_000_000;
@@ -582,6 +583,20 @@ function bindViewport<TRow extends object, TColumns>(
         })
       : undefined;
   observer?.observe(viewport);
+  const stopLateLayout = observeLateLayout(
+    viewport,
+    () => {
+      if (layout) measure(layout.getState());
+    },
+    () => {
+      if (disposed || !layout) return;
+      clearTimeout(timer);
+      timer = undefined;
+      if (!mutate(() => layout!.invalidateMeasurements())) return;
+      if (layout.getState().snapshot === options.snapshot) paint();
+      else prepare();
+    },
+  );
   let capacity = view?.capacity;
   const unsubscribe =
     view || refused
@@ -617,6 +632,7 @@ function bindViewport<TRow extends object, TColumns>(
     dispose() {
       disposed = true;
       observer?.disconnect();
+      stopLateLayout();
       viewport.removeEventListener("scroll", scroll);
       viewport.removeEventListener("wheel", wheel);
       viewport.removeEventListener("keydown", key);

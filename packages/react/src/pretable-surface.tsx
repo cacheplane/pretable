@@ -17,6 +17,7 @@ import {
   useLayoutEffect,
   useId,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -120,6 +121,7 @@ import type { PretableRejectedWrites } from "./rejected-write";
 import { defaultMessages, eligibilityLabels } from "./messages";
 import { computeColumnDropTarget } from "./column-drag-geometry";
 import { cellAddressFromElement } from "./marquee-drag";
+import { observeLateLayout } from "./late-layout";
 import { measureRenderedRowHeight } from "./row-height";
 import {
   mergeModelPresentationColumnsForTesting,
@@ -2920,6 +2922,8 @@ function LocalSurface<
   // label resolver, neither of which exists yet at this point in the
   // component.
   const measuredRowKeysRef = useRef<Record<string, string>>({});
+  // Re-runs the measurement effect after layout moved without a render.
+  const [, remeasure] = useReducer((count: number) => count + 1, 0);
   const rowNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const cellNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const columnMenuButtonNodesRef = useRef<Map<string, HTMLButtonElement>>(
@@ -7334,6 +7338,21 @@ function LocalSurface<
           : new ResizeObserver(resize);
       observer?.observe(node);
       resize();
+      const stopLateLayout = observeLateLayout(
+        node,
+        (targets) => {
+          const keys = { ...measuredRowKeysRef.current };
+          for (const [renderId, row] of rowNodesRef.current)
+            for (const target of targets)
+              if (row.contains(target)) delete keys[renderId];
+          measuredRowKeysRef.current = keys;
+          remeasure();
+        },
+        () => {
+          measuredRowKeysRef.current = {};
+          remeasure();
+        },
+      );
       const { scrollTop, scrollLeft } =
         surfaceContextRef.current.snapshot.viewport;
       node.scrollTop = scrollTop;
@@ -7341,6 +7360,7 @@ function LocalSurface<
         logical && node.matches(":dir(rtl)") ? -scrollLeft : scrollLeft;
       detachViewport.current = () => {
         observer?.disconnect();
+        stopLateLayout();
         node.removeEventListener("paste", onPaste);
         pasteTokenRef.current += 1;
       };
