@@ -141,7 +141,7 @@ export default function ComparePage() {
       <Section id="features">
         <SectionHeading
           align="left"
-          lede="The free edition of each package, which is what our bench runs."
+          lede="The free edition of each package."
           title="What each grid includes"
         />
         <GridTable
