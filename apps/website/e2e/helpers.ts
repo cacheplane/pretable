@@ -453,13 +453,6 @@ export async function revealHeaderButtons(page: Page, scope: string) {
       ),
     )
     .toBe(true);
-  // The site gives reduced motion a one-frame transition on everything.
-  await page.evaluate(
-    () =>
-      new Promise((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done)),
-      ),
-  );
 }
 
 /**

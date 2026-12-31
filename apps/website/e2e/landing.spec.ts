@@ -113,6 +113,21 @@ test("an unknown address says so and links home", async ({ page }) => {
   );
 });
 
+test("reduced motion applies a new column width at once", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/streaming");
+  const cell = page.locator("[data-demo-stage] [data-pretable-cell]").first();
+  await expect(cell).toBeVisible();
+  // A grid sets a column's width and measures its rows in the same task. If the
+  // width lags, it keeps heights for text wrapped at the old one.
+  const drawn = await cell.evaluate((node: HTMLElement) => {
+    node.getBoundingClientRect();
+    node.style.width = "300px";
+    return node.getBoundingClientRect().width;
+  });
+  expect(drawn).toBe(300);
+});
+
 for (const [path, count] of [
   ["/agents", 5],
   ["/streaming", 6],
