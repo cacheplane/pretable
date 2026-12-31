@@ -124,9 +124,10 @@ const RUNTIME_VARS = new Set([
  *   for the two buttons, built from `-target-width`, `-target-gap` and
  *   `-target-grow`, which a coarse pointer and a narrow column change. The
  *   `-first-slot`, `-slot-shift`, `-control-space`, `-controls-shown`,
- *   `-target-slack`, `-trailing-space`, `-leading-space`, `-physical-rtl`,
- *   `-trailing-padding` and `-label-wrap` names work out where the pair goes on
- *   an end-aligned column and what a label gives up for it.
+ *   `-target-slack`, `-trailing-space`, `-missing-rule`, `-leading-padding`,
+ *   `-trailing-padding`, `-arrow-width`, `-arrow-min` and `-label-wrap` names
+ *   work out where the pair goes on an end-aligned column and what a label and
+ *   its arrow give up for it.
  *
  * Exempting a name from the `:root` check does NOT exempt it from resolving:
  * the loop below demands grid.css declare each of these itself, so a typo'd or
@@ -146,8 +147,10 @@ const ELEMENT_SCOPED_VARS = new Set([
   "--pretable-header-target-gap",
   "--pretable-header-target-slack",
   "--pretable-header-trailing-space",
-  "--pretable-header-leading-space",
-  "--pretable-header-physical-rtl",
+  "--pretable-header-missing-rule",
+  "--pretable-header-leading-padding",
+  "--pretable-header-arrow-width",
+  "--pretable-header-arrow-min",
   "--pretable-header-trailing-padding",
 ]);
 
