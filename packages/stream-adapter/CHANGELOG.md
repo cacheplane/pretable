@@ -1,5 +1,9 @@
 # @pretable/stream-adapter
 
+## 0.38.3
+
+No changes in this release.
+
 ## 0.38.2
 
 No changes in this release.
