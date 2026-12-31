@@ -3842,6 +3842,17 @@
       2 * var(--pretable-header-target-width)
     );
   }
+  /* On a fine pointer the menu's hit area is its 18px glyph, which sits at the
+     trailing end of its target. The rest is free for a label before it. */
+  :where(
+    [data-pretable-header-cell]:has(
+      + [data-pretable-header-overlays] > [data-pretable-column-menu-slot]
+    )
+  ) {
+    --pretable-header-target-slack: calc(
+      var(--pretable-header-target-width) - 18px
+    );
+  }
   /* Only while a button shows, on the same triggers that reveal one, so at
      rest a long label keeps the whole column and may still wrap. */
   :where(
@@ -3861,21 +3872,62 @@
   }
   @media (pointer: coarse) {
     :where([data-pretable-header-cell]) {
+      --pretable-header-target-slack: 0px;
       --pretable-header-controls-shown: var(--pretable-header-control-space);
       --pretable-header-label-wrap: nowrap;
     }
   }
-  /* Capped at the column, because padding wider than the box would grow the
-     header cell over its neighbour. */
+  /* In physical columns of right-to-left text an end-aligned label has the
+     buttons on its start side, but at the trailing edge, so it clears the gap
+     as well. The nearest dir attribute decides; not :dir(), which some bundlers
+     rewrite into a language selector. */
+  :where([dir="rtl"]) {
+    --pretable-header-physical-rtl: 1;
+  }
+  :where([dir="ltr"], [data-pretable-inline-table]) {
+    --pretable-header-physical-rtl: 0;
+  }
   :where([data-pretable-header-cell][data-pretable-column-align="end"]) {
+    --pretable-header-leading-space: calc(
+      var(--pretable-header-trailing-space, 0px) *
+        var(--pretable-header-physical-rtl, 0)
+    );
+    /* Capped at the column, because padding wider than the box would grow the
+       header cell over its neighbour. */
     padding-inline-start: min(
-      var(--pretable-header-controls-shown, var(--pretable-cell-padding-x)),
+      var(--pretable-header-leading-space) +
+        var(
+          --pretable-header-controls-shown,
+          var(--pretable-cell-padding-x) - var(--pretable-header-leading-space)
+        ),
       var(--pretable-column-width, 100vw) - var(--pretable-cell-padding-x) - 1px
     );
   }
   /* The buttons are on the right of physical columns in either direction. The
-     label may run up to the first DRAWN button: the 6px its hit area reaches
-     past that are worth more here as text than as an ellipsis. */
+     room is the gap and the hit areas, not the drawn buttons: a tap on any of
+     the label sorts. */
+  :where(
+    [data-pretable-header-cell]:has(
+      + [data-pretable-header-overlays]
+        > :is(
+          [data-pretable-filter-funnel-slot],
+          [data-pretable-column-menu-slot]
+        )
+    )
+  ) {
+    --pretable-header-trailing-space: calc(
+      var(--pretable-header-target-gap) -
+        var(--pretable-header-target-slack, 0px)
+    );
+    --pretable-header-trailing-padding: min(
+      var(--pretable-header-trailing-space) +
+        var(
+          --pretable-header-controls-shown,
+          var(--pretable-cell-padding-x) - var(--pretable-header-trailing-space)
+        ),
+      var(--pretable-column-width) - var(--pretable-cell-padding-x) - 1px
+    );
+  }
   :where(
     [data-pretable-header-cell]:not([data-pretable-column-align="end"]):has(
         + [data-pretable-header-overlays]
@@ -3885,15 +3937,6 @@
           )
       )
   ) {
-    --pretable-header-trailing-padding: min(
-      var(--pretable-header-target-gap) - 6px +
-        var(
-          --pretable-header-controls-shown,
-          var(--pretable-cell-padding-x) - var(--pretable-header-target-gap) +
-            6px
-        ),
-      var(--pretable-column-width) - var(--pretable-cell-padding-x) - 1px
-    );
     padding-right: var(--pretable-header-trailing-padding);
   }
   :where(
@@ -3909,11 +3952,15 @@
     padding-right: var(--pretable-cell-padding-x);
     padding-left: var(--pretable-header-trailing-padding);
   }
-  /* The default header's label and its arrow; a custom header owns its own. */
+  /* The default header's label and its arrow; a custom header owns its own.
+     A column with no room left keeps a 1px content box, because of the cap
+     above. The max size drops the label there, where that pixel would be a
+     sliver of a letter under a button, and is no limit in any wider box. */
   :where(
     [data-pretable-header-cell] > span:first-child:has(+ strong:last-child)
   ) {
     min-inline-size: 0;
+    max-inline-size: calc((100% - 1px) * 9999);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: var(--pretable-header-label-wrap, normal);

@@ -2,8 +2,10 @@ import { devices, expect, test, type Page } from "@playwright/test";
 
 import {
   endAlignedHeaders,
+  expectClearHitAreas,
   expectClearLabels,
   headerRuns,
+  LABEL_TARGET_GRIDS,
   revealHeaderButtons,
   waitForGridReady,
 } from "./helpers";
@@ -48,17 +50,15 @@ async function expectNarrowHeaders(
     expect(width("filter"), where).toBeGreaterThanOrEqual(smallest.filter);
     expect(width("menu"), where).toBeGreaterThanOrEqual(smallest.menu);
     expect(width("resize"), where).toBeGreaterThanOrEqual(smallest.resize);
-    // No button is over any of the label that paints. A trailing one's hit area
-    // reaches 6px past its drawn box, which a label may use. At 40px no more
-    // than the label's one-pixel clip box is left.
-    const reach = id === "qty" || id === "tiny" ? 1 : 7;
-    if (label.right - label.left > 1.5)
+    // No hit area is over any of the label that paints. A run's leading edge is
+    // rounded out by up to a pixel.
+    if (label.right > label.left)
       for (const run of runs)
         if (run.owner === "filter" || run.owner === "menu")
           expect(
             Math.min(run.to, label.right) - Math.max(run.from, label.left),
             where,
-          ).toBeLessThanOrEqual(reach);
+          ).toBeLessThanOrEqual(1);
   }
 }
 
@@ -186,6 +186,21 @@ test.describe("with a mouse", () => {
       expect(shown.label.left).toBe(rest.label.left);
     }
   });
+
+  for (const dir of ["ltr", "rtl"])
+    test(`no label runs under a hit area, ${dir}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.goto("/fixtures/header-label-targets");
+      await waitForGridReady(page, "#w208-both");
+      await page.evaluate((d) => (document.documentElement.dir = d), dir);
+      for (const { width, buttons } of LABEL_TARGET_GRIDS) {
+        const scope = `#w${width}-${buttons}`;
+        await revealHeaderButtons(page, scope);
+        await expectClearHitAreas(page, scope, (owner) =>
+          owner === "menu" || (buttons === "both" && width === 40) ? 18 : 24,
+        );
+      }
+    });
 
   test("a start-aligned header does not move", async ({ page }) => {
     await open(page);

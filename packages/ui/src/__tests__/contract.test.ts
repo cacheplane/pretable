@@ -124,6 +124,7 @@ const RUNTIME_VARS = new Set([
  *   for the two buttons, built from `-target-width`, `-target-gap` and
  *   `-target-grow`, which a coarse pointer and a narrow column change. The
  *   `-first-slot`, `-slot-shift`, `-control-space`, `-controls-shown`,
+ *   `-target-slack`, `-trailing-space`, `-leading-space`, `-physical-rtl`,
  *   `-trailing-padding` and `-label-wrap` names work out where the pair goes on
  *   an end-aligned column and what a label gives up for it.
  *
@@ -143,6 +144,10 @@ const ELEMENT_SCOPED_VARS = new Set([
   "--pretable-header-target-grow",
   "--pretable-header-target-width",
   "--pretable-header-target-gap",
+  "--pretable-header-target-slack",
+  "--pretable-header-trailing-space",
+  "--pretable-header-leading-space",
+  "--pretable-header-physical-rtl",
   "--pretable-header-trailing-padding",
 ]);
 
