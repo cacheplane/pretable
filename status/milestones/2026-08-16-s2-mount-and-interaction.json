@@ -19,6 +19,7 @@
   },
   "title": "S2 mount and interaction: pretable's scroll lead does not carry to interactions",
   "date": "2026-08-16",
+  "muiPagination": "MUI X Data Grid Community pages its rows and shows at most 100 on a page. apps/bench/src/mui-adapter.tsx sets no page size, so MUI ran at that maximum: it was given all 3,000 rows and sorted and filtered them, but laid out and displayed one page of at most 100, while the other three grids had every matching row in one scroll area.",
   "treeCommit": "87a78295",
   "scenarioId": "S2",
   "scale": "hypothesis",

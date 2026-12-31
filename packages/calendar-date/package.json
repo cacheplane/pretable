@@ -2,7 +2,7 @@
   "name": "@pretable-internal/calendar-date",
   "version": "0.0.0",
   "private": true,
-  "description": "Internal strict calendar-date primitives for Pretable.",
+  "description": "Internal strict calendar-date primitives for pretable.",
   "license": "MIT",
   "type": "module",
   "files": [

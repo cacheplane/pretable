@@ -136,6 +136,34 @@ it("fills every cell of the /compare feature table", () => {
   }
 });
 
+it("dates the /compare feature table and states the free editions' limits", () => {
+  render(<ComparePage />);
+  const table = screen.getByRole("table", { name: "Features of four grids" });
+  expect(
+    table.closest("figure")!.querySelector("figcaption"),
+  ).toHaveTextContent(
+    "AG Grid 37, MUI X Data Grid 9 and TanStack Table 9, December 2026.",
+  );
+  const cells = (heading: string) =>
+    within(within(table).getByRole("row", { name: new RegExp(`^${heading}`) }))
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent);
+
+  const [, agDrawing, muiDrawing] = cells("Drawing only what is visible");
+  expect(agDrawing).toContain(
+    "Columns that set the row height are always drawn",
+  );
+  expect(muiDrawing).toContain("up to 100 rows to a page");
+
+  const paid = /Paid plan|Pro plan/;
+  const paidIn = (heading: string) =>
+    cells(heading).map((cell) => paid.test(cell!));
+  // Columns: pretable, AG Grid, MUI X, TanStack.
+  expect(paidIn("Sorting and filtering")).toEqual([false, false, true, false]);
+  expect(paidIn("Pinned columns")).toEqual([false, false, true, false]);
+  expect(paidIn("Row grouping and totals")).toEqual([false, true, true, false]);
+});
+
 it("keeps the brand descriptor in step with the brand page", () => {
   const brand = LANDING_PAGE_DESCRIPTORS.find(
     ({ canonicalPath }) => canonicalPath === "/brand",

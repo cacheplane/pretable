@@ -34,9 +34,13 @@ export function cellContentRange(cell: HTMLElement) {
  * and clipped.
  *
  * A DOM `Range` over the cell's contents measures the rendered content extent
- * (text nodes and elements alike) regardless of the stretched box, which makes
- * the measurement idempotent. We add the cell's own vertical padding/border to
- * recover the padding-box height that `scrollHeight` used to (correctly) include.
+ * (text nodes and elements alike) rather than the stretched box. We add the
+ * cell's own vertical padding/border to recover the padding-box height that
+ * `scrollHeight` used to (correctly) include.
+ *
+ * The Range alone is NOT idempotent: a child that fills the cell (an editor, a
+ * renderer with `height: 100%`) reports the applied height through it. See
+ * {@link measureUnstretchedCellHeights}.
  *
  * jsdom has no layout engine, so `getBoundingClientRect()` returns zero there;
  * we fall back to `scrollHeight` so non-DOM unit tests keep their behavior.
@@ -57,8 +61,7 @@ function measureCellContentHeight(cell: HTMLElement): number {
     parsePxLength(style.borderTopWidth) +
     parsePxLength(style.borderBottomWidth);
 
-  // Measure the intrinsic content extent with a Range — independent of the
-  // cell's flex-stretched box height, so the result is idempotent. We must NOT
+  // Measure the content extent with a Range. We must NOT
   // read `scrollHeight` here: a cell stretches to the row height (height:100%),
   // so its scrollHeight reports the applied row height back and feeds into a
   // measurement loop that, under frequent re-renders, never settles. An empty
@@ -75,6 +78,58 @@ function measureCellContentHeight(cell: HTMLElement): number {
   }
 
   return content + padding + border;
+}
+
+/**
+ * Cell heights with nothing for their contents to stretch to.
+ *
+ * A child that fills its cell makes the content extent equal the APPLIED
+ * height. If its text then paints even a fraction of a pixel past the box (a
+ * line height shorter than the font's glyphs, or an engine rounding
+ * `line-height: normal`), the extent is always the applied height plus that
+ * overflow. Each measurement grows the row, each growth changes the applied
+ * height, and the page hangs. Which fonts trigger it is up to the consumer, so
+ * the applied height has to come out of the answer entirely.
+ *
+ * `height: auto` gives percentage heights and flex growth nothing definite to
+ * resolve against. `align-self` is for pinned cells: they are in-flow items of
+ * the row's flex box, which would otherwise stretch them straight back.
+ */
+function measureUnstretchedCellHeights(cells: HTMLElement[]): number[] {
+  // The trial layout must start no transition, in a cell or in what fills it.
+  // One would hold the old size through the measurement, and its end would ask
+  // for the next measurement, without end (see observeLateLayout).
+  const elements = cells.flatMap((cell) => [
+    cell,
+    ...cell.querySelectorAll<HTMLElement | SVGElement>("*"),
+  ]);
+  const styles = elements.map((element) =>
+    element.hasAttribute("style") ? element.style.cssText : null,
+  );
+  const restore = (index: number) => {
+    const element = elements[index]!;
+    element.style.cssText = styles[index] ?? "";
+    if (styles[index] === null) element.removeAttribute("style");
+  };
+  const still = (element: HTMLElement | SVGElement) =>
+    element.style.setProperty("transition", "none", "important");
+  try {
+    elements.forEach(still);
+    for (const cell of cells) {
+      cell.style.setProperty("height", "auto", "important");
+      cell.style.setProperty("align-self", "flex-start", "important");
+    }
+    return cells.map(measureCellContentHeight);
+  } finally {
+    // The sizes have to be back, in a style pass of their own, before
+    // transitions are, or going back would start the same ones.
+    elements.forEach((element, index) => {
+      restore(index);
+      still(element);
+    });
+    cells[0]?.getBoundingClientRect();
+    elements.forEach((_, index) => restore(index));
+  }
 }
 
 /**
@@ -113,15 +168,44 @@ export function measureRenderedRowHeight(
   const measuredCells = [
     ...row.querySelectorAll<HTMLElement>("[data-pretable-cell]"),
   ];
-  const contentHeight = Math.max(
-    0,
-    ...measuredCells
-      .map((cell) => measureCellContentHeight(cell))
-      .filter(Number.isFinite),
-  );
+  const heights = measuredCells.map(measureCellContentHeight);
+  const toRowHeight = (cellHeights: number[]) =>
+    Math.max(
+      minRowHeight,
+      Math.ceil(
+        Math.max(0, ...cellHeights.filter(Number.isFinite)) +
+          verticalPadding +
+          borderHeight,
+      ),
+    );
+  const measured = toRowHeight(heights);
 
-  return Math.max(
-    minRowHeight,
-    Math.ceil(contentHeight + verticalPadding + borderHeight),
+  // Every surface writes the applied height inline.
+  const applied = parsePxLength(row.style.height);
+  if (!(applied > 0) || measured < applied) return measured;
+  if (measured === applied && applied <= minRowHeight) return measured;
+  // The row would keep its height or grow. If a cell that says so is filled by
+  // an element, it may only be repeating the applied height, so it is measured
+  // again with nothing to fill. Text has the same height in any box, and
+  // contents that stop short of the row are not filling it: neither pays for
+  // the second layout.
+  const suspects = measuredCells.flatMap((cell, index) =>
+    cell.childElementCount > 0 &&
+    heights[index]! + verticalPadding + borderHeight > applied - 0.05
+      ? [index]
+      : [],
   );
+  if (suspects.length === 0) return measured;
+  const unstretched = measureUnstretchedCellHeights(
+    suspects.map((index) => measuredCells[index]!),
+  );
+  suspects.forEach((index, position) => {
+    heights[index] = unstretched[position]!;
+  });
+  const settled = toRowHeight(heights);
+  // An open editor gives up room to its error, so it fits a row shorter than
+  // its unstretched height. The row does not move under it.
+  return row.querySelector("[data-pretable-edit-status]")
+    ? Math.max(applied, settled)
+    : settled;
 }

@@ -2,6 +2,7 @@ import { resolveColumnAlign } from "../column-align";
 import { useRemoteScrollMirror } from "./use-remote-scroll-mirror";
 import { RemoteSummaries } from "./remote-summaries";
 import { RemoteExport } from "./remote-export";
+import { forwardClipboardEvent } from "../forward-clipboard-event";
 import { useRemoteTransfer } from "./use-remote-transfer";
 import type { PretableCsvFile } from "../csv";
 import type {
@@ -11,6 +12,7 @@ import type {
 import {
   createElement,
   Fragment,
+  useEffect,
   useMemo,
   useState,
   useRef,
@@ -248,6 +250,7 @@ function RemoteView<
     nav.focused,
     options.saveFile,
   );
+  useEffect(() => forwardClipboardEvent(viewportRef.current!, "copy"), []);
   const ready = snapshot.status.state === "ready";
   const denied =
     snapshot.status.state === "error" &&

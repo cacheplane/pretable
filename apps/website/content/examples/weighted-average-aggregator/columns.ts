@@ -67,6 +67,7 @@ export const columns = [
   column.accessor("vwap", (row) => row.price, {
     type: "number",
     header: "VWAP (wtd by shares)",
+    widthPx: 240,
     aggregate: weightedAveragePrice,
     format: () => "—",
     formatAggregate: ({ value }) =>

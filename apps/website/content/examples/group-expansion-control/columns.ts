@@ -28,7 +28,7 @@ export const columns: PretableColumn<Position>[] = [
     header: "Market value",
     type: "number",
     flex: 1,
-    minWidthPx: 140,
+    minWidthPx: 160,
     aggregate: "sum",
     format: ({ value }) => usd.format(value as number),
     formatAggregate: ({ value }) =>

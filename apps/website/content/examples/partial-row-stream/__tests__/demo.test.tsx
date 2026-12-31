@@ -1,22 +1,23 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Demo from "../demo";
 import { FIRST_REPLY, INTERVAL_MS, SECOND_REPLY } from "../scripted-partials";
+import { holdFrames } from "./frames";
 
 // Both scripted replies advance one character per INTERVAL_MS; give the
-// longer of the two enough ticks to fully land, plus a little slack for
-// the RAF-batched flush that follows the final partial.
+// longer of the two enough ticks to fully land, plus the sleep that follows
+// its final partial.
 const FULL_DURATION_MS =
   Math.max(FIRST_REPLY.length, SECOND_REPLY.length) * INTERVAL_MS + INTERVAL_MS;
 
 describe("partial-row-stream demo", () => {
+  let frames: ReturnType<typeof holdFrames>;
   beforeEach(() => {
-    vi.useFakeTimers();
+    frames = holdFrames();
   });
   afterEach(() => {
-    vi.useRealTimers();
+    frames.release();
     vi.restoreAllMocks();
   });
 
@@ -29,9 +30,14 @@ describe("partial-row-stream demo", () => {
     // only the header row and msg-1 exist at first paint.
     expect(screen.getAllByRole("row")).toHaveLength(2);
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(FULL_DURATION_MS);
-    });
+    const cells = () =>
+      screen.getAllByRole("gridcell").map((cell) => cell.textContent ?? "");
+    // Part way, both rows hold the same length of their own text.
+    await frames.play(INTERVAL_MS * 9);
+    expect(cells()).toContain(FIRST_REPLY.slice(0, 10));
+    expect(cells()).toContain(SECOND_REPLY.slice(0, 10));
+
+    await frames.play(FULL_DURATION_MS);
 
     // "msg-2" now exists: createRow built it from its first partial after
     // onIssue reported the unknown target.
@@ -40,11 +46,8 @@ describe("partial-row-stream demo", () => {
       expect.stringContaining("unknown-update-id"),
     );
 
-    const finalCells = screen
-      .getAllByRole("gridcell")
-      .map((cell) => cell.textContent ?? "");
-    expect(finalCells).toContain(FIRST_REPLY);
-    expect(finalCells).toContain(SECOND_REPLY);
+    expect(cells()).toContain(FIRST_REPLY);
+    expect(cells()).toContain(SECOND_REPLY);
 
     warnSpy.mockRestore();
   });
@@ -54,21 +57,17 @@ describe("partial-row-stream demo", () => {
     render(<Demo />);
     const text = () =>
       screen.getAllByRole("gridcell").map((cell) => cell.textContent ?? "");
-    const advance = (ms: number) =>
-      act(async () => {
-        await vi.advanceTimersByTimeAsync(ms);
-      });
 
-    await advance(INTERVAL_MS * 5);
+    await frames.play(INTERVAL_MS * 5);
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    await advance(INTERVAL_MS * 2);
+    await frames.play(INTERVAL_MS * 2);
     const paused = text();
     expect(paused).not.toContain(FIRST_REPLY);
-    await advance(FULL_DURATION_MS);
+    await frames.play(FULL_DURATION_MS);
     expect(text()).toEqual(paused);
 
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-    await advance(FULL_DURATION_MS);
+    await frames.play(FULL_DURATION_MS);
     expect(text()).toContain(FIRST_REPLY);
     expect(screen.getByRole("button", { name: "Play again" })).toBeTruthy();
   });
@@ -77,14 +76,11 @@ describe("partial-row-stream demo", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     render(<Demo />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2);
-    });
+    await frames.play(INTERVAL_MS * 2);
     const text = screen
       .getAllByRole("gridcell")
       .map((cell) => cell.textContent ?? "");
     expect(text).toContain(FIRST_REPLY);
     expect(text).toContain(SECOND_REPLY);
-    vi.unstubAllGlobals();
   });
 });

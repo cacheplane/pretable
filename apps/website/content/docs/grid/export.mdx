@@ -141,10 +141,10 @@ the filter](/docs/server-data/remote-grouped#download-orders-you-havent-opened).
 
 ## The file tells you what it could not contain
 
-Every mainstream grid ships a partial file silently. AG Grid drops server-side
-stub rows on a branch whose own comment says so, with no counter and no log.
-MUI's lazy-loading path emits one blank row per skeleton, so the row count looks
-right while the data is gone. Neither tells the person who clicked the button.
+A grid can ship a partial file silently. With its server-side row model, AG Grid
+37 skips the rows that have not loaded, with no counter and no log. With lazy
+loading, MUI X Data Grid 9 writes one blank row for each row it has not fetched,
+so the row count looks right while the data is missing. Neither tells the person who clicked the button.
 
 `serializeCsv` returns `omissions`, a list of reasons the file is short, each
 carrying its own evidence.
@@ -184,7 +184,7 @@ and is not: a row is `Record<string, unknown>`, so a string from an API sits
 happily in a column declared `number`, and its formula ships unescaped. Gating
 on the leading character instead has the opposite failure: it corrupts negative
 numbers, which is a shipped bug in Jira (`-1000` exported as `'-1000` across
-9.9.0–9.12.2) and is live in MUI X today.
+9.9.0–9.12.2) and is the default in MUI X Data Grid 9.
 
 ```ts
 serializeCsv({

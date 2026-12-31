@@ -60,6 +60,7 @@ function Grid({
           <div
             key={value.presentationKey}
             data-pretable-remote-index={index}
+            data-pretable-row=""
             style={{ top: rowTop(top), height, padding: 0, border: 0 }}
           >
             <span data-pretable-cell="">{value.slot.kind}</span>
@@ -128,6 +129,51 @@ it("measures only visible business rows, anchors width changes and releases the 
   expect(model.getDiagnostics().measurements).toBe(0);
   model.dispose();
   other.model.dispose();
+});
+
+it("measures again when a transition or a font moves layout after the commit", async () => {
+  const { model, query } = fixture(false, 100);
+  await model.setQuery(query);
+  const fonts = Object.assign(new EventTarget(), {
+    status: "loaded",
+    ready: Promise.resolve(),
+  });
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: fonts,
+  });
+  try {
+    let contentHeight = 40;
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.parentElement?.dataset.pretableRemoteIndex === "0"
+          ? contentHeight
+          : 20;
+      },
+    );
+    const view = render(<Grid model={model} />);
+    const row = () =>
+      view.container.querySelector<HTMLElement>(
+        '[data-pretable-remote-index="0"]',
+      )!;
+    await waitFor(() => expect(row().style.height).toBe("40px"));
+    contentHeight = 60;
+    row().firstElementChild!.dispatchEvent(
+      Object.assign(new Event("transitionend", { bubbles: true }), {
+        propertyName: "width",
+      }),
+    );
+    await waitFor(() => expect(row().style.height).toBe("60px"));
+    contentHeight = 30;
+    await act(async () => {
+      fonts.dispatchEvent(new Event("loading"));
+      await fonts.ready;
+    });
+    await waitFor(() => expect(row().style.height).toBe("30px"));
+  } finally {
+    Reflect.deleteProperty(document, "fonts");
+    model.dispose();
+  }
 });
 
 it("reduces overscan before refusing the minimum viewport and frees every speculative charge", async () => {

@@ -22,7 +22,11 @@ export interface GridTableProps {
   className?: string;
 }
 
-/** Marks the best value in its row or column: a tint behind ink at weight 600. */
+/**
+ * Marks the best value in its row or column: a tint behind ink at weight 600.
+ * The negative margin keeps its digits in line with unmarked ones, and
+ * GridTable leaves room for the tint at the table's right edge.
+ */
 export function Best({ children }: { children: ReactNode }) {
   return (
     <strong
@@ -76,6 +80,11 @@ export function GridTable({
   className,
 }: GridTableProps) {
   const isNumber = (column: string) => numeric && !textColumns.includes(column);
+  // Room for the tint of a `Best` value where digits meet the table's edge: in
+  // the last column, and in every cell of a stacked row. It pads the unmarked
+  // cells and the heading too, so they stay in line.
+  const edge = (index: number) =>
+    index === columns.length - 1 && isNumber(columns[index]!) && "md:pr-2";
   return (
     <figure className={cx("min-w-0", className)}>
       <table
@@ -104,6 +113,7 @@ export function GridTable({
                       : numeric
                         ? "pl-12"
                         : "pl-6"),
+                  edge(index),
                 )}
                 key={column}
                 role="columnheader"
@@ -136,9 +146,11 @@ export function GridTable({
                     className={cx(
                       "flex items-baseline gap-4 py-1 align-top text-secondary md:table-cell md:py-4",
                       "stacked-label",
-                      numeric && "max-md:justify-between max-md:text-right",
+                      numeric &&
+                        "max-md:justify-between max-md:pr-2 max-md:text-right",
                       number && "tabular-nums md:text-right",
                       numeric && !number ? "md:pl-12" : "md:pl-6",
+                      edge(index + 1),
                     )}
                     data-label={column}
                     key={column}

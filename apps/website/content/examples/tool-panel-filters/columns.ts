@@ -14,7 +14,7 @@ const count = new Intl.NumberFormat("en-US");
 // header funnel and the panel's row get a checklist derived from the rows
 // themselves — the same distinct-value request, from the same row model.
 export const columns: PretableColumn<Holding>[] = [
-  { id: "symbol", header: "Symbol", widthPx: 90 },
+  { id: "symbol", header: "Symbol", widthPx: 100 },
   { id: "desk", header: "Desk", type: "enum", widthPx: 110 },
   { id: "sector", header: "Sector", type: "enum", widthPx: 120 },
   {

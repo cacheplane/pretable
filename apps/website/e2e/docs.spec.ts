@@ -214,3 +214,35 @@ test("phones get one menu and a visible search button", async ({ page }) => {
   await page.getByRole("button", { name: "Search docs" }).click();
   await expect(page.getByRole("dialog").getByRole("combobox")).toBeFocused();
 });
+
+for (const path of [
+  "grid/api-reference",
+  "headless/api-reference",
+  "streaming/api-reference",
+  "grid/components",
+]) {
+  test(`${path} sets every reference table the same way`, async ({ page }) => {
+    await page.goto(`/docs/${path}`, { waitUntil: "domcontentloaded" });
+    const tables = page.locator(".docs-table-reference");
+    await expect(tables.first()).toBeVisible();
+    const columns = await tables.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const left = node.getBoundingClientRect().left;
+        const starts = (parts: string) => [
+          ...new Set(
+            Array.from(node.querySelectorAll(parts), (cell) =>
+              Math.round(cell.getBoundingClientRect().left - left),
+            ),
+          ),
+        ];
+        return {
+          name: starts('[data-part="name"], [data-part="meta"]'),
+          rest: starts('[data-part="type"], [data-part="description"]'),
+        };
+      }),
+    );
+    for (const column of columns) {
+      expect(column).toEqual({ name: [0], rest: [280] });
+    }
+  });
+}

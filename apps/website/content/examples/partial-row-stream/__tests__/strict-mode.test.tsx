@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
-import { StrictMode, act } from "react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Demo from "../demo";
 import { FIRST_REPLY, INTERVAL_MS, SECOND_REPLY } from "../scripted-partials";
+import { holdFrames } from "./frames";
 
 const GROWTH_TICKS = 4;
 
@@ -18,11 +19,12 @@ const GROWTH_TICKS = 4;
  * `useDisposeOnUnmount` from `PartialRowGrid.tsx` must fail this test.
  */
 describe("partial-row-stream under StrictMode", () => {
+  let frames: ReturnType<typeof holdFrames>;
   beforeEach(() => {
-    vi.useFakeTimers();
+    frames = holdFrames();
   });
   afterEach(() => {
-    vi.useRealTimers();
+    frames.release();
   });
 
   it("still seeds, creates and grows its rows when effects are rehearsed", async () => {
@@ -34,9 +36,7 @@ describe("partial-row-stream under StrictMode", () => {
       </StrictMode>,
     );
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(GROWTH_TICKS * INTERVAL_MS);
-    });
+    await frames.play((GROWTH_TICKS - 1) * INTERVAL_MS);
 
     // Header + msg-1 (seeded) + msg-2 (built by createRow). Asserting the rows,
     // not just that it mounted: the failure mode renders a header and no data.

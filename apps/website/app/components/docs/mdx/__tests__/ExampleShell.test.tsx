@@ -301,6 +301,19 @@ describe("ExampleShell", () => {
     );
   });
 
+  // Firefox puts any box that scrolls in the tab order, unlabelled, ahead of
+  // the controls inside it. e2e/example-tab-order.spec.ts walks the real order.
+  it("keeps every scrolling box out of the tab order, for Firefox", () => {
+    const { container } = renderShell({ initial: "code" });
+    const boxes = [
+      ...container.querySelectorAll<HTMLElement>("div[class*='overflow-']"),
+    ].filter((el) => /overflow-(x-)?auto/.test(el.className));
+    expect(boxes.length).toBeGreaterThan(2);
+    for (const box of boxes)
+      if (box.getAttribute("role") !== "tabpanel")
+        expect(box, box.className).toHaveAttribute("tabindex", "-1");
+  });
+
   it("moves view-tab selection with the right arrow key, reaching Code", () => {
     renderShell();
     const preview = screen.getByRole("tab", { name: "Preview" });

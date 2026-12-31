@@ -28,6 +28,7 @@
   },
   "title": "S2 comparative re-baseline: the first like-for-like wrapped-text measurement",
   "date": "2026-08-15",
+  "muiPagination": "MUI X Data Grid Community pages its rows and shows at most 100 on a page. apps/bench/src/mui-adapter.tsx sets no page size, so MUI ran at that maximum: it was given all 3,000 rows but scrolled 100, while the other three grids scrolled 3,000. Its frame times and structural counts describe a 100-row page.",
   "runsetId": "2026-08-15t14-47-09-873z",
   "treeCommit": "f22cf928",
   "scenarioId": "S2",

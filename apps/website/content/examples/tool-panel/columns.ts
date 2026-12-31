@@ -14,7 +14,7 @@ const count = new Intl.NumberFormat("en-US");
 // the first paint — dragging a row across that subgroup boundary (or pressing
 // Shift+Arrow past it) re-pins the column.
 export const columns: PretableColumn<Holding>[] = [
-  { id: "symbol", header: "Symbol", pinned: "left", widthPx: 90 },
+  { id: "symbol", header: "Symbol", pinned: "left", widthPx: 100 },
   { id: "desk", header: "Desk", widthPx: 110 },
   { id: "sector", header: "Sector", widthPx: 120 },
   {

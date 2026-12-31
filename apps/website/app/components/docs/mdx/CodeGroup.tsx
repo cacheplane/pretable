@@ -110,6 +110,8 @@ export function CodeGroup({ children }: { children: ReactNode }) {
       <div
         role="tablist"
         aria-label="Code samples"
+        // Firefox gives a strip that scrolls a tab stop of its own.
+        tabIndex={-1}
         className="flex gap-1 overflow-x-auto p-1.5 font-mono text-[13px]"
       >
         {panels.map((p, i) => (

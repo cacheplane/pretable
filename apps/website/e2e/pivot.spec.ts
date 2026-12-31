@@ -30,7 +30,10 @@ async function checkAlignment(figure: Locator, measures = 1) {
           .slice(1)
           .map((el) => {
             const { left, right } = el.getBoundingClientRect();
-            return { left, right };
+            // Firefox's edges differ between rows by a hundred-thousandth of a
+            // pixel, where Chromium's and WebKit's are equal.
+            const round = (edge: number) => Math.round(edge * 100) / 100;
+            return { left: round(left), right: round(right) };
           }),
       ),
     );

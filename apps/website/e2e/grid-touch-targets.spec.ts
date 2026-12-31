@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { headerRuns, waitForGridReady } from "./helpers";
+import {
+  expectClearHitAreas,
+  headerRuns,
+  LABEL_TARGET_GRIDS,
+  waitForGridReady,
+} from "./helpers";
 
 /**
  * How large the grid's own controls are to a finger, measured by hit test.
@@ -193,6 +198,25 @@ test.describe("touch", () => {
       }
     });
   }
+
+  // What each button had before labels made room for it, in px.
+  const TARGET = {
+    one: { 40: 24, 60: 24, 96: 24, 120: 24, 164: 44, 208: 44 },
+    both: { 40: 20, 60: 24, 96: 24, 120: 24, 164: 24, 208: 44 },
+  } as Record<string, Record<number, number>>;
+  for (const dir of ["ltr", "rtl"])
+    test(`no label runs under a hit area, ${dir}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.goto("/fixtures/header-label-targets");
+      await waitForGridReady(page, "#w208-both");
+      await page.evaluate((d) => (document.documentElement.dir = d), dir);
+      for (const { width, buttons } of LABEL_TARGET_GRIDS)
+        await expectClearHitAreas(
+          page,
+          `#w${width}-${buttons}`,
+          () => TARGET[buttons === "both" ? "both" : "one"]![width]!,
+        );
+    });
 
   test("a boolean cell is the target, not its checkbox", async ({ page }) => {
     await page.goto("/fixtures/header-touch");

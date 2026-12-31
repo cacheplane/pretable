@@ -1252,7 +1252,11 @@ test("the hero arrives ungrouped and groups when a header is dragged onto the pa
   // and excluding BOTH synthetic columns. The selector header carries no
   // `data-pretable-column-id`; the group column carries its own. Counting
   // either would pin the sidebar claiming a wider selection than ⌘C copies.
+  // The hero grid's row only: the grids below it mount when they come near the
+  // viewport, which the click above can bring about by scrolling.
   const drawnDataColumns = await page
+    .locator("[data-pretable-header-row]")
+    .first()
     .locator(
       '[data-pretable-header-cell][data-pretable-column-id]:not([data-pretable-column-id="__pretable_group__"])',
     )

@@ -1,7 +1,7 @@
 {
   "name": "@pretable/ui",
   "version": "0.37.1",
-  "description": "CSS themes, tokens, and grid styles for Pretable.",
+  "description": "CSS themes, tokens, and grid styles for pretable.",
   "license": "MIT",
   "repository": {
     "type": "git",

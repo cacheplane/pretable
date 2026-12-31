@@ -20,9 +20,10 @@ import {
 export const metadata: Metadata = resolvePageMetadata(COMPARE_PAGE_DESCRIPTOR);
 
 /**
- * Competitor cells say only what our own bench adapters rely on, checked
- * against the packages they install (apps/bench/src/*-adapter.tsx). A feature
- * we have not checked in all four grids belongs in ONLY_CHECKED_HERE instead.
+ * Every competitor cell is checked against that project's own docs or source.
+ * The sources are in docs/research/2026-12-30-compare-page-feature-check.md;
+ * recheck them before changing the versions or the date in the caption. A
+ * feature not checked in all four grids belongs in ALSO_IN_PRETABLE instead.
  */
 const FEATURES = [
   {
@@ -48,7 +49,7 @@ const FEATURES = [
     cells: [
       "One column setting. Heights are estimated before the row is drawn, then corrected",
       "Two column settings. Heights are corrected after the row is drawn",
-      "Automatic row height",
+      "One grid setting. Heights are corrected after the row is drawn",
       "Rows measured by TanStack Virtual, a second package",
     ],
   },
@@ -56,8 +57,8 @@ const FEATURES = [
     heading: "Drawing only what is visible",
     cells: [
       "Rows and columns",
-      "Rows and columns",
-      "Rows and columns. With automatic row height, as in our test, it draws every column",
+      "Rows and columns. Columns that set the row height are always drawn",
+      "Rows and columns, up to 100 rows to a page. More need the Pro plan. With automatic row height, it draws every column by default",
       "Rows and columns, with TanStack Virtual. Our adapter uses it for rows only",
     ],
   },
@@ -85,7 +86,7 @@ const FEATURES = [
   },
 ] as const;
 
-const ONLY_CHECKED_HERE = [
+const ALSO_IN_PRETABLE = [
   {
     title: "Rejected writes",
     detail: "An invalid update is refused, reported, and leaves the grid up.",
@@ -140,16 +141,16 @@ export default function ComparePage() {
       <Section id="features">
         <SectionHeading
           align="left"
-          lede="The free version of each package, which is what our bench runs."
+          lede="The free edition of each package."
           title="What each grid includes"
         />
         <GridTable
-          caption="AG Grid 36, MUI X Data Grid 9 and TanStack Table 9, August 2026."
+          caption="AG Grid 37, MUI X Data Grid 9 and TanStack Table 9, December 2026."
           columns={[
             "Feature",
             "pretable",
             "AG Grid Community",
-            "MUI X Data Grid",
+            "MUI X Community",
             "TanStack Table",
           ]}
           label="Features of four grids"
@@ -238,10 +239,10 @@ export default function ComparePage() {
       <Section id="also">
         <SectionHeading
           align="left"
-          lede="We have not checked these in the other grids, so they are not in the table."
+          lede="These are not compared in the table."
           title="Also in pretable"
         />
-        <FactsList items={ONLY_CHECKED_HERE} />
+        <FactsList items={ALSO_IN_PRETABLE} />
       </Section>
 
       <CtaSection

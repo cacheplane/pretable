@@ -437,29 +437,23 @@ export async function revealHeaderButtons(page: Page, scope: string) {
   await row.evaluate((el) =>
     el.scrollIntoView({ block: "center", behavior: "instant" }),
   );
-  // Aimed by the scrollport: sideways, the row's own left edge scrolls away.
-  const view = (await page
-    .locator(`${scope} [data-pretable-scroll-viewport]`)
-    .boundingBox())!;
-  await page.mouse.move(view.x + 20, (await row.boundingBox())!.y + 4);
   await expect
-    .poll(() =>
-      row.evaluate((el) =>
+    .poll(async () => {
+      // Aimed each time, because the page can still move under the mouse. By
+      // the scrollport: sideways, the row's own left edge scrolls away.
+      const view = (await page
+        .locator(`${scope} [data-pretable-scroll-viewport]`)
+        .boundingBox())!;
+      await page.mouse.move(view.x + 20, (await row.boundingBox())!.y + 4);
+      return row.evaluate((el) =>
         [
           ...el.querySelectorAll(
             "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
           ),
         ].every((button) => getComputedStyle(button).opacity === "1"),
-      ),
-    )
+      );
+    })
     .toBe(true);
-  // The site gives reduced motion a one-frame transition on everything.
-  await page.evaluate(
-    () =>
-      new Promise((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done)),
-      ),
-  );
 }
 
 /**
@@ -598,4 +592,89 @@ export async function headerRuns(header: Locator) {
       },
     };
   });
+}
+
+/** The buttons each `/fixtures/header-label-targets` grid has per column. */
+export const LABEL_TARGET_GRIDS = [40, 60, 96, 120, 164, 208].flatMap((width) =>
+  (["filter", "menu", "both"] as const).map((buttons) => ({ width, buttons })),
+);
+
+/**
+ * Fails if any of a header's visible label is inside a button's hit area, or if
+ * a hit area is under `smallest` px wide or leaves its place in the column.
+ *
+ * The hit areas are read from layout, `::after` included, because a hit test
+ * rounds an edge out to a whole pixel and so cannot tell touching from
+ * overlapping. {@link headerRuns} then checks that taps agree.
+ */
+export async function expectClearHitAreas(
+  page: Page,
+  scope: string,
+  smallest: (owner: "filter" | "menu") => number,
+) {
+  const headers = page.locator(`${scope} [data-pretable-header-cell]`);
+  await expect(headers).toHaveCount(3);
+  for (const header of await headers.all()) {
+    const { runs, label } = await headerRuns(header);
+    const seen = await header.evaluate((cell) => {
+      const box = cell.getBoundingClientRect();
+      const targets = (parent: Element | null) =>
+        [
+          ...(parent?.querySelectorAll(
+            "[data-pretable-filter-funnel], [data-pretable-column-menu-button]",
+          ) ?? []),
+        ].map((button) => {
+          const drawn = button.getBoundingClientRect();
+          const after = getComputedStyle(button, "::after");
+          const owner = button.matches("[data-pretable-filter-funnel]")
+            ? ("filter" as const)
+            : ("menu" as const);
+          if (after.content === "none")
+            return {
+              owner,
+              left: drawn.left - box.left,
+              right: drawn.right - box.left,
+            };
+          const right = drawn.right - parseFloat(after.right) - box.left;
+          return { owner, left: right - parseFloat(after.width), right };
+        });
+      const strip = cell.nextElementSibling?.querySelector(
+        "[data-pretable-resize-handle]",
+      );
+      return {
+        align: cell.getAttribute("data-pretable-column-id"),
+        width: box.width,
+        strip: strip?.getBoundingClientRect().width ?? 0,
+        targets: targets(cell.nextElementSibling).sort(
+          (a, b) => a.left - b.left,
+        ),
+      };
+    });
+    const where = `${scope} ${seen.align}: ${JSON.stringify({ label, seen, runs })}`;
+    expect(seen.targets.length, where).toBeGreaterThan(0);
+    // In order: inside the column, clear of each other and of the strip.
+    let edge = 0;
+    for (const target of seen.targets) {
+      expect(target.left, where).toBeGreaterThanOrEqual(edge - 0.05);
+      expect(target.right - target.left, where).toBeGreaterThanOrEqual(
+        smallest(target.owner) - 0.05,
+      );
+      edge = target.right;
+      if (label.right - label.left > 0.05)
+        expect(
+          Math.min(target.right, label.right) -
+            Math.max(target.left, label.left),
+          where,
+        ).toBeLessThanOrEqual(0.05);
+      const reached = runs.filter((run) => run.owner === target.owner);
+      expect(reached, where).toHaveLength(1);
+      expect(Math.abs(reached[0]!.from - target.left), where).toBeLessThan(1.5);
+      expect(Math.abs(reached[0]!.to - target.right), where).toBeLessThan(1.5);
+    }
+    expect(edge, where).toBeLessThanOrEqual(seen.width - seen.strip + 0.05);
+    expect(
+      runs.filter((run) => run.owner === "foreign"),
+      where,
+    ).toEqual([]);
+  }
 }

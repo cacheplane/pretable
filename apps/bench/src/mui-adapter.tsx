@@ -267,6 +267,13 @@ export function MuiAdapter({
           // would fall back to MUI's own 52px default.
           rowHeight={ROW_HEIGHT}
           {...(hasWrappedColumns ? WRAPPED_ROW_HEIGHT_PROPS : null)}
+          // No page size is set here, so it is the Community default and
+          // maximum: 100 rows. Community forces `pagination` on and throws on
+          // a `pageSize` above 100. This grid therefore gets every row, and
+          // sorts and filters all of them, but scrolls only the first page,
+          // while the other adapters scroll the whole dataset (3,000 rows on
+          // S2 at hypothesis scale). `hideFooter` hides the pager, not the
+          // limit. Say so wherever these numbers are quoted.
           hideFooter
           disableRowSelectionOnClick
           getRowId={(row) => String(row.id)}

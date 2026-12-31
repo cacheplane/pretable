@@ -397,6 +397,7 @@ it("copies the focused cell and a loaded rectangle and exports only the requeste
     await Promise.resolve();
   });
   const first = await screen.findByText("42");
+  const viewport = first.closest("[data-pretable-scroll-viewport]")!;
   fireEvent.click(first);
   const clipboardData = { setData: vi.fn() };
   fireEvent.copy(first, { clipboardData });
@@ -407,6 +408,31 @@ it("copies the focused cell and a loaded rectangle and exports only the requeste
     "text/plain",
     expect.stringMatching(/^42\r?\n43$/),
   );
+  // Firefox fires copy at the body when the focused element is not a text field.
+  expect(viewport.contains(document.activeElement)).toBe(true);
+  clipboardData.setData.mockClear();
+  expect(fireEvent.copy(document.body, { clipboardData })).toBe(false);
+  expect(clipboardData.setData).toHaveBeenCalledWith(
+    "text/plain",
+    expect.stringMatching(/^42\r?\n43$/),
+  );
+  // Text selected elsewhere is what the reader is copying, whatever has focus.
+  const prose = document.body.appendChild(document.createElement("p"));
+  prose.textContent = "Selected text";
+  document.getSelection()!.selectAllChildren(prose);
+  clipboardData.setData.mockClear();
+  expect(fireEvent.copy(prose, { clipboardData })).toBe(true);
+  expect(clipboardData.setData).not.toHaveBeenCalled();
+  document.getSelection()!.removeAllRanges();
+  // So is what a field outside the grid holds.
+  const focusedCell = document.activeElement as HTMLElement;
+  const field = document.body.appendChild(document.createElement("input"));
+  act(() => field.focus());
+  expect(fireEvent.copy(field, { clipboardData })).toBe(true);
+  expect(clipboardData.setData).not.toHaveBeenCalled();
+  act(() => focusedCell.focus());
+  prose.remove();
+  field.remove();
   const selected = screen.getByRole("button", {
     name: "Export loaded selected rows",
   });

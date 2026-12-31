@@ -9,7 +9,7 @@ export const columns: PretableColumn<StockItem>[] = [
     header: "Quantity",
     type: "number",
     editable: true,
-    widthPx: 90,
+    widthPx: 100,
     // Built-in parsing already turned an empty draft into `null` and
     // rejected a non-numeric draft ("Not a number") by the time this runs —
     // this is for a domain rule, not parsing. The *negative* case is
@@ -29,7 +29,7 @@ export const columns: PretableColumn<StockItem>[] = [
     header: "In stock",
     type: "boolean",
     editable: true,
-    widthPx: 80,
+    widthPx: 100,
   },
   {
     id: "priority",

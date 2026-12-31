@@ -102,15 +102,6 @@
   --pretable-seam-color: var(--pt-rule);
 }
 
-/* Do not remove without fixing the grid packages first: this prevents a hang in
-   WebKit. grid.css gives a cell's validation error `line-height: normal`, which
-   WebKit rounds to 18px for Hanken Grotesk at 14px, while the text's Range,
-   which the row is measured from, is 18.24px. The row then grows without end.
-   e2e/editor-kit.spec.ts fails in WebKit if this goes. */
-[data-pretable-edit-error] {
-  line-height: 1.35;
-}
-
 *,
 *::before,
 *::after {
@@ -190,8 +181,11 @@ body {
 }
 
 /* Smooth scrolling is a vestibular trigger, and every in-page jump uses it.
-   Durations drop to 0.01ms rather than `none` so code that waits for
-   transitionend or animationend still hears it. */
+   Animations drop to 0.01ms rather than `none` so code that waits for
+   animationend still hears it. Transitions must be `none`: an element that
+   declares no transition still has `transition-property: all`, so any duration
+   here, however short, holds every style change back a frame. A grid that sets
+   a column's width and then measures its rows would read the old width. */
 @media (prefers-reduced-motion: reduce) {
   html,
   body {
@@ -202,7 +196,7 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 

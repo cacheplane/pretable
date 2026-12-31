@@ -17,6 +17,7 @@ import {
   useLayoutEffect,
   useId,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -120,6 +121,8 @@ import type { PretableRejectedWrites } from "./rejected-write";
 import { defaultMessages, eligibilityLabels } from "./messages";
 import { computeColumnDropTarget } from "./column-drag-geometry";
 import { cellAddressFromElement } from "./marquee-drag";
+import { forwardClipboardEvent } from "./forward-clipboard-event";
+import { observeLateLayout } from "./late-layout";
 import { measureRenderedRowHeight } from "./row-height";
 import {
   mergeModelPresentationColumnsForTesting,
@@ -2920,6 +2923,8 @@ function LocalSurface<
   // label resolver, neither of which exists yet at this point in the
   // component.
   const measuredRowKeysRef = useRef<Record<string, string>>({});
+  // Re-runs the measurement effect after layout moved without a render.
+  const [, remeasure] = useReducer((count: number) => count + 1, 0);
   const rowNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const cellNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const columnMenuButtonNodesRef = useRef<Map<string, HTMLButtonElement>>(
@@ -7322,6 +7327,7 @@ function LocalSurface<
         if (!node.closest("[hidden]")) handlePaste(event);
       };
       node.addEventListener("paste", onPaste);
+      const stopForwarding = forwardClipboardEvent(node, "paste");
       // Right-pinned insets and the horizontal render window both follow the
       // scrollport width. Preserve the table anchor while Pivot is visible.
       const resize = () => {
@@ -7334,6 +7340,21 @@ function LocalSurface<
           : new ResizeObserver(resize);
       observer?.observe(node);
       resize();
+      const stopLateLayout = observeLateLayout(
+        node,
+        (targets) => {
+          const keys = { ...measuredRowKeysRef.current };
+          for (const [renderId, row] of rowNodesRef.current)
+            for (const target of targets)
+              if (row.contains(target)) delete keys[renderId];
+          measuredRowKeysRef.current = keys;
+          remeasure();
+        },
+        () => {
+          measuredRowKeysRef.current = {};
+          remeasure();
+        },
+      );
       const { scrollTop, scrollLeft } =
         surfaceContextRef.current.snapshot.viewport;
       node.scrollTop = scrollTop;
@@ -7341,7 +7362,9 @@ function LocalSurface<
         logical && node.matches(":dir(rtl)") ? -scrollLeft : scrollLeft;
       detachViewport.current = () => {
         observer?.disconnect();
+        stopLateLayout();
         node.removeEventListener("paste", onPaste);
+        stopForwarding();
         pasteTokenRef.current += 1;
       };
     },
@@ -7852,10 +7875,10 @@ function LocalSurface<
     // Runs after every render: row heights depend on the full rendered output
     // (row/cell classes from getRowClassName, cell content, etc.), not just the
     // grid snapshot — and a render-prop change can alter height without changing
-    // any row data. The per-row key+height check above skips unchanged rows, and
-    // measureRenderedRowHeight is idempotent (it measures intrinsic content, not
-    // the stretched box), so controller publication converges even under
-    // high-churn streaming with wrap:true rows.
+    // any row data. The per-row key+height check above skips unchanged rows.
+    // The key includes the applied height, so a changed row is measured again;
+    // that converges because measureRenderedRowHeight answers with a height that
+    // does not depend on the applied one.
   });
 
   // ---------------------------------------------------------------------

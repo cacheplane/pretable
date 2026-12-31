@@ -4,8 +4,8 @@ import type { DocsHeading } from "../../../../lib/docs/extract-headings";
 
 /**
  * Wraps an API reference page: an index of its top-level sections below 1280px,
- * where DocsTOC has no column, then the page. `data-api-reference` switches on the property-table presentation in
- * docs-content.css.
+ * where DocsTOC has no column, then the page. `data-api-reference` spaces the
+ * page like other docs prose in docs-content.css.
  */
 export function ApiReference({
   headings,
