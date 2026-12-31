@@ -90,8 +90,10 @@ import { describe, expect, test } from "vitest";
  *     check it.
  *   - **name columns** — a table that groups API names rather than listing one
  *     member per row (`| Area | Members |`) has each registered column held to
- *     the reports: every backticked span must be a name they declare, and a
- *     column that claims the whole set may not omit one.
+ *     the reports: every backticked span must be a name they declare, a name
+ *     may not be written without backticks, and a column that claims the whole
+ *     set may not omit one. Every other column must be excused by header, and
+ *     may then name nothing.
  *   - **type cells** — a member table's `Type` column is held to the member's
  *     DECLARED type. Whitespace, the `\|` a cell must escape, and the
  *     `| undefined` an optional member's `?` already implies are normalised
@@ -1458,6 +1460,8 @@ interface BoundTable {
   complete: boolean;
   /** Required when `complete` is false: why an incomplete table is legitimate. */
   partialReason?: string;
+  /** Names its other columns use, checked as in a {@link NamesTable}. */
+  names?: NamesTable;
 }
 
 interface UnboundTable {
@@ -1504,6 +1508,11 @@ interface NameColumn {
    */
   membersOfRowType?: string;
   /**
+   * Set when the column is sentences, so a cell may name nothing. The names it
+   * does use are still checked, and must still be in backticks.
+   */
+  prose?: true;
+  /**
    * Backticked spans that are not API names, and whole cells that contain no
    * span at all, each with the reason. An entry no cell uses is a failure.
    */
@@ -1518,6 +1527,11 @@ interface NameColumn {
  */
 interface NamesTable {
   columns: readonly NameColumn[];
+  /**
+   * Every other column, by header, with why it names no API. Not a way out: a
+   * cell here that holds a backticked span or a bare call is a failure.
+   */
+  excused?: Record<string, string>;
 }
 
 type TableBinding = BoundTable | NamesTable | UnboundTable;
@@ -1561,6 +1575,10 @@ const UI_TEXT =
   "Lists text the reader sees on screen and what to do about it, not API names.";
 
 const GUIDANCE = "Helps a reader choose an approach. Rows are tasks, not API.";
+
+const ROW_LABELS = "Labels the rows in plain words.";
+
+const EXPLANATION = "Explains the row in plain words.";
 
 const SURFACE_PROPS: NameSource = {
   pkg: "react",
@@ -1761,6 +1779,55 @@ const TABLES: Record<string, TableBinding> = {
   "headless/api-reference.mdx#Row-model store and commands": {
     types: [{ pkg: "core", name: "PretableRowModel" }],
     complete: true,
+    names: {
+      columns: [
+        {
+          header: "Purpose",
+          from: [
+            { pkg: "core", type: "PretableRowModel" },
+            {
+              pkg: "core",
+              type: "PretableRowModelState",
+              shapes: true,
+            },
+          ],
+          prose: true,
+          partialReason: "Says what each member does.",
+        },
+      ],
+    },
+  },
+
+  "headless/state-model.mdx#Row-model state": {
+    columns: [
+      {
+        header: "Field",
+        from: [
+          { pkg: "core", type: "PretableRowModelState" },
+          {
+            pkg: "core",
+            type: "PretableRowModelSnapshot",
+            prefix: "snapshot.",
+          },
+        ],
+        partialReason:
+          "The data fields a status readout needs. The snapshot's row lookups are methods, covered elsewhere.",
+      },
+      {
+        header: "Meaning",
+        from: [
+          {
+            pkg: "core",
+            type: "PretableRowModelState",
+            member: "status",
+            prefix: "status.",
+          },
+        ],
+        prose: true,
+        partialReason: "Explains each field.",
+        other: { "0": "The first revision's number." },
+      },
+    ],
   },
 
   // Tables that group API names. Each registered column is held to the reports
@@ -1773,6 +1840,7 @@ const TABLES: Record<string, TableBinding> = {
         complete: [{ pkg: "core", type: "PretableGridUiCore" }],
       },
     ],
+    excused: { Area: ROW_LABELS },
   },
   "streaming/api-reference.mdx#Types": {
     columns: [
@@ -1811,6 +1879,7 @@ const TABLES: Record<string, TableBinding> = {
         ),
       },
     ],
+    excused: { Area: ROW_LABELS },
   },
   "grid/pretable-surface.mdx#Remote datasets": {
     columns: [
@@ -1821,6 +1890,7 @@ const TABLES: Record<string, TableBinding> = {
           "Maps three goals to the props that reach them; it is not the prop list.",
       },
     ],
+    excused: { Goal: ROW_LABELS },
   },
   "grid/filtering.mdx#Operators": {
     columns: [
@@ -1854,6 +1924,13 @@ const TABLES: Record<string, TableBinding> = {
         ],
         complete: [{ pkg: "react", type: "ColumnType" }],
       },
+      {
+        header: "Editor",
+        from: [],
+        prose: true,
+        partialReason: "Describes each editor.",
+        other: { "YYYY-MM-DD": "The format a date is typed in." },
+      },
     ],
   },
   "grid/keyboard.mdx#Reading the focus address": {
@@ -1870,6 +1947,12 @@ const TABLES: Record<string, TableBinding> = {
           },
         ],
       },
+      {
+        header: "Where the cursor is",
+        from: [{ pkg: "react", type: "PretableSurfaceFocusState" }],
+        prose: true,
+        partialReason: "Explains each address.",
+      },
     ],
   },
   "grid/selection.mdx#Reading the checked set": {
@@ -1880,6 +1963,7 @@ const TABLES: Record<string, TableBinding> = {
         partialReason: "Names the callback each gesture fires.",
       },
     ],
+    excused: { Gesture: ROW_LABELS },
   },
   "grid/undo-redo.mdx#Choose who owns the rows": {
     columns: [
@@ -1894,6 +1978,7 @@ const TABLES: Record<string, TableBinding> = {
         partialReason: "Names the props each way of owning the rows needs.",
       },
     ],
+    excused: { "Where edits are stored": ROW_LABELS },
   },
   "grid/density-helpers.mdx#What it parses, and what it falls back to": {
     columns: [
@@ -1901,6 +1986,12 @@ const TABLES: Record<string, TableBinding> = {
         header: "Variable",
         from: [{ tokens: true }],
         partialReason: "The two tokens `getDensityHeights` reads.",
+      },
+      {
+        header: "Fallback",
+        from: [],
+        partialReason: "The height in px used when the token is not set.",
+        other: { "32": "A row height.", "36": "A header height." },
       },
     ],
   },
@@ -1929,6 +2020,7 @@ const TABLES: Record<string, TableBinding> = {
         },
       },
     ],
+    excused: { Concern: ROW_LABELS, Owner: "The grid or the consumer." },
   },
   "server-data/query-ownership.mdx#Three ways to own the query": {
     columns: [
@@ -1939,6 +2031,11 @@ const TABLES: Record<string, TableBinding> = {
         other: { neither: "The mode is the absence of both props." },
       },
     ],
+    excused: {
+      Shape: ROW_LABELS,
+      "Who holds the query": "You or the engine.",
+      "Reach for it when": EXPLANATION,
+    },
   },
   "server-data/remote.mdx#Validate the query and open a session": {
     columns: [
@@ -1954,6 +2051,7 @@ const TABLES: Record<string, TableBinding> = {
         ],
       },
     ],
+    excused: { "Server responsibility": EXPLANATION },
   },
   "server-data/remote.mdx#Check provider support": {
     columns: [
@@ -1974,6 +2072,7 @@ const TABLES: Record<string, TableBinding> = {
         },
       },
     ],
+    excused: { Behavior: EXPLANATION },
   },
   "server-data/remote.mdx#Select, copy and export": {
     columns: [
@@ -1981,6 +2080,12 @@ const TABLES: Record<string, TableBinding> = {
         header: "Action",
         from: REMOTE_PROPS,
         partialReason: "Names the props behind the two exports.",
+      },
+      {
+        header: "What the reader receives",
+        from: REMOTE_PROPS,
+        prose: true,
+        partialReason: "Describes each export.",
       },
     ],
   },
@@ -2024,22 +2129,18 @@ const TABLES: Record<string, TableBinding> = {
   "theming/custom-themes.mdx#When to ship a custom theme as a separate file vs. override at :root":
     { unbound: GUIDANCE },
 
-  // Exempt: tables that name API, but in shapes no check here can read.
+  // Exempt: tables that name API no check here can read, and why.
   "grid/cell-renderers.mdx#Memoization contract": {
     unbound:
-      "Mixes PretableCellRenderInput fields with `renderRef` / `fallbackRenderRef`, which are internal memo bookkeeping and not part of any exported type.",
+      "Lists what the cell memo compares. Some rows are `PretableCellRenderInput` fields; `columnId`, `renderRef` and `fallbackRenderRef` belong to the memo's own props, which no package exports.",
   },
   "grid/editing.mdx#The controlled model": {
     unbound:
-      'Documents `PretableRowChange`, which IS exported — but as a mapped-type-indexed union (`{ [K in ColumnIdOf<TColumns>]: {…} }[ColumnIdOf<TColumns>]`), and the member reader here handles interfaces and inline object members only, so binding it fails with "is not an interface". This excuse is therefore about the READER, not the type: teach `resolveRefMembers` to read the inner object literal out of that shape and this table can and should bind. Until then it is unchecked, and it has already drifted once — the `value` row claimed the committed value was "inferred from `columnId`" while `ColumnValueOf` resolved to `never` for every accessor-less column, which is every column the docs corpus teaches.',
-  },
-  "headless/state-model.mdx#Row-model state": {
-    unbound:
-      "Summarizes nested row-model state and snapshot paths rather than the direct members of one exported interface.",
+      'Documents every member of `PretableRowChange`, one per row. It should bind, and only this file stops it: the report declares that type as a mapped type indexed by its own keys (`{ [K in ColumnIdOf<TColumns>]: {…} }[ColumnIdOf<TColumns>]`), and neither `resolveRefMembers` nor `typeLeaves` reads the object inside one. Until one does, the table is unchecked, and it has drifted before: the `value` row said the value was "inferred from `columnId`" while `ColumnValueOf` resolved to `never` for every column without an accessor.',
   },
   "grid/keyboard.mdx#Doing this yourself with usePretable": {
     unbound:
-      "A reading list of render-snapshot fields, including nested paths like `columns[].left`, rather than the members of one type.",
+      "Every name in it is in `PretableIndexedRenderSnapshot`, some of them inside a member: `columns[].left`, and `getHeight(i)` of `rowMetrics`. `nameInSpan` reads no path through an array and `NameSource` has no way to say which member a row's methods belong to, so this file cannot check them.",
   },
 };
 
@@ -2128,6 +2229,89 @@ function nameInSpan(
     name: match[1] as string,
     value: value !== undefined && /^"[^"]*"$/.test(value) ? value : undefined,
   };
+}
+
+/**
+ * API names a cell writes outside backticks: a call (`setFoo()`) or a camelCase
+ * identifier, whether bare or as a link's text. Neither is an English word.
+ */
+function bareNames(cell: string): string[] {
+  const text = cell
+    .replace(/`[^`]*`/g, " ")
+    // A link's target is an address, not text the reader sees.
+    .replace(/\]\([^()]*\)/g, "] ");
+
+  return [
+    ...text.matchAll(/[A-Za-z_$][\w$.]*\(|\b[a-z][a-z0-9]*[A-Z][\w$]*/g),
+  ].map((match) => match[0].replace(/\($/, "()"));
+}
+
+/** The {@link NamesTable} a binding carries, if any of its columns has one. */
+function namesBinding(binding: TableBinding): NamesTable | undefined {
+  if (isNamesTable(binding)) return binding;
+
+  return isBound(binding) ? binding.names : undefined;
+}
+
+/**
+ * What is wrong with the columns a names table does not check. A header nobody
+ * registered fails, so a new column cannot arrive unwatched, and an excused one
+ * fails as soon as it names something.
+ *
+ * A bound table's first column is its members, which another test checks.
+ */
+function unaccountedColumns(
+  table: DocsTable,
+  binding: NamesTable,
+  bound: boolean,
+): string[] {
+  const problems: string[] = [];
+  const checked = new Set(binding.columns.map((column) => column.header));
+  const excused = binding.excused ?? {};
+  const seen = new Set<string>();
+
+  table.headers.forEach((header, index) => {
+    const at = `${table.key}, column "${header}"`;
+
+    if (seen.has(header)) {
+      problems.push(`${at}: two columns have this header; only one is read.`);
+    }
+
+    seen.add(header);
+
+    if (checked.has(header) || (bound && index === 0)) return;
+
+    if (!(header in excused)) {
+      problems.push(
+        `${at}: not registered. Add it to this table's \`columns\`, or to \`excused\` if it names no API.`,
+      );
+      return;
+    }
+
+    for (const row of table.rows) {
+      const cell = row[index] ?? "";
+      const named = [
+        ...[...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1] as string),
+        ...bareNames(cell),
+      ];
+
+      if (named.length > 0) {
+        problems.push(
+          `${at}: excused as naming no API, but writes \`${named.join("`, `")}\`. Register it in \`columns\`.`,
+        );
+      }
+    }
+  });
+
+  for (const header of Object.keys(excused)) {
+    if (!seen.has(header) || checked.has(header)) {
+      problems.push(
+        `${table.key}: excuses the column ${JSON.stringify(header)}, which ${checked.has(header) ? "is also registered" : "the table does not have"}. Delete the entry.`,
+      );
+    }
+  }
+
+  return problems;
 }
 
 /** `{kind: "data", rowId}`: an object's keys, with the ones that are literals. */
@@ -4117,9 +4301,12 @@ describe("docs API surface matches the generated API reports", () => {
     let namesChecked = 0;
 
     for (const table of ALL_TABLES) {
-      const binding = TABLES[table.key];
+      const entry = TABLES[table.key];
+      const binding = entry && namesBinding(entry);
 
-      if (!binding || !isNamesTable(binding)) continue;
+      if (!binding) continue;
+
+      problems.push(...unaccountedColumns(table, binding, isBound(entry)));
 
       for (const column of binding.columns) {
         const at = `${table.key}, column "${column.header}"`;
@@ -4166,6 +4353,12 @@ describe("docs API surface matches the generated API reports", () => {
           );
           let legal = known;
 
+          for (const name of bareNames(cell)) {
+            problems.push(
+              `${at}: \`${name}\` is written as an API name but not in backticks, so it is not checked. Put it in backticks.`,
+            );
+          }
+
           if (column.membersOfRowType !== undefined) {
             const type = nameInSpan(backticked(row[0] ?? "") ?? "")?.name ?? "";
             const members = report(column.membersOfRowType).members.get(type);
@@ -4209,6 +4402,7 @@ describe("docs API surface matches the generated API reports", () => {
           }
 
           if (spans.length === 0) {
+            if (column.prose) continue;
             if (column.other && cell in column.other) usedOther.add(cell);
             else {
               problems.push(
