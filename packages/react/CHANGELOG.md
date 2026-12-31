@@ -1,5 +1,19 @@
 # @pretable/react
 
+## 0.37.2
+
+### Patch Changes
+
+- Pasting into a focused cell, and copying from a remote grid, now work in Firefox. Firefox sends those events to the page body instead of the focused cell, so the grid never saw them. ([#722](https://github.com/cacheplane/pretable/pull/722))
+
+- A row can no longer grow without end and hang the page. Content that fills its cell, such as an editor with a validation error or a custom renderer with `height: 100%`, fed the row's current height back into the next measurement, so text painting even a fraction of a pixel past its line made every pass taller. Whether that happened depended on the page's font and browser. Such a row now takes the height its content needs, and comes back down when the content gets shorter. It does not shrink while a cell in it is being edited. ([#722](https://github.com/cacheplane/pretable/pull/722))
+
+  Wrapped rows are also measured again when their layout moves after the grid rendered: when a transition on a column's width ends, including the near-zero one a common reduced-motion reset gives every element, and when a web font finishes loading. Both used to leave rows at the wrong height for good.
+
+- Updated dependencies [[`361d33b`](https://github.com/cacheplane/pretable/commit/361d33bc69f3a06ec09815f189b1c0d1e9e0a8cb), [`0737275`](https://github.com/cacheplane/pretable/commit/0737275ea0360a50120fc68f2607f4f70c1e8ce4), [`0737275`](https://github.com/cacheplane/pretable/commit/0737275ea0360a50120fc68f2607f4f70c1e8ce4)]:
+  - @pretable/core@0.37.2
+  - @pretable/ui@0.37.2
+
 ## 0.37.1
 
 ### Patch Changes

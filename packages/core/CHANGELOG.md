@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.37.2
+
+### Patch Changes
+
+- Speed up initial grouping of local rows with built-in aggregates or no aggregates by computing visibility counts once per group after ordering its siblings. ([#720](https://github.com/cacheplane/pretable/pull/720))
+
 ## 0.37.1
 
 ### Patch Changes
