@@ -80,4 +80,28 @@ describe("reference tables", () => {
       ].map((cell) => cell.dataset.part),
     ).toEqual(["name", "type", "meta", "description"]);
   });
+
+  it("keeps the headings in view when a table has only two", () => {
+    render(
+      <Table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>rowId</td>
+            <td>the row's id</td>
+          </tr>
+        </tbody>
+      </Table>,
+    );
+    // Drawn above the rows from 768px, and beside each value under it.
+    expect(screen.getByRole("table").parentElement).toHaveClass(
+      "docs-table-headed",
+      "docs-table-stack",
+    );
+  });
 });

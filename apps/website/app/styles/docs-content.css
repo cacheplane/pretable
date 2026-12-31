@@ -471,7 +471,7 @@
       display: block;
     }
 
-    thead {
+    &:not(.docs-table-headed) thead {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -487,7 +487,19 @@
       border-bottom: 1px solid var(--pt-rule);
     }
 
-    td {
+    &.docs-table-headed {
+      border-top: 0;
+
+      thead {
+        display: block;
+      }
+
+      thead tr {
+        padding: 0 0 12px;
+      }
+    }
+
+    :is(th, td) {
       padding: 0;
       border: 0;
     }

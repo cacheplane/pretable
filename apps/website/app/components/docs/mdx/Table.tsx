@@ -66,7 +66,7 @@ export function referenceParts(labels: readonly string[]): string[] | null {
  * carries as `data-label`. See `.docs-table-stack` in docs-content.css. A
  * reference table, whose types are too long for a column, looks the same on
  * every page: the name beside its type and description. See
- * `.docs-table-reference`. Both set `display` on table elements, and browsers
+ * `.docs-table-reference`. Its headings are hidden unless it has only two. Both set `display` on table elements, and browsers
  * drop table semantics when that happens, so the roles are written out.
  */
 export function Table({ children }: { children?: ReactNode }) {
@@ -76,13 +76,17 @@ export function Table({ children }: { children?: ReactNode }) {
     .flatMap((row) => elementsOf(row.props.children))
     .map((cell) => textOf(cell.props.children).trim());
   const parts = referenceParts(labels);
+  // With only a name and one other column, nothing else says what the second
+  // one holds, so its heading stays in view.
+  const headed = parts && labels.length === 2;
 
   return (
     <ScrollRegion
       className={cx(
         "docs-table",
-        labels.length > 2 && "docs-table-stack",
+        (labels.length > 2 || headed) && "docs-table-stack",
         parts && "docs-table-reference",
+        headed && "docs-table-headed",
       )}
       label={`Table: ${labels.filter(Boolean).join(", ")}`}
     >
