@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.3
+
+### Patch Changes
+
+- Reduce startup memory use for local datasets by sharing immutable empty row metadata and avoiding redundant group tree and aggregate allocations. ([#730](https://github.com/cacheplane/pretable/pull/730))
+
 ## 0.38.2
 
 ### Patch Changes
