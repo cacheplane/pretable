@@ -92,11 +92,13 @@ export function createVisibleIndex<
       overrides,
       operation: "set-rows",
     });
-    for (const record of records) draft.insert(record);
-    while (!draft.sealStep()) {
-      // Construction is synchronous.
+    try {
+      for (const record of records) draft.insert(record);
+      draft.sealSynchronously();
+      return attachGroupIndex(rows, draft.finish());
+    } finally {
+      draft.release();
     }
-    return attachGroupIndex(rows, draft.finish());
   }
   return attachGroupIndex(
     rows,

@@ -1202,6 +1202,45 @@ export function createDeferredMeasureTransientOrderStatisticTree<
   return tree[createDeferredMeasureDraft]();
 }
 
+/**
+ * Internal bulk build for callers that must preserve the AVL shape produced
+ * by inserting unique IDs in input order. Only the final shape is folded.
+ * Temporary nodes stay private and never need subtree measures or an ID map.
+ */
+export function foldInsertedOrderStatisticTree<
+  TId extends OrderStatisticTreeId,
+  TEntry,
+  TResult,
+>(
+  entries: readonly TEntry[],
+  getId: (entry: TEntry) => TId,
+  compare: (left: TEntry, right: TEntry) => number,
+  fold: (entry: TEntry, left: TResult | null, right: TResult | null) => TResult,
+): TResult | null {
+  type Node = TreeNode<TId, TEntry, undefined>;
+  const context: TreeContext<TId, TEntry, undefined> = {
+    getId,
+    compare,
+    measure: {
+      empty: undefined,
+      fromEntry: () => undefined,
+      combine: () => undefined,
+    },
+  };
+  const edit = new TreeEditToken();
+  let root: Node | null = null;
+  for (const entry of entries) {
+    const node = createNode(entry, getId(entry), context, edit);
+    root = insertNode(root, node, context, edit, true);
+  }
+  edit.freeze();
+  const visit = (node: Node | null): TResult | null =>
+    node === null
+      ? null
+      : fold(node.entry, visit(node.left), visit(node.right));
+  return visit(root);
+}
+
 /** Internal bulk-build primitive; deliberately omitted from the package index. */
 export function compareOrderStatisticTreeIds(
   left: OrderStatisticTreeId,
