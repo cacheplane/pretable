@@ -38,18 +38,21 @@ IDs must be unique and stable across replacements for the same logical row. Sele
 
 ### Row-model store and commands
 
-| Member                                                                | Purpose                                                  |
-| --------------------------------------------------------------------- | -------------------------------------------------------- |
-| `getState()` / `subscribe(listener)`                                  | Stable observable `{ snapshot, status }`.                |
-| `getRowId(row)`                                                       | Read a row's ID with the model's own accessor.           |
-| `setRows(rows)`                                                       | Replace source rows in authoritative source order.       |
-| `applyTransaction({ add, update, remove })`                           | Publish one typed atomic mutation.                       |
-| `setQuery(query)`                                                     | Atomically rebuild filters, sort, and grouping.          |
-| `setDerivations(derivations)`                                         | Replace behavior for the fixed typed column schema.      |
-| `setGroupExpanded`, `setExpansionDefault`, `expandAll`, `collapseAll` | Change expansion state.                                  |
-| `changesSince(revision)`                                              | Read retained structural changes or a reset instruction. |
-| `distinctValues(columnId, options)`                                   | Start an async, cancellable distinct-value query.        |
-| `dispose()`                                                           | End the model lifecycle.                                 |
+| Member                                                                | Purpose                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `getState()` / `subscribe(listener)`                                  | Stable observable `{ snapshot, status }`.                                                         |
+| `getColumns()`                                                        | Read the column tuple the model was created with. `setDerivations` does not change it.            |
+| `getRowId(row)`                                                       | Read a row's ID with the model's own accessor.                                                    |
+| `setRows(rows)`                                                       | Replace source rows in authoritative source order.                                                |
+| `applyTransaction({ add, update, remove })`                           | Publish one typed atomic mutation.                                                                |
+| `setQuery(query)`                                                     | Atomically rebuild filters, sort, and grouping.                                                   |
+| `setDerivations(derivations)`                                         | Replace behavior for the fixed typed column schema.                                               |
+| `setGroupExpanded`, `setExpansionDefault`, `expandAll`, `collapseAll` | Change expansion state.                                                                           |
+| `changesSince(revision)`                                              | Read retained structural changes or a reset instruction.                                          |
+| `distinctValues(columnId, options)`                                   | Start an async, cancellable distinct-value query.                                                 |
+| `acquireSummaryScopes(scopes)`                                        | Request summaries for each scope. Returns a function that releases the request.                   |
+| `canPivot()` / `createPivot(scope)`                                   | Check whether the model can pivot locally, then start a session. A new session replaces the last. |
+| `dispose()`                                                           | End the model lifecycle.                                                                          |
 
 ### Indexed snapshot
 
@@ -79,14 +82,15 @@ const grid = createGrid({ rowModel, columns });
 
 `createGrid` adds UI state over an explicit model. It does not accept rows or own filters, sorting, grouping, expansion, or transactions.
 
-| Area      | Members                                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Store     | `getState`, `subscribe`                                                                                                                  |
-| Focus     | `setFocus`, `moveFocus`                                                                                                                  |
-| Selection | `setSelection`, `toggleRowSelection`, `selectRowRange`, `selectAllVisibleRows`, `clearSelection`, `isRowSelected`, `getSelectionSummary` |
-| Editing   | `beginEdit`, `setEditDraft`, `setEditStatus`, `cancelEdit`                                                                               |
-| Layout    | `setViewport`, `setColumns`, `setColumnWidth`, `setColumnPinned`, `setColumnOrder`                                                       |
-| Lifecycle | `dispose`                                                                                                                                |
+| Area      | Members                                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Store     | `getState`, `subscribe`, `rowModel`                                                                                                                                                    |
+| Focus     | `setFocus`, `moveFocus`                                                                                                                                                                |
+| Selection | `setSelection`, `toggleRowSelection`, `selectRowRange`, `selectAllVisibleRows`, `clearSelection`, `isRowSelected`, `setRowSelection`, `getSelectionSummary`, `getCellSelectionSummary` |
+| Editing   | `beginEdit`, `setEditDraft`, `setEditStatus`, `cancelEdit`                                                                                                                             |
+| Layout    | `setViewport`, `setColumns`, `setColumnWidth`, `setColumnPinned`, `setColumnOrder`, `setColumnVisible`, `setColumnGroupMask`                                                           |
+| Grouping  | `setColumnAggregate`, `setHideGroupedColumns`                                                                                                                                          |
+| Lifecycle | `dispose`                                                                                                                                                                              |
 
 ## React ownership modes
 

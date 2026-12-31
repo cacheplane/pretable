@@ -148,14 +148,15 @@ The first grid on this page already has one. Set `rowSelectionColumn={{ enabled:
 />
 ```
 
-| Config option    | Default | Effect                                                                  |
-| ---------------- | ------- | ----------------------------------------------------------------------- |
-| `enabled`        | —       | Required. Pass `true` to inject the column.                             |
-| `headerCheckbox` | `true`  | Show the select-all-visible header checkbox.                            |
-| `pinned`         | `true`  | Pin the column to the left.                                             |
-| `width`          | `36`    | Column width in pixels. Matching checks default to `48`.                |
-| `groupSelection` | Off     | [Check matching records](#group-selection), even inside closed groups.  |
-| `eligibility`    | Off     | [Limit which matching rows can be checked](#row-selection-eligibility). |
+| Config option    | Default  | Effect                                                                  |
+| ---------------- | -------- | ----------------------------------------------------------------------- |
+| `enabled`        | —        | Required. Pass `true` to inject the column.                             |
+| `headerCheckbox` | `true`   | Show the select-all-visible header checkbox.                            |
+| `position`       | `"left"` | The side the column sits on. `"left"` is the only value.                |
+| `pinned`         | `true`   | Pin the column to the left.                                             |
+| `width`          | `36`     | Column width in pixels. Matching checks default to `48`.                |
+| `groupSelection` | Off      | [Check matching records](#group-selection), even inside closed groups.  |
+| `eligibility`    | Off      | [Limit which matching rows can be checked](#row-selection-eligibility). |
 
 The checkbox column is independent from cell-range gestures: clicking a checkbox ticks the row in the row-selection slice, without moving focus, without creating a cell range, and without collapsing any selection you already had. In the default mode, Shift+click on a body checkbox ticks every row from the last-checked one to the clicked one.
 
