@@ -171,8 +171,7 @@ Both hooks are awaited, so async permission checks and async validation work her
   **A rejected cell consumes its position.** The block keeps its rectangle;
   nothing re-flows into the gap. A 3-row block pasted onto a middle row that
   refuses the value writes rows 1 and 3 and skips row 2; it does not slide row 3
-  up. (ag-grid is inconsistent here: skipped rows shift its clipboard cursor
-  while skipped columns don't. This is the deliberate divergence.)
+  up.
 </Callout>
 
 Try a mixed inventory update below. Copy the three quantities and paste into
