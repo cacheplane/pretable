@@ -1,0 +1,43 @@
+name: Profile startup memory
+on:
+  push:
+    branches: [blove/heap-start-f17a09b0]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/trace-memory.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [many, shuffled]
+        mode: [cpu, live, total]
+    env:
+      SHAPE: ${{ matrix.shape }}
+      MODE: ${{ matrix.mode }}
+      PASS: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = f17a09b0c402e48b09b88fad28f3d12b567a45d4
+          git diff --exit-code HEAD^ HEAD -- packages
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          export RESULTS="$RUNNER_TEMP"
+          for measure in none sum; do
+            node --max-old-space-size=8192 --expose-gc scripts/profile-grouped/node.mjs "$SHAPE" baseline "$measure" 1000000 prepare
+          done
