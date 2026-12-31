@@ -1,5 +1,5 @@
 import { PackedMap } from "./packed-map";
-import { TransientEditToken, type TransientMap } from "./transient";
+import type { TransientMap } from "./transient";
 import type { LocalRowModelInstrumentation } from "../diagnostics";
 
 type MapKey = string | number;
@@ -9,16 +9,20 @@ const inspectPersistentPath = Symbol("inspectPersistentPath");
 const inspectTransientPath = Symbol("inspectTransientPath");
 const attachInstrumentation = Symbol("attachInstrumentation");
 
+// A fresh symbol identifies one draft without retaining it through frozen
+// nodes. Persistent writes use null and always copy the affected path.
+type EditOwner = symbol | null;
+
 interface LeafNode<K extends MapKey, V> {
   readonly kind: "leaf";
-  edit: TransientEditToken | null;
+  readonly edit: EditOwner;
   readonly hash: number;
   entries: Array<Entry<K, V>>;
 }
 
 interface BranchNode<K extends MapKey, V> {
   readonly kind: "branch";
-  edit: TransientEditToken | null;
+  readonly edit: EditOwner;
   bitmap: number;
   children: Array<Node<K, V>>;
 }
@@ -78,7 +82,7 @@ function childIndex(bitmap: number, bit: number): number {
 }
 
 function createLeaf<K extends MapKey, V>(
-  edit: TransientEditToken | null,
+  edit: EditOwner,
   hash: number,
   key: K,
   value: V,
@@ -88,7 +92,7 @@ function createLeaf<K extends MapKey, V>(
 
 function editableLeaf<K extends MapKey, V>(
   node: LeafNode<K, V>,
-  edit: TransientEditToken | null,
+  edit: EditOwner,
   instrumentation: LocalRowModelInstrumentation | undefined,
 ): LeafNode<K, V> {
   if (edit !== null && node.edit === edit) return node;
@@ -98,7 +102,7 @@ function editableLeaf<K extends MapKey, V>(
 
 function editableBranch<K extends MapKey, V>(
   node: BranchNode<K, V>,
-  edit: TransientEditToken | null,
+  edit: EditOwner,
   instrumentation: LocalRowModelInstrumentation | undefined,
 ): BranchNode<K, V> {
   if (edit !== null && node.edit === edit) return node;
@@ -110,7 +114,7 @@ function mergeLeaves<K extends MapKey, V>(
   shift: number,
   left: LeafNode<K, V>,
   right: LeafNode<K, V>,
-  edit: TransientEditToken | null,
+  edit: EditOwner,
 ): BranchNode<K, V> {
   const leftBit = bitPosition(left.hash, shift);
   const rightBit = bitPosition(right.hash, shift);
@@ -138,7 +142,7 @@ function setNode<K extends MapKey, V>(
   hash: number,
   key: K,
   value: V,
-  edit: TransientEditToken | null,
+  edit: EditOwner,
   instrumentation: LocalRowModelInstrumentation | undefined,
 ): Change<K, V> {
   if (node === null) {
@@ -214,7 +218,7 @@ function deleteNode<K extends MapKey, V>(
   shift: number,
   hash: number,
   key: K,
-  edit: TransientEditToken | null,
+  edit: EditOwner,
   instrumentation: LocalRowModelInstrumentation | undefined,
 ): Change<K, V> {
   if (node === null) return { node, changed: false, sizeDelta: 0 };
@@ -426,12 +430,15 @@ class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
 }
 
 class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
-  #size: number;
-  #root: Node<K, V> | null;
-  readonly #hash: HashFunction<K>;
-  readonly #edit = new TransientEditToken();
-  readonly #instrumentation: LocalRowModelInstrumentation | undefined;
-  #frozen: PersistentMap<K, V> | undefined;
+  // As in PersistentHashMap, use one WeakMap entry in the ES2018 build.
+  readonly #data: {
+    size: number;
+    root: Node<K, V> | null;
+    readonly hash: HashFunction<K>;
+    readonly edit: symbol;
+    readonly instrumentation: LocalRowModelInstrumentation | undefined;
+    frozen: PersistentMap<K, V> | undefined;
+  };
 
   constructor(
     size: number,
@@ -439,73 +446,86 @@ class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
     hash: HashFunction<K>,
     instrumentation?: LocalRowModelInstrumentation,
   ) {
-    this.#size = size;
-    this.#root = root;
-    this.#hash = hash;
-    this.#instrumentation = instrumentation;
+    this.#data = {
+      size,
+      root,
+      hash,
+      edit: Symbol(),
+      instrumentation,
+      frozen: undefined,
+    };
   }
 
   get size(): number {
-    return this.#size;
+    return this.#data.size;
   }
 
   get(key: K): V | undefined {
-    return lookupEntry(this.#root, this.#hash(key) >>> 0, key)?.[1];
+    const { root, hash } = this.#data;
+    return lookupEntry(root, hash.call(this, key) >>> 0, key)?.[1];
   }
 
   has(key: K): boolean {
-    return lookupEntry(this.#root, this.#hash(key) >>> 0, key) !== undefined;
+    const { root, hash } = this.#data;
+    return lookupEntry(root, hash.call(this, key) >>> 0, key) !== undefined;
   }
 
   set(key: K, value: V): this {
-    this.#edit.assertEditable();
+    const data = this.#data;
+    if (data.frozen !== undefined) {
+      throw new Error("Cannot mutate a frozen transient map.");
+    }
     const change = setNode(
-      this.#root,
+      data.root,
       0,
-      this.#hash(key) >>> 0,
+      data.hash.call(this, key) >>> 0,
       key,
       value,
-      this.#edit,
-      this.#instrumentation,
+      data.edit,
+      data.instrumentation,
     );
-    this.#root = change.node;
-    this.#size += change.sizeDelta;
+    data.root = change.node;
+    data.size += change.sizeDelta;
     return this;
   }
 
   delete(key: K): this {
-    this.#edit.assertEditable();
+    const data = this.#data;
+    if (data.frozen !== undefined) {
+      throw new Error("Cannot mutate a frozen transient map.");
+    }
     const change = deleteNode(
-      this.#root,
+      data.root,
       0,
-      this.#hash(key) >>> 0,
+      data.hash.call(this, key) >>> 0,
       key,
-      this.#edit,
-      this.#instrumentation,
+      data.edit,
+      data.instrumentation,
     );
-    this.#root = change.node;
-    this.#size += change.sizeDelta;
+    data.root = change.node;
+    data.size += change.sizeDelta;
     return this;
   }
 
   freeze(): PersistentMap<K, V> {
-    if (this.#frozen !== undefined) return this.#frozen;
-    this.#edit.freeze();
-    this.#frozen = new PersistentHashMap(
-      this.#size,
-      this.#root,
-      this.#hash,
-      this.#instrumentation,
+    const data = this.#data;
+    if (data.frozen !== undefined) return data.frozen;
+    data.frozen = new PersistentHashMap(
+      data.size,
+      data.root,
+      data.hash,
+      data.instrumentation,
     );
-    return this.#frozen;
+    return data.frozen;
   }
 
   entries(): IterableIterator<readonly [K, V]> {
-    return iterateEntries(this.#root);
+    return iterateEntries(this.#data.root);
   }
 
   [inspectTransientPath](key: K): readonly object[] {
-    return nodePath(this.#root, this.#hash(key) >>> 0);
+    const { root, hash } = this.#data;
+    return nodePath(root, hash.call(this, key) >>> 0);
   }
 }
 
