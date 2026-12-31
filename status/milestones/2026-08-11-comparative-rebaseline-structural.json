@@ -23,7 +23,7 @@
     },
     "superseded": {
       "since": "2026-08-11",
-      "reason": "@tanstack/react-table 8.21.3 -> 9.1.0, a major (#277)",
+      "reason": "@tanstack/react-table 8.21.3 -> 9.1.0, a major (#277); and, on 2026-12-30, ag-grid-community and ag-grid-react 36.1.0 -> 37.0.0, a major",
       "detail": "Superseded, not wrong: the structural counts remain evidence for the recorded comparator versions. The current tree uses TanStack Table 9.1.0, so a fresh structural run is required before treating them as current."
     }
   },

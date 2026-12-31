@@ -121,8 +121,8 @@ test("AG Grid's wrapped rows really grow to fit their text, at the matrix's lead
 
   // (3) Leading. AG Grid's core CSS sets
   // `.ag-cell { line-height: var(--ag-internal-content-line-height) }`, which
-  // is derived from `--ag-row-height` — 39px on a 14px font here. Without the
-  // adapter's `cellStyle` override this reads ~2.79 and the same sentence
+  // is derived from `--ag-row-height` — 41px on a 14px font here. Without the
+  // adapter's `cellStyle` override this reads ~2.93 and the same sentence
   // occupies a 236px row instead of a 128px one.
   const leading = await page.evaluate(() => {
     const cell = document.querySelector<HTMLElement>(
