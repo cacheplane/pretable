@@ -20,6 +20,7 @@ import { lowerCalendarDateAggregate } from "./calendar-date-aggregates";
 import { sameAccessor } from "./direct-accessor";
 import { PretableRowModelError } from "./errors";
 import type { AggregateTreeLeaf } from "./persistent/aggregate-tree";
+import { hashKey } from "./persistent/persistent-map";
 import {
   filterNodeListEqual,
   isPlainObject,
@@ -205,6 +206,8 @@ export type CompiledFilterAuthority = "engine" | "external";
 export type CompiledSortAuthority = "engine" | "external";
 
 export interface CompileQueryInput<TColumns> {
+  /** Spread initial cache growth across small WeakMaps during preparation. */
+  readonly cooperativeInitialization?: boolean;
   readonly quickFilterBinding?: QuickFilterBinding;
   readonly derivations: PretableDerivationsFor<TColumns>;
   readonly query: PretableQueryFor<TColumns>;
@@ -456,6 +459,9 @@ interface CachedEvaluation {
   verdictToken: object | undefined;
   sortKeys: readonly { readonly columnId: string; readonly value: unknown }[];
 }
+
+type EvaluationCache = WeakMap<object, CachedEvaluation>;
+const EVALUATION_CACHE_SHARDS = 256;
 
 const internals = Symbol("compiled-query-internals");
 
@@ -1662,9 +1668,8 @@ class CompiledQueryPlan<TColumns>
   readonly #operation: "set-query" | "set-derivations";
   readonly #filterAuthority: CompiledFilterAuthority;
   readonly #sortAuthority: CompiledSortAuthority;
-  // Not `readonly`: `adoptEvaluationCache` repoints it at a previous plan's
-  // map (by reference — no copy, no per-row work) on a filter-only change.
-  #evaluationCache = new WeakMap<object, CachedEvaluation>();
+  // Filter-only changes adopt this entire store by reference.
+  #evaluationCache: EvaluationCache | EvaluationCache[];
   readonly #verdictToken = {};
 
   /*
@@ -1717,7 +1722,11 @@ class CompiledQueryPlan<TColumns>
     filterAuthority: CompiledFilterAuthority,
     sortAuthority: CompiledSortAuthority,
     readonly quickFilterBinding?: QuickFilterBinding,
+    cooperativeInitialization = false,
   ) {
+    this.#evaluationCache = cooperativeInitialization
+      ? new Array<EvaluationCache>(EVALUATION_CACHE_SHARDS)
+      : new WeakMap();
     if (quickFilterBinding)
       this.#quickFilter = compileQuickFilter(
         capturedQuery.quickFilterText!,
@@ -1764,10 +1773,22 @@ class CompiledQueryPlan<TColumns>
     ) as readonly ColumnIdOf<TColumns>[];
   }
 
+  // A single large WeakMap resize can outlast a preparation slice. Route
+  // by stable ID so moving a row with setRows keeps its cached sort keys.
+  // The row object remains the weak key, even when IDs or hashes collide.
+  #cacheFor(rowId: PretableRowId): EvaluationCache {
+    const store = this.#evaluationCache;
+    if (!Array.isArray(store)) return store;
+    const hash = hashKey(rowId);
+    const index = (hash ^ (hash >>> 16)) & (EVALUATION_CACHE_SHARDS - 1);
+    return (store[index] ??= new WeakMap());
+  }
+
   evaluate<TRowId extends PretableRowId>(
     input: CompiledRowInput<RowForColumns<TColumns>, TRowId>,
   ): CompiledRowMetadata<RowForColumns<TColumns>, TRowId, TColumns> {
-    const cached = this.#evaluationCache.get(input.row);
+    const cache = this.#cacheFor(input.rowId);
+    const cached = cache.get(input.row);
     if (
       cached &&
       cached.metadata !== undefined &&
@@ -1800,7 +1821,7 @@ class CompiledQueryPlan<TColumns>
         }),
       ),
     ) as readonly CompiledGroupKey<TColumns>[];
-    return this.#finalizeMetadata({
+    return this.#finalizeMetadata(cache, {
       rowId: input.rowId,
       row: input.row,
       sourceOrder: input.sourceOrder,
@@ -1820,14 +1841,17 @@ class CompiledQueryPlan<TColumns>
    * builds carries no verdict, because a verdict lives in the structure the
    * row lands in, not on the row.
    */
-  #finalizeMetadata<TRowId extends PretableRowId>(input: {
-    readonly rowId: TRowId;
-    readonly row: RowForColumns<TColumns>;
-    readonly sourceOrder: number;
-    readonly filterPasses: boolean;
-    readonly groupPath: readonly CompiledGroupKey<TColumns>[];
-    readonly valueOf: (columnId: string) => unknown;
-  }): CompiledRowMetadata<RowForColumns<TColumns>, TRowId, TColumns> {
+  #finalizeMetadata<TRowId extends PretableRowId>(
+    cache: EvaluationCache,
+    input: {
+      readonly rowId: TRowId;
+      readonly row: RowForColumns<TColumns>;
+      readonly sourceOrder: number;
+      readonly filterPasses: boolean;
+      readonly groupPath: readonly CompiledGroupKey<TColumns>[];
+      readonly valueOf: (columnId: string) => unknown;
+    },
+  ): CompiledRowMetadata<RowForColumns<TColumns>, TRowId, TColumns> {
     const sortKeys = Object.freeze(
       this.#runtimeQuery.sort.map((entry) =>
         Object.freeze({
@@ -1865,9 +1889,9 @@ class CompiledQueryPlan<TColumns>
       groupPath: input.groupPath,
       aggregateLeaves,
     }) as CompiledRowMetadata<RowForColumns<TColumns>, TRowId, TColumns>;
-    const existing = this.#evaluationCache.get(input.row);
+    const existing = cache.get(input.row);
     if (existing === undefined) {
-      this.#evaluationCache.set(input.row, {
+      cache.set(input.row, {
         rowId: input.rowId,
         sourceOrder: input.sourceOrder,
         metadata,
@@ -1976,7 +2000,7 @@ class CompiledQueryPlan<TColumns>
     const compiled = plan as CompiledQueryPlan<TColumns>;
     if (instrumentation !== undefined)
       instrumentation.work.evaluationCacheLookups += 1;
-    const cached = compiled.#evaluationCache.get(input.row);
+    const cached = compiled.#cacheFor(input.rowId).get(input.row);
     if (
       cached !== undefined &&
       cached.metadata !== undefined &&
@@ -2026,7 +2050,8 @@ class CompiledQueryPlan<TColumns>
     const compiled = plan as CompiledQueryPlan<TColumns>;
     if (instrumentation !== undefined)
       instrumentation.work.evaluationCacheLookups += 1;
-    const cached = compiled.#evaluationCache.get(input.row);
+    const cache = compiled.#cacheFor(input.rowId);
+    const cached = cache.get(input.row);
     const passes =
       cached !== undefined &&
       cached.metadata !== undefined &&
@@ -2064,7 +2089,7 @@ class CompiledQueryPlan<TColumns>
         return Object.freeze({ columnId: entry.columnId, value });
       }),
     ) as readonly CompiledSortKey<TColumns>[];
-    compiled.#evaluationCache.set(input.row, {
+    cache.set(input.row, {
       rowId: input.rowId,
       sourceOrder: input.sourceOrder,
       metadata: undefined,
@@ -2113,7 +2138,7 @@ class CompiledQueryPlan<TColumns>
     readonly rowId: PretableRowId;
     readonly row: object;
   }): readonly CompiledSortKey<TColumns>[] {
-    const keys = this.#evaluationCache.get(input.row)?.sortKeys as
+    const keys = this.#cacheFor(input.rowId).get(input.row)?.sortKeys as
       readonly CompiledSortKey<TColumns>[] | undefined;
     if (keys === undefined) {
       throw new Error(
@@ -2212,14 +2237,15 @@ class CompiledQueryPlan<TColumns>
     const previous = previousPlan as CompiledQueryPlan<TColumns>;
     if (instrumentation !== undefined)
       instrumentation.work.evaluationCacheLookups += 1;
-    const existing = next.#evaluationCache.get(input.row);
+    const cache = next.#cacheFor(input.rowId);
+    const existing = cache.get(input.row);
     if (existing !== undefined) {
       return existing.sortKeys as readonly CompiledSortKey<TColumns>[];
     }
 
     if (instrumentation !== undefined)
       instrumentation.work.evaluationCacheLookups += 1;
-    const carried = previous.#evaluationCache.get(input.row)?.sortKeys as
+    const carried = previous.#cacheFor(input.rowId).get(input.row)?.sortKeys as
       readonly CompiledSortKey<TColumns>[] | undefined;
     const sortKeys = Object.freeze(
       next.#runtimeQuery.sort.map((entry) => {
@@ -2256,7 +2282,7 @@ class CompiledQueryPlan<TColumns>
     ) as readonly CompiledSortKey<TColumns>[];
     // Keys-only entry: `metadata` stays absent, so a later `evaluate` for
     // this row misses the metadata guard and upgrades the entry in place.
-    next.#evaluationCache.set(input.row, {
+    cache.set(input.row, {
       rowId: input.rowId,
       sourceOrder: input.sourceOrder,
       metadata: undefined,
@@ -2335,7 +2361,12 @@ class CompiledQueryPlan<TColumns>
   static discardCandidateEvaluation(plan: unknown, row: object): void {
     if (!(plan instanceof CompiledQueryPlan))
       throw new TypeError("Replay requires a compiled query plan.");
-    plan.#evaluationCache.delete(row);
+    const store = plan.#evaluationCache;
+    if (Array.isArray(store)) {
+      for (const shard of store) shard?.delete(row);
+    } else {
+      store.delete(row);
+    }
   }
 
   compareGroupKeys(
@@ -2687,5 +2718,6 @@ export function compileQuery<const TColumns>(
     captured.filterAuthority,
     captured.sortAuthority,
     binding,
+    input.cooperativeInitialization,
   );
 }

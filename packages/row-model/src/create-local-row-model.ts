@@ -888,6 +888,7 @@ function* initializeLocalRowModel<
   let owner: object | undefined = rowsOwner;
   let requested: PretableQueryFor<TColumns> | undefined;
   let queryPlan = compileQuery({
+    cooperativeInitialization: cooperative,
     quickFilterBinding: grant ? awaitingBinding : undefined,
     derivations: requestedDerivations,
     query: requestedQuery,

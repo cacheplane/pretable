@@ -286,3 +286,94 @@ test("reentrant abort at the slice boundary or during scheduling leaves no task"
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(cancel).toHaveBeenCalledTimes(1);
 });
+
+test("only preparation spreads row evaluations across small WeakMaps", async () => {
+  // Strided IDs all share the same low byte. Counting real insertions avoids
+  // a wall-clock assertion about the cost of a WeakMap resize.
+  const input = Array.from({ length: 4096 }, (_, i) => ({
+    id: i * 256,
+    desk: i,
+    quantity: i,
+  }));
+  const keys = new Set<object>(input);
+  const writes = new Map<object, number>();
+  class ObservedWeakMap extends WeakMap<object, unknown> {
+    override set(key: object, value: unknown) {
+      if (keys.has(key)) writes.set(this, (writes.get(this) ?? 0) + 1);
+      return super.set(key, value);
+    }
+  }
+  vi.stubGlobal("WeakMap", ObservedWeakMap);
+  try {
+    createLocalRowModel({ rows: input, columns }).dispose();
+    expect([...writes.values()]).toEqual([input.length]);
+    writes.clear();
+    const { options, drain } = queue();
+    const preparation = prepareLocalRowModel({
+      rows: input,
+      columns,
+      ...options,
+      transitionMaxUnitsPerSlice: 512,
+    });
+    drain();
+    const model = await preparation;
+    expect(writes.size).toBe(256);
+    expect(Math.max(...writes.values())).toBeLessThan(64);
+    model.setRows([...input].reverse());
+    expect([...writes.values()].reduce((a, b) => a + b, 0)).toBe(input.length);
+    model.dispose();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("prepared sort keys survive reordering, filter adoption and replay during a sort", async () => {
+  const { options, drain } = queue();
+  const initial = { ...query, rowGroups: [] } as const;
+  const preparation = prepareLocalRowModel({
+    ...options,
+    rows,
+    columns,
+    query: initial,
+    ɵfilterFastPathRowLimit: 0,
+    ɵsortFastPathRowLimit: 0,
+  });
+  drain();
+  const model = await preparation;
+  const reversed = [...rows].reverse();
+  model.setRows(reversed);
+  const ids = () =>
+    model
+      .getState()
+      .snapshot.range(0, rows.length)
+      .flatMap((row) => (row.kind === "data" ? [row.rowId] : []));
+  const filtered = {
+    ...initial,
+    filters: [{ columnId: "quantity", operator: "lte", value: 4 }],
+  } as const;
+  const filter = model.setQuery(filtered);
+  drain();
+  await filter.finished;
+  expect(ids()).toEqual(
+    reversed
+      .filter((r) => r.quantity <= 4)
+      .sort((a, b) => b.quantity - a.quantity)
+      .map((r) => r.id),
+  );
+  const sort = model.setQuery({
+    ...filtered,
+    sort: [{ columnId: "quantity", direction: "asc" }],
+  });
+  expect(model.getState().status.kind).toBe("rebuilding");
+  model.applyTransaction({ update: [{ id: 7, changes: { quantity: 1 } }] });
+  drain();
+  await sort.finished;
+  expect(ids()).toEqual(
+    reversed
+      .map((r) => (r.id === 7 ? { ...r, quantity: 1 } : r))
+      .filter((r) => r.quantity <= 4)
+      .sort((a, b) => a.quantity - b.quantity)
+      .map((r) => r.id),
+  );
+  model.dispose();
+});

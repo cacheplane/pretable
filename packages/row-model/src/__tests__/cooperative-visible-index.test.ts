@@ -5,7 +5,7 @@ import {
   type PretableGroupId,
 } from "../index";
 import type { CompiledQuery } from "../compiled-query";
-import { getGroupIndex, visibleRange } from "../group-index";
+import { getGroupIndex, updateGroupIndex, visibleRange } from "../group-index";
 import { EMPTY_MEMBERSHIP } from "../membership-bitset";
 import { createPersistentMap } from "../persistent/persistent-map";
 import { buildRowStore } from "../row-store";
@@ -135,6 +135,67 @@ test.each([false, true])(
   },
 );
 
+test.each(["sync", "cooperative"])(
+  "%s wide groups share empty trees and maps until independent updates",
+  (mode) => {
+    const columns = [
+      column.accessor("team", { type: "number" }),
+      column.accessor("market", () => 0, { type: "number" }),
+      column.accessor("score", { type: "number" }),
+    ] as const;
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: {
+        ...query,
+        rowGroups: [{ columnId: "team" }, { columnId: "market" }],
+      },
+    });
+    const rows = Array.from({ length: 128 }, (_, id) => ({
+      id,
+      team: id,
+      score: 1,
+    }));
+    const { build, sync } = fixture(rows, plan);
+    const finish = () => {
+      let step = build.next();
+      while (!step.done) step = build.next();
+      return step.value.visible;
+    };
+    const before = getGroupIndex(mode === "sync" ? sync() : finish())!;
+    const teams = [...before.rootsByKey.entries()].map(([, team]) => team);
+    const markets = teams.map((team) => team.childrenByKey.get("n:0")!);
+    expect(teams).toHaveLength(rows.length);
+    expect(new Set(markets.map((node) => node.childrenByKey)).size).toBe(1);
+    expect(new Set(markets.map((node) => node.children)).size).toBe(1);
+    expect(new Set(teams.map((node) => node.children)).size).toBe(1);
+    expect(teams[0]!.children).not.toBe(markets[0]!.children);
+    expect(
+      new Set([...teams, ...markets].map((node) => node.leaves)).size,
+    ).toBe(1);
+
+    const additions = buildRowStore({
+      rows: [
+        { id: 128, team: 0, score: 5 },
+        { id: 129, team: 1, score: 6 },
+      ],
+      queryPlan: plan,
+      slots: createSlotAllocator(),
+      getRowId: (row) => row.id,
+    });
+    const after = updateGroupIndex(before, [], additions.records);
+    for (const team of [0, 1]) {
+      const changed = after.rootsByKey.get(`n:${team}`)!;
+      const market = changed.childrenByKey.get("n:0")!;
+      expect(changed.children.get(market.groupId)).toBe(market);
+      expect(market.leaves.size).toBe(1);
+      expect(market.leaves.get(128 + team)).toBeDefined();
+    }
+    expect(after.rootsByKey.get("n:2")).toBe(before.rootsByKey.get("n:2"));
+    expect(teams.every((team) => team.children.size === 0)).toBe(true);
+    expect(markets.every((market) => market.leaves.size === 0)).toBe(true);
+  },
+);
+
 test("custom startup finalizes child then parent on each indexing step", () => {
   const values: number[] = [];
   const columns = [
@@ -179,4 +240,36 @@ test("custom startup finalizes child then parent on each indexing step", () => {
   expect(build.next().value).toBe("finalizing");
   expect(build.next().done).toBe(true);
   expect(values).toEqual([4, 4, 8, 12, 13, 17]);
+});
+
+test("wide sibling preparation never publishes intermediate versions of the measured tree", () => {
+  const columns = [
+    column.accessor("team", { type: "number" }),
+    column.accessor("score", { type: "number" }),
+  ] as const;
+  const plan = compileQuery<typeof columns>({ derivations: columns, query });
+  const rows = Array.from({ length: 128 }, (_, id) => ({
+    id,
+    team: (id * 37) % 128,
+    score: 9,
+  }));
+  const { build, sync } = fixture(rows, plan);
+  const expected = getGroupIndex(sync())!;
+  const version = vi.spyOn(
+    Object.getPrototypeOf(expected.roots),
+    "insertOrReplace",
+  );
+  try {
+    let result = build.next();
+    while (!result.done) result = build.next();
+    const actual = getGroupIndex(result.value.visible)!;
+    expect(version).not.toHaveBeenCalled();
+    expect([...actual.roots.entries()].map((x) => x.groupId)).toEqual(
+      [...expected.roots.entries()].map((x) => x.groupId),
+    );
+    for (const group of actual.roots.entries())
+      expect(actual.roots.get(group.groupId)).toBe(group);
+  } finally {
+    version.mockRestore();
+  }
 });
