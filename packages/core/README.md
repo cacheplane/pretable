@@ -52,6 +52,52 @@ rowModel.applyTransaction({
 });
 ```
 
+## Preparing a large local dataset
+
+Use `prepareLocalRowModel` when a large initial build would block interaction.
+It accepts the same model options as `createLocalRowModel` and resolves once,
+with a ready model at revision zero. Your app can show a loading state or
+keep the previous grid visible while the new model is being prepared.
+
+```ts
+import { prepareLocalRowModel } from "@pretable/core";
+
+const controller = new AbortController();
+const pending = prepareLocalRowModel(
+  { rows, columns },
+  {
+    signal: controller.signal,
+    onPhaseChange: (phase) => console.log(phase),
+  },
+);
+
+// A Cancel button or cleanup handler can call controller.abort().
+try {
+  const model = await pending;
+  if (controller.signal.aborted) model.dispose();
+  else showGrid(model);
+} catch (error) {
+  if (!controller.signal.aborted || error !== controller.signal.reason)
+    throw error;
+}
+```
+
+In React, start preparation in an effect or event handler. Pass the resolved
+model to the `model` prop of `PretableSurface`. Abort a pending request when its
+inputs change or the owner unmounts. Dispose of the old model when the grid
+stops using it. Aborting after completion has no effect on the model.
+
+Preparation reports `validating`, `evaluating`, `indexing` and `finalizing`
+in order. Keep the input array, rows and configuration stable until the
+promise settles. As with synchronous initialization, development builds can
+freeze rows during validation. A failed accessor or phase callback rejects the
+promise. Cancellation rejects with the signal's reason and discards partial work.
+
+Work runs in short tasks on the calling thread. Individual callbacks and
+garbage collection can still delay a frame. Yielding can increase total load
+time. The synchronous constructor, the React `rows` prop and later `setRows`
+calls retain their existing behavior.
+
 ## Remote datasets
 
 Use `createRemoteModel(provider, options)` for read-only server groups with

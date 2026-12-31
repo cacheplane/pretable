@@ -1,7 +1,10 @@
 import {
   createColumnHelper,
   createLocalRowModel,
+  prepareLocalRowModel,
   type ColumnsOf,
+  type PretablePreparationOptions,
+  type PretablePreparationPhase,
   type PretableRowModelError,
   type RowIdOf,
   type RowOf,
@@ -28,6 +31,23 @@ type _ConventionalId = Expect<Equal<RowIdOf<typeof conventional>, number>>;
 type _ConventionalColumns = Expect<
   Equal<ColumnsOf<typeof conventional>, typeof holdingColumns>
 >;
+const phases: PretablePreparationPhase[] = [];
+const preparation: PretablePreparationOptions = {
+  onPhaseChange: (phase) => phases.push(phase),
+};
+const prepared = prepareLocalRowModel(
+  { rows: holdings, columns: holdingColumns },
+  preparation,
+);
+type _PreparedDefault = Expect<
+  Equal<typeof prepared, Promise<typeof conventional>>
+>;
+prepareLocalRowModel({
+  rows: holdings,
+  columns: holdingColumns,
+  // @ts-expect-error preparation keeps scheduler injection internal
+  transitionScheduler: { schedule: () => () => {} },
+});
 
 conventional.applyTransaction({
   update: [{ id: 1, changes: { quantity: 11, active: false } }],
@@ -69,6 +89,16 @@ const accountModel = createLocalRowModel({
 type _TemplateId = Expect<
   Equal<RowIdOf<typeof accountModel>, `acct_${number}`>
 >;
+const preparedAccount = prepareLocalRowModel({
+  rows: [{ key: "acct_1", label: "Cash" }],
+  columns: accountColumns,
+  getRowId: (row) => row.key,
+});
+type _PreparedExplicit = Expect<
+  Equal<typeof preparedAccount, Promise<typeof accountModel>>
+>;
+// @ts-expect-error preparation also requires an accessor for rows without id
+prepareLocalRowModel({ rows: [], columns: accountColumns });
 accountModel.applyTransaction({ remove: ["acct_2"] });
 // @ts-expect-error explicit template IDs reject arbitrary strings
 accountModel.applyTransaction({ remove: ["holding_2"] });
@@ -197,6 +227,8 @@ void handleModelError;
 void (null as unknown as _ConventionalRow);
 void (null as unknown as _ConventionalId);
 void (null as unknown as _ConventionalColumns);
+void (null as unknown as _PreparedDefault);
+void (null as unknown as _PreparedExplicit);
 void (null as unknown as _TemplateId);
 void (null as unknown as _ExplicitStringId);
 void (null as unknown as _ExplicitNumberId);
