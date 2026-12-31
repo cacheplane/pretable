@@ -302,12 +302,16 @@ if (args.length === 1 && args[0] === "--retention") {
 } else {
   const failed: string[] = [];
   function run(...params: string[]) {
+    const isRetention = params.includes("--retention");
     const child = spawnSync(
       process.execPath,
       [
-        params.includes("--retention")
-          ? "--expose-gc"
-          : "--max-old-space-size=8192",
+        isRetention ? "--expose-gc" : "--max-old-space-size=8192",
+        // V8's background compiler can keep discarded rows alive across
+        // the eligibility probe's GC turns. Keep timed runs on V8 defaults.
+        ...(isRetention && params.includes("--eligibility")
+          ? ["--no-concurrent-recompilation"]
+          : []),
         "--import",
         "tsx",
         process.argv[1]!,

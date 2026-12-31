@@ -155,6 +155,62 @@ test("exhausted hashes keep mixed prefixes in one bounded-depth collision path",
 });
 
 test.each([false, true])(
+  "group parents pack filtered IDs and preserve snapshots across a split (custom=%s)",
+  (custom) => {
+    type Row = { id: number | string; team: string; score: number };
+    const column = createColumnHelper<Row>();
+    const sum = {
+      init: () => 0,
+      accumulate: (total: number, score: number) => total + score,
+      merge: (a: number, b: number) => a + b,
+      finalize: (total: number) => total,
+    };
+    const model = createLocalRowModel({
+      rows: Array.from({ length: 32 }, (_, id) => ({
+        id,
+        team: "blue",
+        score: id,
+      })),
+      columns: [
+        column.accessor("team", { type: "text" }),
+        column.accessor("score", {
+          type: "number",
+          aggregate: custom ? sum : "sum",
+        }),
+      ] as const,
+      query: {
+        filters: [{ columnId: "score", operator: "gte", value: 1 }],
+        rowGroups: [{ columnId: "team" }],
+        sort: [],
+      },
+    });
+    const { visible } = getLocalRowModelSlotInternalsForTesting(model).root;
+    const { rowParents } = getGroupIndex(visible)!;
+    expect(rowParents.size).toBe(32);
+    const stats = {
+      work: { hamtNodesCopied: 0 },
+    } as LocalRowModelInstrumentation;
+    instrumentPersistentMap(rowParents, stats).delete(0);
+
+    model.applyTransaction({ add: [{ id: "0", team: "red", score: 1 }] });
+    const held = model.getState().snapshot;
+    model.applyTransaction({
+      update: [{ id: 0, changes: { team: "red" } }],
+      remove: ["0"],
+    });
+    const current = model.getState().snapshot;
+    const filtered = { kind: "data", rowId: 0 } as const;
+    const passing = { kind: "data", rowId: "0" } as const;
+    expect(current.parentGroupOf(filtered)?.value).toBe("red");
+    expect(current.parentGroupOf(passing)).toBeUndefined();
+    expect(held.parentGroupOf(filtered)?.value).toBe("blue");
+    expect(held.parentGroupOf(passing)?.value).toBe("red");
+    expect(stats.work.hamtNodesCopied).toBe(1);
+    model.dispose();
+  },
+);
+
+test.each([false, true])(
   "only filtering and clearing pack new visible IDs (grouped=%s)",
   async (grouped) => {
     type Row = { id: number; team: string };

@@ -2,7 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import { createColumnHelper, createLocalRowModel } from "../index";
 import { getLocalRowModelSlotInternalsForTesting } from "../create-local-row-model";
-import { getGroupIndex, type GroupIndexRoot } from "../group-index";
+import {
+  createIncrementalGroupIndexBuilder,
+  getGroupIndex,
+  type GroupIndexRoot,
+} from "../group-index";
 import { isScalarAggregateCell } from "../persistent/aggregate-tree";
 
 /**
@@ -99,6 +103,28 @@ function groupAggregates(model: ReturnType<typeof makeModel>, team: string) {
 }
 
 describe("kind-aware aggregation (#500 cycle 2, decision A)", () => {
+  test("incremental builds preserve published parents across later inserts", () => {
+    const model = makeModel({ minScore: 20 });
+    const { root } = getLocalRowModelSlotInternalsForTesting(model);
+    const builder = createIncrementalGroupIndexBuilder(
+      root.queryPlan,
+      true,
+      root.expansion.overrides,
+    );
+    builder.insert(root.rows.get("a")!);
+    builder.insert(root.rows.get("b")!); // filtered out, still has a parent
+    const first = builder.finish();
+    expect(builder.finish().rowParents).toBe(first.rowParents);
+
+    builder.insert(root.rows.get("d")!);
+    const next = builder.finish();
+    expect(first.rowParents.size).toBe(2);
+    expect(first.rowParents.get("d")).toBeUndefined();
+    expect(next.rowParents.get("b")).toBe(first.rowParents.get("a"));
+    expect(next.groups.get(next.rowParents.get("d")!)?.value).toBe("Blue");
+    model.dispose();
+  });
+
   test("sum/avg/count ride scalar cells; min and custom keep the ordered tree", () => {
     const model = makeModel();
     const grouped = groupIndexOf(model);

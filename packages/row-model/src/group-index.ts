@@ -37,11 +37,13 @@ import {
   type OrderStatisticTree,
   type TransientOrderStatisticTree,
 } from "./persistent/order-statistic-tree";
+import { createPackedMap } from "./persistent/packed-map";
 import {
   createPersistentMap,
   instrumentPersistentMap,
   type PersistentMap,
 } from "./persistent/persistent-map";
+import type { TransientMap } from "./persistent/transient";
 import type {
   PretableDataRow,
   PretableExpansionDefault,
@@ -1425,6 +1427,7 @@ function mutatePath<
    * index), so `filteredCount` unwinds exactly what it counted.
    */
   filterPasses: boolean,
+  buildParents?: TransientMap<TRowId, PretableGroupId>,
 ): void {
   const metadata = record.metadata;
   const path = metadata.groupPath;
@@ -1541,10 +1544,13 @@ function mutatePath<
   if (oldRoot?.filteredCount) state.roots = state.roots.remove(oldRoot.groupId);
   if (nextRoot?.filteredCount)
     state.roots = state.roots.insertOrReplace(nextRoot);
-  state.rowParents =
-    operation === "insert"
-      ? state.rowParents.set(record.rowId, makeGroupId(path))
-      : state.rowParents.delete(record.rowId);
+  if (operation === "remove") {
+    state.rowParents = state.rowParents.delete(record.rowId);
+  } else {
+    const parent = makeGroupId(path);
+    if (buildParents) buildParents.set(record.rowId, parent);
+    else state.rowParents = state.rowParents.set(record.rowId, parent);
+  }
 }
 
 function rootFromState<
@@ -1685,7 +1691,7 @@ export function createGroupIndexBuildDraft<
   const rowParents = options.carriedRowParents
     ? undefined
     : instrumentPersistentMap(
-        createPersistentMap<TRowId, PretableGroupId>(),
+        createPackedMap<TRowId, PretableGroupId>(),
         instrumentation,
       ).asTransient();
   const groups = instrumentPersistentMap(
@@ -2131,8 +2137,11 @@ export function createIncrementalGroupIndexBuilder<
     rootsByKey,
     roots: createChildTree(queryPlan, 0, instrumentation),
     groups: createPersistentMap(),
-    rowParents: createPersistentMap(),
+    rowParents: createPackedMap(),
   };
+  // Only finish publishes parent IDs. Fork lazily so later inserts cannot
+  // mutate a previously finished root.
+  let buildParents: TransientMap<TRowId, PretableGroupId> | undefined;
   const context: FinishContext<TRow, TRowId, TColumns> = {
     queryPlan,
     levelCount,
@@ -2149,9 +2158,14 @@ export function createIncrementalGroupIndexBuilder<
         "insert",
         context,
         filterVerdict(queryPlan, record as never),
+        (buildParents ??= state.rowParents.asTransient()),
       );
     },
     finish() {
+      if (buildParents) {
+        state.rowParents = buildParents.freeze();
+        buildParents = undefined;
+      }
       // Apply retained overrides only after all groups have been materialized.
       let root = rootFromState(state, context);
       for (const [groupId, expanded] of overrides.entries()) {

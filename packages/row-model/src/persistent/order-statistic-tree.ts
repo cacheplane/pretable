@@ -1206,7 +1206,7 @@ export function createOrderStatisticTree<
   return createCandidateOrderStatisticTree(options, false);
 }
 
-/** Only Quick Filter candidates opt into packed ID buckets. */
+/** Source order and Quick Filter candidates opt into packed ID buckets. */
 export function createCandidateOrderStatisticTree<
   TId extends OrderStatisticTreeId,
   TEntry,
