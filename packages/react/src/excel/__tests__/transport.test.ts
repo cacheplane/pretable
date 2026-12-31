@@ -121,32 +121,53 @@ test("runs through the real worker protocol, scopes the payload and reports fini
   expect(JSON.stringify(h.sent)).not.toContain("private-key");
 });
 
-test("splits wide rows and stops reading while two buffers are outstanding", async () => {
+test("splits wide rows and stops reading while two buffers are outstanding", async ({
+  onTestFinished,
+}) => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  onTestFinished(() => clock.mockRestore());
   const h = harness(false);
-  const cell = vi.fn(() => ({
-    kind: "text" as const,
-    value: "漢".repeat(32767),
-  }));
+  const reads: number[] = [];
+  const value = (column: number) => String(column).padEnd(32767, "漢");
+  const cell: ExcelSheet["cell"] = (_row, column, notices) => {
+    if (notices) reads.push(column); // Exclude width sampling.
+    return { kind: "text", value: value(column) };
+  };
   const result = prepareWorkbook({ ...projection(1, 512), cell }, h.options);
-  await vi.waitFor(() =>
-    expect(h.pending.filter((p) => p.type === "batch")).toHaveLength(2),
+  onTestFinished(async () => {
+    h.abort.abort();
+    await result.catch(() => undefined);
+  });
+  const batches = () => h.pending.filter((p) => p.type === "batch");
+  const waitForBatches = (...sequences: number[]) =>
+    vi.waitFor(() =>
+      expect(batches().map((p) => p.sequence)).toEqual(sequences),
+    );
+  await waitForBatches(1, 2);
+  // Two cells fit per buffer. The fifth has been read but is still held.
+  h.processNext(); // start
+  expect(reads).toEqual([0, 1, 2, 3, 4]);
+
+  // Expire the slice as soon as the held cell has been packed.
+  let time = 0;
+  clock.mockImplementation(() => (time += 3));
+  h.processNext(); // ack 1
+  await waitForBatches(2, 3);
+  expect(reads).toEqual([0, 1, 2, 3, 4]);
+  const accept = vi.fn();
+  unpack(batches()[1]!, accept);
+  expect(accept).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ kind: "text", value: value(4) }),
   );
-  const before = cell.mock.calls.length;
-  await new Promise((resolve) => setTimeout(resolve, 15));
-  expect(cell.mock.calls.length).toBe(before);
-  expect(h.pending).toHaveLength(3);
-  h.processNext();
-  h.processNext();
-  await vi.waitFor(() =>
-    expect(cell.mock.calls.length).toBeGreaterThan(before),
-  );
-  expect(h.pending).toHaveLength(2);
+
+  h.processNext(); // ack 2
+  await waitForBatches(3, 4);
+  expect(reads).toEqual([0, 1, 2, 3, 4, 5]);
   h.abort.abort();
   h.abort.abort();
   await expect(result).rejects.toMatchObject({ name: "AbortError" });
-  const after = cell.mock.calls.length;
   h.processNext();
-  expect(cell.mock.calls.length).toBe(after);
+  expect(reads).toEqual([0, 1, 2, 3, 4, 5]);
   expect(h.worker.terminate).toHaveBeenCalledOnce();
 });
 
