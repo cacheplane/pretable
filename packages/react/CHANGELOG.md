@@ -1,5 +1,18 @@
 # @pretable/react
 
+## 0.37.1
+
+### Patch Changes
+
+- Header filter and menu buttons no longer cover the label. On right-aligned columns they sit on the label's empty side, and in any column a label without room truncates while they show. Two buttons in a column under 52px now stay inside it instead of reaching over the next header. The header's left pinned seam lines up with the body when columns are pinned on both sides. Pivot detail dialogs centre themselves when a CSS reset in a cascade layer, such as Tailwind's preflight, zeroes dialog margins; an unlayered reset still wins. ([#716](https://github.com/cacheplane/pretable/pull/716))
+
+- Tool panel tabs set `aria-controls` only while the panel is open, so it never names a missing element. The Fill Down dialog is likewise described only by the parts it currently shows. ([#716](https://github.com/cacheplane/pretable/pull/716))
+
+- On touch screens, grid controls have hit areas up to 44px and at least 24px, except two header buttons in a column under 48px, which share its width. Boolean cells and disabled controls keep their drawn size. Fields use at least 16px text so iOS does not zoom, tool panel rows are 44px tall, and Excel's compact rows are 24px. Popovers open upward sooner on touch, and one taller than the room above scrolls instead of losing its top. A new `--pretable-control-border` token gives fields, pickers and checkboxes a 3:1 border in every shipped theme. A custom theme should define it to reach 3:1; without it, fields keep the `--pretable-rule` border they had. ([#716](https://github.com/cacheplane/pretable/pull/716))
+- Updated dependencies [[`abaffeb`](https://github.com/cacheplane/pretable/commit/abaffebb1e4027391482afdaf407a0c5c0d94792), [`1a7551b`](https://github.com/cacheplane/pretable/commit/1a7551b08e79f4103239d1214e3397c08c7c45ff), [`1a7551b`](https://github.com/cacheplane/pretable/commit/1a7551b08e79f4103239d1214e3397c08c7c45ff), [`1a7551b`](https://github.com/cacheplane/pretable/commit/1a7551b08e79f4103239d1214e3397c08c7c45ff)]:
+  - @pretable/core@0.37.1
+  - @pretable/ui@0.37.1
+
 ## 0.37.0
 
 ### Minor Changes
