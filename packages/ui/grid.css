@@ -381,13 +381,28 @@
     color: var(--pretable-checkbox-checked-fg);
   }
 
-  /* Multi-sort priority badge (rendered only when 2+ columns are sorted) */
+  /* The sort arrow, with the priority of a multiple sort beside its top. Flex,
+     not inline text: a page whose reset makes every <svg> a block would
+     otherwise stack the two, and they would no longer be one row of the width
+     --pretable-header-arrow-width allows for. */
+  :where(
+    [data-pretable-header-cell] > strong:has(> [data-pretable-sort-indicator])
+  ) {
+    display: flex;
+    align-items: flex-start;
+  }
+  :where([data-pretable-sort-indicator]) {
+    display: flex;
+    flex: none;
+  }
+  /* Rendered only when 2+ columns are sorted. */
   :where([data-pretable-sort-priority]) {
-    margin-left: 2px;
+    flex: none;
+    margin-inline-start: 2px;
     font-size: 9px;
     font-weight: 600;
+    line-height: 1;
     color: var(--pretable-text-dim);
-    vertical-align: super;
   }
 
   /* Body cells */
@@ -4008,13 +4023,13 @@
     overflow-x: clip;
     white-space: nowrap;
   }
-  /* The priority of a multiple sort: a 2px margin and a digit. */
+  /* The priority of a multiple sort: a 2px margin and a digit of up to 7px. */
   :where(
     [data-pretable-header-cell]
       > span:first-child
       + strong:last-child:has(> [data-pretable-sort-priority])
   ) {
-    --pretable-header-arrow-width: calc(var(--pretable-icon-size, 16px) + 8px);
+    --pretable-header-arrow-width: calc(var(--pretable-icon-size, 16px) + 9px);
   }
 }
 

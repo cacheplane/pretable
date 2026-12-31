@@ -11,6 +11,7 @@ import { PretableSurface, type PretableColumn } from "@pretable/react";
  * and an end-aligned column. The label is too long for most of the widths, so
  * it fills whatever room the buttons leave it and shows any overlap. The last
  * column draws no rule, so one more grid ends in each of the other alignments.
+ * Group checkboxes make the grid after those mirror in right-to-left text.
  */
 type Row = { id: string; start: string; center: string; end: string };
 
@@ -22,6 +23,16 @@ const ALIGNS = ["start", "center", "end"] as const;
 const LAST = {
   start: ["end", "center", "start"],
   center: ["start", "end", "center"],
+} as const;
+
+const CHECKS = {
+  enabled: true,
+  groupSelection: {
+    scope: "matching",
+    coverage: "complete",
+    owner: "header-label-targets",
+    generation: 0,
+  },
 } as const;
 
 const columns = (
@@ -74,6 +85,17 @@ export default function HeaderLabelTargetsFixture() {
           />
         </section>
       ))}
+      <section id="mirrored" style={{ marginTop: 16, width: 468 }}>
+        <PretableSurface<Row>
+          ariaLabel="Mirrored"
+          columns={columns(120, "both")}
+          getRowId={(row) => row.id}
+          groupPanel={{ enabled: true }}
+          rowSelectionColumn={CHECKS}
+          rows={ROWS}
+          viewportHeight={180}
+        />
+      </section>
     </main>
   );
 }
