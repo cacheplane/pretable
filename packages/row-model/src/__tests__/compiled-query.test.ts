@@ -151,6 +151,103 @@ describe("compileQuery", () => {
     expect(allocations).toBe(0);
   });
 
+  test("shares only deeply frozen group paths across rows with equal keys", () => {
+    const { columns, calls } = setup();
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: {
+        filters: [],
+        rowGroups: [{ columnId: "sector" }, { columnId: "label" }],
+        sort: [{ columnId: "quantity", direction: "asc" }],
+      },
+    });
+    const input = (id: number, sector: string) => ({
+      rowId: id,
+      sourceOrder: id,
+      slot: id,
+      row: { id, sector, quantity: id, label: "shared", ignored: "" },
+    });
+
+    const first = plan.evaluate(input(1, "Tech"));
+    const other = plan.evaluate(input(2, "Energy"));
+    const third = plan.evaluate(input(3, "Tech"));
+    expect(other.groupPath[0].value).toBe("Energy");
+    expect(third.groupPath).toBe(first.groupPath);
+    expect(plan.evaluate(input(4, "Tech")).groupPath).toBe(first.groupPath);
+    expect(plan.evaluate(input(5, "Energy")).groupPath).toBe(other.groupPath);
+    expect(Object.isFrozen(first.groupPath)).toBe(true);
+    expect(first.groupPath.every(Object.isFrozen)).toBe(true);
+    expect(third).not.toBe(first);
+    expect(third.aggregateLeaves[0].allLeaf).toMatchObject({
+      id: 3,
+      row: third.row,
+      value: 3,
+      dependency: {
+        sourceOrder: 3,
+        sortKeys: [{ columnId: "quantity", value: 3 }],
+      },
+    });
+    expect(calls.sector).toHaveBeenCalledTimes(5);
+    expect(calls.label).toHaveBeenCalledTimes(5);
+  });
+
+  test("reuses a small cycle of paths and evicts old paths under high cardinality", () => {
+    const column = createColumnHelper<{ value: number | null | undefined }>();
+    const columns = [column.accessor("value", { type: "number" })] as const;
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: { filters: [], rowGroups: [{ columnId: "value" }], sort: [] },
+    });
+    const path = (value: number | null | undefined) =>
+      plan.evaluate({ row: { value }, rowId: 0, sourceOrder: 0, slot: 0 })
+        .groupPath;
+
+    const values = [
+      NaN,
+      -0,
+      0,
+      null,
+      undefined,
+      ...Array.from({ length: 32 }, (_, i) => i + 1),
+    ];
+    const paths = values.map(path);
+    values.forEach((value, index) => {
+      expect(paths[index][0].value).toBe(value);
+      expect(path(value)).toBe(paths[index]);
+    });
+    for (let i = 33; i < 1024; i += 1) path(i);
+    expect(path(NaN)).not.toBe(paths[0]);
+  });
+
+  test("leaves unsupported parent values uncached for group index validation", () => {
+    const { columns } = setup();
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: {
+        filters: [],
+        rowGroups: [{ columnId: "sector" }, { columnId: "label" }],
+        sort: [],
+      },
+    });
+    const invalid = {};
+    const path = (id: number) =>
+      plan.evaluate({
+        rowId: id,
+        sourceOrder: id,
+        slot: id,
+        row: {
+          id,
+          sector: invalid as never,
+          label: "a",
+          quantity: 1,
+          ignored: "",
+        },
+      }).groupPath;
+    const first = path(1);
+    expect(first[0].value).toBe(invalid);
+    expect(path(2)).not.toBe(first);
+  });
+
   test("preserves signed zero and fractions across numeric row evaluations", () => {
     const column = createColumnHelper<{ value: number }>();
     const columns = [
