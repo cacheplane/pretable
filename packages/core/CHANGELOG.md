@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.7
+
+### Patch Changes
+
+- Reduce allocations during grouped row model startup by using a bounded cache to share immutable group paths across rows. ([#741](https://github.com/cacheplane/pretable/pull/741))
+
 ## 0.38.6
 
 ### Patch Changes
