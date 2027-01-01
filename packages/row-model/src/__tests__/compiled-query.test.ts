@@ -151,6 +151,29 @@ describe("compileQuery", () => {
     expect(allocations).toBe(0);
   });
 
+  test("preserves signed zero and fractions across numeric row evaluations", () => {
+    const column = createColumnHelper<{ value: number }>();
+    const columns = [
+      column.accessor("value", { type: "number", aggregate: "sum" }),
+    ] as const;
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: {
+        filters: [],
+        rowGroups: [{ columnId: "value" }],
+        sort: [{ columnId: "value", direction: "asc" }],
+      },
+    });
+
+    for (const [id, value] of [-0, 0, 2.5].entries()) {
+      const input = { rowId: id, row: { value }, sourceOrder: id, slot: id };
+      const result = plan.evaluate(input);
+      expect(result.groupPath[0].value).toBe(value);
+      expect(result.aggregateLeaves[0].allLeaf.value).toBe(value);
+      expect(sortKeysOf(plan, input)[0].value).toBe(value);
+    }
+  });
+
   test("keeps active values local when an accessor evaluates another row", () => {
     const column = createColumnHelper<{ id: number; name: string }>();
     const input = (id: number, name: string) => ({

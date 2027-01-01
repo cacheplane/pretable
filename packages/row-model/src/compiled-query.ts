@@ -1815,7 +1815,9 @@ class CompiledQueryPlan<TColumns>
     if (active.length > 0) {
       // Only the index is shared. An accessor can re-enter this plan.
       const activeIndex = this.#activeIndex;
-      const values = new Array<unknown>(active.length);
+      // Keep tagged elements on V8 so numeric rows can reuse boxed values
+      // when publishing keys and leaves instead of reboxing each read.
+      const values = new Array<unknown>(active.length).fill(undefined);
       for (let index = 0; index < active.length; index += 1) {
         values[index] = this.#readColumnValue(
           active[index],
