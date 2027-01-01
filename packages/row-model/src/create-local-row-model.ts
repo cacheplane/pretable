@@ -913,6 +913,7 @@ function* initializeLocalRowModel<
     rows: initialRows,
     getRowId,
     queryPlan,
+    grouped: query.rowGroups.length > 0,
     slots,
     instrumentation,
   };
