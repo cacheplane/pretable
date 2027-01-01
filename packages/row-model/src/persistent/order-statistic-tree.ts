@@ -1205,7 +1205,10 @@ export function createOrderStatisticTree<
   return createCandidateOrderStatisticTree(options, false);
 }
 
-/** Source order and Quick Filter candidates opt into packed ID buckets. */
+/**
+ * Source order, group leaves built at startup with built-in aggregates,
+ * and Quick Filter candidates opt into packed ID buckets.
+ */
 export function createCandidateOrderStatisticTree<
   TId extends OrderStatisticTreeId,
   TEntry,

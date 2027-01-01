@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
 import { getLocalRowModelSlotInternalsForTesting } from "../create-local-row-model";
 import { getGroupIndex } from "../group-index";
-import { createColumnHelper, createLocalRowModel } from "../index";
+import {
+  createColumnHelper,
+  createLocalRowModel,
+  prepareLocalRowModel,
+} from "../index";
 import type { LocalRowModelInstrumentation } from "../diagnostics";
 import { createPackedMap } from "../persistent/packed-map";
 import { instrumentPersistentMap } from "../persistent/persistent-map";
@@ -9,6 +13,7 @@ import {
   createCandidateOrderStatisticTree,
   instrumentOrderStatisticTree,
   createOrderStatisticTreeFromSortedEntries,
+  type OrderStatisticTree,
 } from "../persistent/order-statistic-tree";
 
 test("packed buckets match Map across splits, deletes, updates and freezes", () => {
@@ -210,8 +215,82 @@ test.each([false, true])(
   },
 );
 
+function idCopiesOnRewrite<TId extends string | number, TEntry extends object>(
+  tree: OrderStatisticTree<TId, TEntry, number>,
+) {
+  expect(tree.size).toBe(32);
+  const stats = {
+    work: { hamtNodesCopied: 0, orderNodesCopied: 0 },
+  } as LocalRowModelInstrumentation;
+  const draft = instrumentOrderStatisticTree(tree, stats).asTransient();
+  for (const entry of tree.entries()) draft.insertOrReplace({ ...entry });
+  return stats.work.hamtNodesCopied;
+}
+
+test.each(["sync", "cooperative"])(
+  "%s grouped startup packs sorted leaf IDs and preserves snapshots across a split",
+  async (mode) => {
+    type Row = { id: number | string; team: string; score: number };
+    const column = createColumnHelper<Row>();
+    const options = {
+      rows: Array.from({ length: 32 }, (_, id): Row => ({
+        id,
+        team: "blue",
+        score: id,
+      })),
+      columns: [
+        column.accessor("team", { type: "text" }),
+        column.accessor("score", { type: "number", aggregate: "sum" }),
+      ],
+      query: {
+        filters: [{ columnId: "score", operator: "gte", value: 0 }],
+        rowGroups: [{ columnId: "team" }],
+        sort: [{ columnId: "score", direction: "desc" }],
+      },
+      initialExpansion: { kind: "expanded" },
+    } as const;
+    const model =
+      mode === "sync"
+        ? createLocalRowModel(options)
+        : await prepareLocalRowModel(options);
+    const { visible } = getLocalRowModelSlotInternalsForTesting(model).root;
+    const [team] = getGroupIndex(visible)!.roots.entries();
+    expect(idCopiesOnRewrite(team!.leaves)).toBe(1);
+
+    model.applyTransaction({ add: [{ id: "0", team: "blue", score: 32 }] });
+    const held = model.getState().snapshot;
+    model.applyTransaction({
+      update: [{ id: 0, changes: { team: "red" } }],
+      remove: ["0"],
+    });
+    const current = model.getState().snapshot;
+    const numeric = { kind: "data", rowId: 0 } as const;
+    const text = { kind: "data", rowId: "0" } as const;
+    const matches = (snapshot: typeof held, id: Row["id"]) => {
+      const selection = snapshot.ɵgroupSelection!;
+      const slot = selection.slotOf(id);
+      return slot !== undefined && selection.matches(slot);
+    };
+    expect(current.visibleDataRowCount).toBe(32);
+    expect(matches(current, 0)).toBe(true);
+    expect(matches(current, "0")).toBe(false);
+    expect(current.dataIndexOf(numeric)).toBe(31);
+    expect(current.parentGroupOf(numeric)?.value).toBe("red");
+    expect(current.dataIndexOf(text)).toBe(-1);
+    expect(current.parentGroupOf(text)).toBeUndefined();
+    expect(held.visibleDataRowCount).toBe(33);
+    expect(matches(held, 0)).toBe(true);
+    expect(matches(held, "0")).toBe(true);
+    expect(held.dataIndexOf(numeric)).toBe(32);
+    expect(held.parentGroupOf(numeric)?.value).toBe("blue");
+    expect(held.dataIndexOf(text)).toBe(0);
+    expect(held.parentGroupOf(text)?.value).toBe("blue");
+    model.dispose();
+  },
+);
+
 test.each([false, true])(
-  "only filtering and clearing pack new visible IDs (grouped=%s)",
+  "packs visible IDs on grouped startup and after applying or clearing Quick Filter (grouped=%s)",
   async (grouped) => {
     type Row = { id: number; team: string };
     const team = createColumnHelper<Row>().accessor("team", { type: "text" });
@@ -235,15 +314,10 @@ test.each([false, true])(
       const tree = grouped
         ? [...getGroupIndex(visible)!.groups.entries()][0][1].leaves
         : visible.rows;
-      expect(tree.size).toBe(32);
-      const stats = {
-        work: { hamtNodesCopied: 0, orderNodesCopied: 0 },
-      } as LocalRowModelInstrumentation;
-      const draft = instrumentOrderStatisticTree(tree, stats).asTransient();
-      for (const entry of tree.entries()) draft.insertOrReplace({ ...entry });
-      return stats.work.hamtNodesCopied;
+      return idCopiesOnRewrite(tree);
     };
-    expect(copies()).toBeGreaterThan(1);
+    if (grouped) expect(copies()).toBe(1);
+    else expect(copies()).toBeGreaterThan(1);
     model.ɵquickFilter!.bind(
       {},
       {
