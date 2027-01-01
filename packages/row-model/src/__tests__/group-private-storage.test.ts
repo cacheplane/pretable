@@ -1,7 +1,12 @@
 import { expect, test } from "vitest";
 import { createScalarAggregateCell } from "../persistent/aggregate-tree";
 import { createOrderStatisticTree } from "../persistent/order-statistic-tree";
-import { createPersistentMap } from "../persistent/persistent-map";
+import { createPackedMap } from "../persistent/packed-map";
+import {
+  createPersistentMap,
+  type PersistentMap,
+} from "../persistent/persistent-map";
+import type { TransientMap } from "../persistent/transient";
 
 type Sized = { readonly size: number };
 
@@ -30,14 +35,80 @@ function publishAcrossShards<Snapshot extends Sized>(
   return { old, latest };
 }
 
-test("map drafts and versions isolate sibling edits across private storage shards", () => {
-  const base = createPersistentMap<string, number>().set("key", 0);
-  const { old, latest } = publishAcrossShards((value) =>
-    base.asTransient().set("key", value),
-  );
-  expect([base.get("key"), old.get("key"), latest.get("key")]).toEqual([
-    0, 1, 2049,
-  ]);
+test.each([
+  ["map", createPersistentMap<string, number>],
+  ["packed map", createPackedMap<string, number>],
+] as const)(
+  "%s drafts and versions isolate sibling edits across private storage shards",
+  (_, createMap) => {
+    const base = createMap().set("key", 0);
+    const { old, latest } = publishAcrossShards((value) =>
+      base.asTransient().set("key", value),
+    );
+    expect([base.get("key"), old.get("key"), latest.get("key")]).toEqual([
+      0, 1, 2049,
+    ]);
+  },
+);
+
+test("packed map hashing never receives private state during edits, splits or reads", () => {
+  const receivers = new Set<unknown>();
+  const draft = createPackedMap<number, number>(function (this: unknown, key) {
+    receivers.add(this);
+    return key;
+  }).asTransient();
+  for (let key = 0; key <= 32; key++) draft.set(key, key);
+  draft.delete(0);
+  expect(draft.has(0)).toBe(false);
+  const map = draft.freeze();
+  expect(map.get(32)).toBe(32);
+  expect(map.set(32, 32)).toBe(map);
+  expect(map.delete(0)).toBe(map);
+  expect(receivers.size).toBe(3);
+  expect(receivers.has(draft)).toBe(true);
+  expect(receivers.has(map)).toBe(true);
+  expect(receivers.has(undefined)).toBe(true);
+});
+
+test("freezing a packed draft while hashing a key cancels the edit", () => {
+  let snapshot: PersistentMap<number, number> | undefined;
+  let calls = 0;
+  const draft = createPackedMap<number, number>(function (
+    this: TransientMap<number, number>,
+    key,
+  ) {
+    calls++;
+    if (key === 2) snapshot = this.freeze();
+    return key;
+  }).asTransient();
+  draft.set(1, 1);
+  expect.soft(() => draft.set(2, 2)).toThrow(/frozen/);
+  expect(() => draft.delete(1)).toThrow(/frozen/);
+  expect(calls).toBe(2);
+  const frozen = draft.freeze();
+  expect(frozen).toBe(snapshot);
+  expect(frozen.size).toBe(1);
+  expect([...frozen.entries()]).toEqual([[1, 1]]);
+});
+
+test("freezing a packed draft while rehashing a bucket preserves the parent branch", () => {
+  let snapshot: PersistentMap<number, number> | undefined;
+  let armed = false;
+  const draft = createPackedMap<number, number>((key) => {
+    if (armed && key === 0) snapshot = draft.freeze();
+    return key;
+  }).asTransient();
+  // Split the root, leaving a full child at index zero.
+  for (let i = 0; i < 32; i++) draft.set(i * 16, i);
+  draft.set(1, 1);
+  const before = [...draft.entries()];
+  armed = true;
+  expect.soft(() => draft.set(512, 32)).toThrow(/frozen/);
+  expect(() => draft.set(1, 2)).toThrow(/frozen/);
+  const frozen = draft.freeze();
+  expect(frozen).toBe(snapshot);
+  expect(frozen.size).toBe(before.length);
+  expect([...frozen.entries()]).toEqual(before);
 });
 
 test("tree drafts and versions preserve measures across private storage shards", () => {

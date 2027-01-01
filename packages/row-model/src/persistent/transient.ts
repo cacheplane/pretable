@@ -9,17 +9,3 @@ export interface TransientMap<K extends string | number, V> {
   freeze(): PersistentMap<K, V>;
   entries(): IterableIterator<readonly [K, V]>;
 }
-
-export class TransientEditToken {
-  #editable = true;
-
-  assertEditable(): void {
-    if (!this.#editable) {
-      throw new Error("Cannot mutate a frozen transient map.");
-    }
-  }
-
-  freeze(): void {
-    this.#editable = false;
-  }
-}
