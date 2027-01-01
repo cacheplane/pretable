@@ -1,0 +1,66 @@
+name: Eligibility timing
+on:
+  push:
+    branches: [blove/verify-startup-cd4c461a3]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [smoke, legacy, allowed, denied, scattered, browser, memory]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: cd4c461a3b134f44aee1efeff2372969a5f71dba
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = cd4c461a3b134f44aee1efeff2372969a5f71dba
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - if: matrix.suite == 'browser' || matrix.suite == 'memory'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.suite == 'smoke'
+        run: pnpm exec tsx scripts/bench-group-selection.ts --smoke
+      - if: matrix.suite != 'browser' && matrix.suite != 'smoke' && matrix.suite != 'memory'
+        run: |
+          failed=0
+          suite=${{ matrix.suite }}
+          for n in 100000 1000000; do
+            if [ "$suite" = legacy ]; then
+              for mode in flat closed expanded sparse; do
+                node --max-old-space-size=8192 --import tsx scripts/bench-group-selection.ts "$n" "$mode" || failed=1
+              done
+            else
+              for shape in flat closed expanded high-cardinality; do
+                node --max-old-space-size=8192 --import tsx scripts/bench-group-selection.ts --eligibility "$n" "$shape" "$suite" || failed=1
+              done
+            fi
+          done
+          exit "$failed"
+      - if: matrix.suite == 'browser'
+        run: node scripts/bench-group-selection-browser.mjs
+      - if: matrix.suite == 'memory'
+        run: node --expose-gc scripts/bench-row-model-memory.mjs
+      - if: always() && matrix.suite == 'memory'
+        run: cat status/runsets/row-model-memory.json
+      - if: matrix.suite == 'smoke'
+        name: Repeat isolated teardown and check a deliberately retained row
+        run: |
+          for pass in {1..12}; do
+            node --expose-gc --no-concurrent-recompilation --import tsx scripts/bench-group-selection.ts --eligibility --retention
+          done
+          sed 's/cancelled.push(job);/cancelled.push(job); Reflect.set(globalThis, "leakedRow", rows[0]);/' scripts/bench-group-selection-eligibility.ts >scripts/teardown-control.ts
+          if node --expose-gc --no-concurrent-recompilation --import tsx --input-type=module -e 'import { eligibilityRetention } from "./scripts/teardown-control.ts"; await eligibilityRetention()' > "$RUNNER_TEMP/control.log" 2>&1; then
+            echo "Failed to detect retained row"
+            exit 1
+          fi
+          grep 'Retained a discarded model' "$RUNNER_TEMP/control.log"
+          grep -F 'actual: [ 2 ]' "$RUNNER_TEMP/control.log"

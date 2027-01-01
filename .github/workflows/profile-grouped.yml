@@ -1,0 +1,138 @@
+name: Compare preparation allocations
+on:
+  push:
+    branches: [blove/verify-startup-cd4c461a3]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/profile-grouped.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: [node, rows, model]
+        shape: [flat, few, many]
+        include:
+          - owner: node
+            shape: expanded
+          - owner: node
+            shape: shuffled
+    env:
+      SHAPE: ${{ matrix.shape }}
+      OWNER: ${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = cd4c461a3b134f44aee1efeff2372969a5f71dba
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" 6a7c108b094b26188795054c4285266e60736f97
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@pretable/react...' build
+      - run: |
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/react...' build
+      - if: matrix.owner != 'node'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          for pass in 1 2; do
+            export PASS=$pass
+            export RESULTS="$GITHUB_WORKSPACE/profiles-$pass"
+            mkdir "$RESULTS"
+            versions="baseline candidate"
+            if [ "$pass" = 2 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              export VERSION=$version
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              if [ "$OWNER" = node ]; then
+                if [ "$SHAPE" = flat ] && [ "$PASS" = 1 ]; then node scripts/profile-grouped/alloc.mjs; node scripts/profile-grouped/parents.mjs; if [ "$version" = candidate ]; then node --expose-gc scripts/profile-grouped/retention.mjs; fi; fi
+                for measure in none sum; do
+                  if [ "$measure" = sum ] && [ "$SHAPE" = flat ]; then continue; fi
+                  node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$VERSION" "$measure" 1000000
+                  node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$VERSION" "$measure" 1000000 prepare
+                  cmp "$RESULTS/$SHAPE-$version-$measure-1000000.txt" "$RESULTS/$SHAPE-$version-prepared-$measure-1000000.txt"
+                done
+              else
+                node scripts/profile-grouped/browser.mjs "$SHAPE" "$OWNER" 1000000
+                if [ "$OWNER" = model ]; then
+                  node scripts/profile-grouped/browser.mjs "$SHAPE" "$OWNER" 1000000 prepare
+                fi
+              fi
+            done
+            cd "$GITHUB_WORKSPACE"
+            if [ "$OWNER" = node ]; then
+              cmp "$RESULTS/$SHAPE"-{baseline,candidate}-none-1000000.txt
+              if [ "$SHAPE" != flat ]; then
+                cmp "$RESULTS/$SHAPE"-{baseline,candidate}-sum-1000000.txt
+              fi
+            fi
+          done
+      - if: matrix.owner == 'node' && matrix.shape == 'flat'
+        name: Compare wide group replacement and seek contracts
+        run: |
+          for repo in "$RUNNER_TEMP/previous" "$GITHUB_WORKSPACE"; do
+            cd "$repo"
+            pnpm --dir packages/row-model exec vitest run src/__tests__/grouping.test.ts -t '100k unique groups' --reporter verbose
+          done
+      - if: matrix.owner == 'node' && matrix.shape == 'flat'
+        name: Recheck monotonic and reverse AVL insertions
+        run: |
+          for repo in "$RUNNER_TEMP/previous" "$GITHUB_WORKSPACE"; do
+            cd "$repo"
+            pnpm --dir packages/row-model exec vitest run src/__tests__/order-statistic-tree.test.ts --maxWorkers 1 --reporter verbose
+          done
+      - if: matrix.owner == 'node' && matrix.shape != 'expanded'
+        name: Collect live model heap separately from timed startup
+        run: |
+          for pass in 1 2; do
+            export PASS=$pass
+            versions="baseline candidate"
+            if [ "$pass" = 2 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              export NODE_ENV=production
+              for mode in sync prepare; do
+                node --max-old-space-size=8192 --expose-gc scripts/profile-grouped/resident.mjs "$SHAPE" "$version" 1000000 "$mode"
+              done
+            done
+          done
+      - if: matrix.owner == 'node' && matrix.shape == 'few'
+        name: Alternate custom aggregation measurements
+        run: |
+          export NODE_ENV=production
+          for pass in 1 2 3 4 5 6; do
+            export PASS=$pass
+            versions="baseline candidate"
+            if [ $((pass % 2)) -eq 0 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              node --max-old-space-size=8192 --expose-gc scripts/profile-grouped/resident.mjs custom "$version" 32768 sync
+            done
+          done
+      - if: matrix.owner == 'model' && matrix.shape == 'many'
+        name: Trace paired Chromium frame gaps
+        run: |
+          export PASS=1
+          for version in baseline candidate candidate baseline; do
+            cd "$GITHUB_WORKSPACE"
+            if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+            VERSION=$version node scripts/profile-grouped/trace/browser.mjs "$SHAPE" model 1000000 prepare
+            if [ "$version" = candidate ]; then export PASS=2; fi
+          done
