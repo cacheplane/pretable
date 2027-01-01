@@ -97,6 +97,7 @@ export function createVisibleIndex<
       aggregateFilteredRows,
       overrides,
       operation: "set-rows",
+      packedIds: true,
     });
     try {
       for (const record of records) draft.insert(record);
@@ -157,6 +158,7 @@ export function* buildInitialVisibleIndexCooperatively<
         aggregateFilteredRows,
         overrides,
         operation: "set-rows",
+        packedIds: true,
       })
     : undefined;
   const builder =
