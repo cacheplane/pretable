@@ -1,9 +1,24 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test } from "vitest";
 import Demo from "../content/examples/row-eligibility/demo";
 
 const button = (name: string) => screen.getByRole("button", { name });
 const check = (name: string) => screen.getByRole("checkbox", { name });
+
+async function expectMatchingOrdersTotal(amount: string) {
+  // Eligibility can render before the engine publishes the matching total.
+  await waitFor(() => {
+    expect(
+      screen.getByRole("table", { name: "Matching orders" }),
+    ).toHaveTextContent(amount);
+  });
+}
 
 async function openOrders() {
   render(<Demo />);
@@ -11,9 +26,7 @@ async function openOrders() {
   await grid.findByText(/10 of 10 eligible .*2 on hold/);
   expect(screen.getByText("12 pending")).toBeVisible();
   expect(grid.getByText("$7,330")).toBeVisible();
-  expect(
-    screen.getByRole("table", { name: "Matching orders" }),
-  ).toHaveTextContent("$7,330");
+  await expectMatchingOrdersTotal("$7,330");
   return grid;
 }
 
@@ -54,9 +67,7 @@ test("On hold has two readable matches and no eligible orders, but hidden checks
   expect(await screen.findByText("10 checked · 10 filtered out")).toBeVisible();
   expect(screen.getByText("2 pending")).toBeVisible();
   expect(grid.getByText("$1,300")).toBeVisible();
-  expect(
-    screen.getByRole("table", { name: "Matching orders" }),
-  ).toHaveTextContent("$1,300");
+  await expectMatchingOrdersTotal("$1,300");
   expect(
     screen.getByText("No eligible orders", {
       selector: "[data-pretable-checks-detail]",
