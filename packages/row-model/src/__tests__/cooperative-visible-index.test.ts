@@ -322,7 +322,7 @@ test("wide sibling preparation never publishes intermediate versions of the meas
   const { build, sync } = fixture(rows, plan);
   const expected = getGroupIndex(sync())!;
   const version = vi.spyOn(
-    Object.getPrototypeOf(expected.roots),
+    Object.getPrototypeOf(expected.roots).constructor.prototype,
     "insertOrReplace",
   );
   try {

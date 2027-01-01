@@ -867,7 +867,10 @@ test("batch rows seal scalar summaries once and reconcile changes during acquisi
   });
   const cell = createScalarAggregateCell({ columnId: "n", aggregator: "sum" });
   // Intermediate totals must not allocate a persistent cell per input.
-  const insert = vi.spyOn(Object.getPrototypeOf(cell), "insertOrReplace");
+  const insert = vi.spyOn(
+    Object.getPrototypeOf(cell).constructor.prototype,
+    "insertOrReplace",
+  );
   try {
     model.acquireSummaryScopes!(["all", "filtered"]);
     clock.tick();
