@@ -10,6 +10,7 @@ import {
   type DeferredMeasureTransientOrderStatisticTree,
   type TransientOrderStatisticTree,
 } from "./order-statistic-tree";
+import { createPrivateStorage, type stateType } from "./private-storage";
 
 const attachInstrumentation = Symbol("attachAggregateInstrumentation");
 const createDeferredMeasureDraft = Symbol("createDeferredMeasureDraft");
@@ -977,6 +978,8 @@ function requireRemovedLeaf<
   return removedLeaf;
 }
 
+const cellStorage = createPrivateStorage();
+
 /**
  * O(1) accumulator cell for `sum`/`avg`/`count` behind the aggregate-root
  * interface (#500 cycle 2 decision A): insert accumulates inline, remove
@@ -990,9 +993,8 @@ class ScalarAggregateCell<
   TValue,
   TDependency,
 > implements AggregateTree<TId, TRow, TValue, TDependency, number | null> {
-  // Use one private field so ES2018 stores each new cell in just one
-  // WeakMap. Only the memoized result changes after construction.
-  readonly #data: {
+  // Only the memoized result changes after construction.
+  declare readonly [stateType]: {
     readonly kind: ScalarBuiltinAggregatorName;
     readonly columnId: string;
     readonly state: ScalarCellState;
@@ -1005,11 +1007,17 @@ class ScalarAggregateCell<
     columnId: string,
     state: ScalarCellState,
   ) {
-    this.#data = { kind, columnId, state, output: null, finalized: false };
+    return cellStorage.create(this, {
+      kind,
+      columnId,
+      state,
+      output: null,
+      finalized: false,
+    });
   }
 
   get size(): number {
-    return this.#data.state.size;
+    return cellStorage.read(this).state.size;
   }
 
   firstId(): TId | undefined {
@@ -1019,7 +1027,7 @@ class ScalarAggregateCell<
   insertOrReplace(
     leaf: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): AggregateTree<TId, TRow, TValue, TDependency, number | null> {
-    const { kind, columnId, state } = this.#data;
+    const { kind, columnId, state } = cellStorage.read(this);
     return new ScalarAggregateCell(
       kind,
       columnId,
@@ -1032,7 +1040,7 @@ class ScalarAggregateCell<
     removedLeaf?: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): AggregateTree<TId, TRow, TValue, TDependency, number | null> {
     void id;
-    const { kind, columnId, state } = this.#data;
+    const { kind, columnId, state } = cellStorage.read(this);
     const leaf = requireRemovedLeaf(columnId, state, removedLeaf);
     return new ScalarAggregateCell(
       kind,
@@ -1042,7 +1050,7 @@ class ScalarAggregateCell<
   }
 
   finalize(): number | null {
-    const data = this.#data;
+    const data = cellStorage.read(this);
     if (!data.finalized) {
       data.output = finalizeScalarState(data.kind, data.state);
       data.finalized = true;
@@ -1057,7 +1065,7 @@ class ScalarAggregateCell<
     TDependency,
     number | null
   > {
-    const { kind, columnId, state } = this.#data;
+    const { kind, columnId, state } = cellStorage.read(this);
     return new TransientScalarAggregateCell(kind, columnId, state);
   }
 }
@@ -1072,6 +1080,8 @@ function assertScalarDraftMutable(data: {
     );
   }
 }
+
+const transientCellStorage = createPrivateStorage();
 
 /**
  * The mutable draft counterpart. It satisfies the deferred-measure draft
@@ -1090,8 +1100,7 @@ class TransientScalarAggregateCell<
   TDependency,
   number | null
 > {
-  // One private field costs one WeakMap entry per draft in the ES2018 build.
-  readonly #data: {
+  declare readonly [stateType]: {
     readonly kind: ScalarBuiltinAggregatorName;
     readonly columnId: string;
     state: ScalarCellState;
@@ -1104,11 +1113,16 @@ class TransientScalarAggregateCell<
     columnId: string,
     state: ScalarCellState,
   ) {
-    this.#data = { kind, columnId, state, frozen: undefined };
+    return transientCellStorage.create(this, {
+      kind,
+      columnId,
+      state,
+      frozen: undefined,
+    });
   }
 
   get size(): number {
-    return this.#data.state.size;
+    return transientCellStorage.read(this).state.size;
   }
 
   firstId(): TId | undefined {
@@ -1118,7 +1132,7 @@ class TransientScalarAggregateCell<
   insertOrReplace(
     leaf: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): this {
-    const data = this.#data;
+    const data = transientCellStorage.read(this);
     assertScalarDraftMutable(data);
     data.state = scalarStateWith(data.state, data.kind, leaf, 1);
     return this;
@@ -1129,7 +1143,7 @@ class TransientScalarAggregateCell<
     removedLeaf?: AggregateTreeLeaf<TId, TRow, TValue, TDependency>,
   ): this {
     void id;
-    const data = this.#data;
+    const data = transientCellStorage.read(this);
     assertScalarDraftMutable(data);
     const leaf = requireRemovedLeaf(data.columnId, data.state, removedLeaf);
     data.state = scalarStateWith(data.state, data.kind, leaf, -1);
@@ -1137,12 +1151,12 @@ class TransientScalarAggregateCell<
   }
 
   finalize(): number | null {
-    const { kind, state } = this.#data;
+    const { kind, state } = transientCellStorage.read(this);
     return finalizeScalarState(kind, state);
   }
 
   freeze(): AggregateTree<TId, TRow, TValue, TDependency, number | null> {
-    const data = this.#data;
+    const data = transientCellStorage.read(this);
     data.frozen ??= new ScalarAggregateCell(
       data.kind,
       data.columnId,

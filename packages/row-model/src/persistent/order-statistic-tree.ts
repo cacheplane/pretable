@@ -1,6 +1,7 @@
 import { createPackedMap } from "./packed-map";
 import { createPersistentMap, type PersistentMap } from "./persistent-map";
 import { instrumentPersistentMap } from "./persistent-map";
+import { createPrivateStorage, type stateType } from "./private-storage";
 import type { TransientMap } from "./transient";
 import type { LocalRowModelInstrumentation } from "../diagnostics";
 
@@ -624,72 +625,69 @@ function* iterateTransientEntries<
   }
 }
 
-// Give the module's diagnostics private access without a second root registry.
-let diagnosticRoot: <TId extends OrderStatisticTreeId, TEntry, TMeasure>(
+const treeStorage = createPrivateStorage();
+
+function diagnosticRoot<TId extends OrderStatisticTreeId, TEntry, TMeasure>(
   tree: OrderStatisticTree<TId, TEntry, TMeasure>,
-) => TreeNode<TId, TEntry, TMeasure> | null;
+): TreeNode<TId, TEntry, TMeasure> | null {
+  if (
+    !(tree instanceof PersistentOrderStatisticTree) ||
+    !treeStorage.has(tree)
+  ) {
+    throw new TypeError("Diagnostics require a tree created by this module.");
+  }
+  return treeStorage.read(tree).root;
+}
 
 class PersistentOrderStatisticTree<
   TId extends OrderStatisticTreeId,
   TEntry,
   TMeasure,
 > implements OrderStatisticTree<TId, TEntry, TMeasure> {
-  // One private field keeps publication to a single WeakMap entry in ES2018.
-  readonly #data: {
+  declare readonly [stateType]: {
     readonly root: TreeNode<TId, TEntry, TMeasure> | null;
     readonly byId: PersistentMap<TId, TEntry>;
     readonly context: TreeContext<TId, TEntry, TMeasure>;
   };
-
-  static {
-    diagnosticRoot = (tree) => {
-      if (!(tree instanceof PersistentOrderStatisticTree) || !(#data in tree)) {
-        throw new TypeError(
-          "Diagnostics require a tree created by this module.",
-        );
-      }
-      return tree.#data.root;
-    };
-  }
 
   constructor(
     root: TreeNode<TId, TEntry, TMeasure> | null,
     byId: PersistentMap<TId, TEntry>,
     context: TreeContext<TId, TEntry, TMeasure>,
   ) {
-    this.#data = { root, byId, context };
+    return treeStorage.create(this, { root, byId, context });
   }
 
   get size(): number {
-    return this.#data.root?.count ?? 0;
+    return treeStorage.read(this).root?.count ?? 0;
   }
 
   get measure(): TMeasure {
-    const { root, context } = this.#data;
+    const { root, context } = treeStorage.read(this);
     return root?.measure ?? context.measure.empty;
   }
 
   get(id: TId): TEntry | undefined {
-    return this.#data.byId.get(id);
+    return treeStorage.read(this).byId.get(id);
   }
 
   entryAt(index: number): TEntry | undefined {
-    return entryAtNode(this.#data.root, index);
+    return entryAtNode(treeStorage.read(this).root, index);
   }
 
   rankOf(id: TId): number | undefined {
-    const { root, byId, context } = this.#data;
+    const { root, byId, context } = treeStorage.read(this);
     const entry = byId.get(id);
     if (entry === undefined && !byId.has(id)) return undefined;
     return rankOfNode(root, entry!, id, context);
   }
 
   range(start: number, end: number): readonly TEntry[] {
-    return rangeFromNode(this.#data.root, start, end);
+    return rangeFromNode(treeStorage.read(this).root, start, end);
   }
 
   insertOrReplace(entry: TEntry): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const { root: originalRoot, byId, context } = this.#data;
+    const { root: originalRoot, byId, context } = treeStorage.read(this);
     const id = context.getId(entry);
     const previous = byId.get(id);
     const exists = previous !== undefined || byId.has(id);
@@ -711,7 +709,7 @@ class PersistentOrderStatisticTree<
   }
 
   remove(id: TId): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const { root, byId, context } = this.#data;
+    const { root, byId, context } = treeStorage.read(this);
     const entry = byId.get(id);
     if (entry === undefined && !byId.has(id)) return this;
     const removal = removeNode(root, entry!, id, context, null);
@@ -724,7 +722,7 @@ class PersistentOrderStatisticTree<
   }
 
   asTransient(): TransientOrderStatisticTree<TId, TEntry, TMeasure> {
-    const { root, byId, context } = this.#data;
+    const { root, byId, context } = treeStorage.read(this);
     return new TransientOrderStatisticTreeImpl(
       root,
       byId.asTransient(),
@@ -762,7 +760,7 @@ class PersistentOrderStatisticTree<
     sorted: readonly TEntry[],
     proof?: BulkBuildProof<TId, TEntry, TMeasure>,
   ): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const { context } = this.#data;
+    const { context } = treeStorage.read(this);
     const entryIds = sorted.map((entry) => context.getId(entry));
     if (proof?.orderIsProven === true) {
       if (context.instrumentation !== undefined) {
@@ -827,7 +825,7 @@ class PersistentOrderStatisticTree<
     if (this.size !== 0) {
       throw new Error("Deferred measure drafts require an empty tree.");
     }
-    const { root, byId, context } = this.#data;
+    const { root, byId, context } = treeStorage.read(this);
     return new TransientOrderStatisticTreeImpl(
       root,
       byId.asTransient(),
@@ -837,7 +835,7 @@ class PersistentOrderStatisticTree<
   }
 
   entries(): IterableIterator<TEntry> {
-    return iterateEntries(this.#data.root);
+    return iterateEntries(treeStorage.read(this).root);
   }
 
   /**
@@ -913,7 +911,7 @@ class PersistentOrderStatisticTree<
     // `hamtNodesCopied` — the counter the suite uses as the record-rebuild
     // proxy, which must stay zero across a filter commit. The derivation's
     // own cost is reported by `bulkByIdDerived` instead.
-    const draft = base.#data.byId.asTransient();
+    const draft = treeStorage.read(base).byId.asTransient();
     for (const id of derived.removedIds) draft.delete(id);
     for (const entry of derived.addedEntries) {
       draft.set(context.getId(entry), entry);
@@ -934,7 +932,7 @@ class PersistentOrderStatisticTree<
     instrumentation: LocalRowModelInstrumentation,
     beforeCombine?: () => void,
   ) {
-    const { root, byId, context } = this.#data;
+    const { root, byId, context } = treeStorage.read(this);
     const measure =
       beforeCombine === undefined
         ? context.measure
@@ -1005,14 +1003,15 @@ function guard<TId extends OrderStatisticTreeId, TEntry, TMeasure, T>(
   }
 }
 
+const transientTreeStorage = createPrivateStorage();
+
 class TransientOrderStatisticTreeImpl<
   TId extends OrderStatisticTreeId,
   TEntry,
   TMeasure,
 > implements DeferredMeasureTransientOrderStatisticTree<TId, TEntry, TMeasure> {
-  // One WeakMap entry per draft in ES2018 builds. Module helpers also avoid
-  // the WeakSet registration emitted for private methods.
-  readonly #data: TransientTreeData<TId, TEntry, TMeasure>;
+  // Module helpers avoid the WeakSet registration emitted for private methods.
+  declare readonly [stateType]: TransientTreeData<TId, TEntry, TMeasure>;
 
   constructor(
     root: TreeNode<TId, TEntry, TMeasure> | null,
@@ -1020,7 +1019,7 @@ class TransientOrderStatisticTreeImpl<
     context: TreeContext<TId, TEntry, TMeasure>,
     deferredMeasure: boolean,
   ) {
-    this.#data = {
+    return transientTreeStorage.create(this, {
       root,
       byId,
       context,
@@ -1031,17 +1030,17 @@ class TransientOrderStatisticTreeImpl<
       pendingMeasureCount: 0,
       poisoned: false,
       poisonCause: undefined,
-    };
+    });
   }
 
   get size(): number {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return data.root?.count ?? 0;
   }
 
   get measure(): TMeasure {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     if (data.deferredMeasure && data.pendingMeasureCount > 0) {
       throw new Error("Deferred tree measures must seal before they are read.");
@@ -1050,19 +1049,19 @@ class TransientOrderStatisticTreeImpl<
   }
 
   get(id: TId): TEntry | undefined {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return data.byId.get(id);
   }
 
   entryAt(index: number): TEntry | undefined {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return entryAtNode(data.root, index);
   }
 
   rankOf(id: TId): number | undefined {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return guard(data, () => {
       const entry = data.byId.get(id);
@@ -1072,13 +1071,13 @@ class TransientOrderStatisticTreeImpl<
   }
 
   range(start: number, end: number): readonly TEntry[] {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return rangeFromNode(data.root, start, end);
   }
 
   insertOrReplace(entry: TEntry): this {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertMutable(data);
     if (data.measureFrames !== undefined) {
       throw new Error("Cannot insert after deferred measure sealing started.");
@@ -1116,7 +1115,7 @@ class TransientOrderStatisticTreeImpl<
   }
 
   remove(id: TId): this {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertMutable(data);
     if (data.deferredMeasure) {
       throw new Error("Deferred measure drafts do not support removal.");
@@ -1139,7 +1138,7 @@ class TransientOrderStatisticTreeImpl<
   }
 
   freeze(): OrderStatisticTree<TId, TEntry, TMeasure> {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     if (data.deferredMeasure && data.pendingMeasureCount > 0) {
       throw new Error("Deferred tree measures must seal before freezing.");
@@ -1154,19 +1153,19 @@ class TransientOrderStatisticTreeImpl<
   }
 
   entries(): IterableIterator<TEntry> {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return iterateTransientEntries(data.root, data);
   }
 
   get pendingMeasureCount(): number {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertHealthy(data);
     return data.deferredMeasure ? data.pendingMeasureCount : 0;
   }
 
   sealMeasureStep(): boolean {
-    const data = this.#data;
+    const data = transientTreeStorage.read(this);
     assertMutable(data);
     if (!data.deferredMeasure || data.pendingMeasureCount === 0) return true;
     return guard(data, () => {

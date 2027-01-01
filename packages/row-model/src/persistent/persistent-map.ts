@@ -1,4 +1,5 @@
 import { PackedMap } from "./packed-map";
+import { createPrivateStorage, type stateType } from "./private-storage";
 import type { TransientMap } from "./transient";
 import type { LocalRowModelInstrumentation } from "../diagnostics";
 
@@ -337,10 +338,10 @@ function* iterateEntries<K extends MapKey, V>(
   }
 }
 
+const mapStorage = createPrivateStorage();
+
 class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
-  // The ES2018 build emits one WeakMap per private field. Keep each
-  // persistent version private with a single entry on this hot path.
-  readonly #data: {
+  declare readonly [stateType]: {
     readonly size: number;
     readonly root: Node<K, V> | null;
     readonly hash: HashFunction<K>;
@@ -353,25 +354,25 @@ class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
     hash: HashFunction<K>,
     instrumentation?: LocalRowModelInstrumentation,
   ) {
-    this.#data = { size, root, hash, instrumentation };
+    return mapStorage.create(this, { size, root, hash, instrumentation });
   }
 
   get size(): number {
-    return this.#data.size;
+    return mapStorage.read(this).size;
   }
 
   get(key: K): V | undefined {
-    const { root, hash } = this.#data;
+    const { root, hash } = mapStorage.read(this);
     return lookupEntry(root, hash.call(this, key) >>> 0, key)?.[1];
   }
 
   has(key: K): boolean {
-    const { root, hash } = this.#data;
+    const { root, hash } = mapStorage.read(this);
     return lookupEntry(root, hash.call(this, key) >>> 0, key) !== undefined;
   }
 
   set(key: K, value: V): PersistentMap<K, V> {
-    const { size, root, hash, instrumentation } = this.#data;
+    const { size, root, hash, instrumentation } = mapStorage.read(this);
     const change = setNode(
       root,
       0,
@@ -391,7 +392,7 @@ class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
   }
 
   delete(key: K): PersistentMap<K, V> {
-    const { size, root, hash, instrumentation } = this.#data;
+    const { size, root, hash, instrumentation } = mapStorage.read(this);
     const change = deleteNode(
       root,
       0,
@@ -410,28 +411,29 @@ class PersistentHashMap<K extends MapKey, V> implements PersistentMap<K, V> {
   }
 
   asTransient(): TransientMap<K, V> {
-    const { size, root, hash, instrumentation } = this.#data;
+    const { size, root, hash, instrumentation } = mapStorage.read(this);
     return new TransientHashMap(size, root, hash, instrumentation);
   }
 
   entries(): IterableIterator<readonly [K, V]> {
-    return iterateEntries(this.#data.root);
+    return iterateEntries(mapStorage.read(this).root);
   }
 
   [inspectPersistentPath](key: K): readonly object[] {
-    const { root, hash } = this.#data;
+    const { root, hash } = mapStorage.read(this);
     return nodePath(root, hash.call(this, key) >>> 0);
   }
 
   [attachInstrumentation](instrumentation: LocalRowModelInstrumentation) {
-    const { size, root, hash } = this.#data;
+    const { size, root, hash } = mapStorage.read(this);
     return new PersistentHashMap(size, root, hash, instrumentation);
   }
 }
 
+const transientMapStorage = createPrivateStorage();
+
 class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
-  // As in PersistentHashMap, use one WeakMap entry in the ES2018 build.
-  readonly #data: {
+  declare readonly [stateType]: {
     size: number;
     root: Node<K, V> | null;
     readonly hash: HashFunction<K>;
@@ -446,32 +448,32 @@ class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
     hash: HashFunction<K>,
     instrumentation?: LocalRowModelInstrumentation,
   ) {
-    this.#data = {
+    return transientMapStorage.create(this, {
       size,
       root,
       hash,
       edit: Symbol(),
       instrumentation,
       frozen: undefined,
-    };
+    });
   }
 
   get size(): number {
-    return this.#data.size;
+    return transientMapStorage.read(this).size;
   }
 
   get(key: K): V | undefined {
-    const { root, hash } = this.#data;
+    const { root, hash } = transientMapStorage.read(this);
     return lookupEntry(root, hash.call(this, key) >>> 0, key)?.[1];
   }
 
   has(key: K): boolean {
-    const { root, hash } = this.#data;
+    const { root, hash } = transientMapStorage.read(this);
     return lookupEntry(root, hash.call(this, key) >>> 0, key) !== undefined;
   }
 
   set(key: K, value: V): this {
-    const data = this.#data;
+    const data = transientMapStorage.read(this);
     if (data.frozen !== undefined) {
       throw new Error("Cannot mutate a frozen transient map.");
     }
@@ -490,7 +492,7 @@ class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
   }
 
   delete(key: K): this {
-    const data = this.#data;
+    const data = transientMapStorage.read(this);
     if (data.frozen !== undefined) {
       throw new Error("Cannot mutate a frozen transient map.");
     }
@@ -508,7 +510,7 @@ class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
   }
 
   freeze(): PersistentMap<K, V> {
-    const data = this.#data;
+    const data = transientMapStorage.read(this);
     if (data.frozen !== undefined) return data.frozen;
     data.frozen = new PersistentHashMap(
       data.size,
@@ -520,11 +522,11 @@ class TransientHashMap<K extends MapKey, V> implements TransientMap<K, V> {
   }
 
   entries(): IterableIterator<readonly [K, V]> {
-    return iterateEntries(this.#data.root);
+    return iterateEntries(transientMapStorage.read(this).root);
   }
 
   [inspectTransientPath](key: K): readonly object[] {
-    const { root, hash } = this.#data;
+    const { root, hash } = transientMapStorage.read(this);
     return nodePath(root, hash.call(this, key) >>> 0);
   }
 }
