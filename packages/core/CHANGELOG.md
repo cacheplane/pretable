@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.4
+
+### Patch Changes
+
+- Reduce memory use in local datasets by packing row ID lookups for source order and parent groups into shared buckets. Row order and group selection behavior stay the same. ([#733](https://github.com/cacheplane/pretable/pull/733))
+
 ## 0.38.3
 
 ### Patch Changes
