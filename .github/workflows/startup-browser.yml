@@ -1,0 +1,62 @@
+name: Check browser startup and trace frame gaps
+on:
+  push:
+    branches: [blove/verify-browser-b0c2f5484]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/startup-browser.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shape: flat, replica: 1}
+          - {shape: flat, replica: 2}
+          - {shape: many, replica: 1}
+    env:
+      SHAPE: ${{ matrix.shape }}
+      REPLICA: ${{ matrix.replica }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = b0c2f54841a24b4dd6010e7af5c0bf5965f941cd
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" f04632270bdfd4d135b59e7a65b7239c65174241
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          pnpm --filter '@pretable/react...' build
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/react...' build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          for pass in 1 2 3 4 5 6; do
+            export PASS=$pass
+            versions="baseline candidate"
+            if [ $((pass % 2)) -eq 0 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              export VERSION=$version
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              if [ "$pass" -lt 5 ]; then
+                node scripts/profile-grouped/browser.mjs "$SHAPE" model 1000000 prepare
+              else
+                node scripts/profile-grouped/trace/browser.mjs "$SHAPE" model 1000000 prepare
+              fi
+            done
+          done
