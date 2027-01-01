@@ -3,12 +3,13 @@ import { describe, expect, test, vi } from "vitest";
 import type { LocalRowModelInstrumentation } from "../diagnostics";
 import { compileQuery, createColumnHelper } from "../index";
 import { instrumentOrderStatisticTree } from "../persistent/order-statistic-tree";
+import { PackedMap } from "../persistent/packed-map";
 import { buildInitialRowStoreCooperatively, buildRowStore } from "../row-store";
 import { createSlotAllocator } from "../slot-allocator";
 import { SLOT_VECTOR_CHUNK, slotVectorGet } from "../slot-vector";
 
 interface Row {
-  id: number;
+  id: number | string;
   score: number;
 }
 
@@ -175,22 +176,38 @@ describe("cooperative initial row store", () => {
     expect(input.getRowId).not.toHaveBeenCalled();
   });
 
-  test.each([1, NaN])(
-    "rejects duplicate ID %s before inspecting or evaluating any row",
-    (id) => {
-      const input = fixture([
-        { id, score: 1 },
-        { id, score: 2 },
-      ]);
-      expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
-        expect.objectContaining({
-          code: "duplicate-row-id",
-          operation: "set-rows",
-          rowId: id,
-        }),
+  test.each([
+    [1, 1],
+    [NaN, NaN],
+    [-0, 0],
+  ])(
+    "packed validation rejects %s and %s as duplicates after a bucket split",
+    (first, duplicate) => {
+      // Each fractional ID and its string share a hash but are distinct IDs.
+      const mixed = Array.from({ length: 20 }, (_, i) => [
+        i + 0.5,
+        String(i + 0.5),
+      ]).flat();
+      const input = fixture(
+        [first, ...mixed, duplicate].map((id, score) => ({ id, score })),
       );
-      expect(Object.isFrozen(input.rows[0])).toBe(false);
-      expect(input.score).not.toHaveBeenCalled();
+      const drafts = vi.spyOn(PackedMap.prototype, "asTransient");
+      try {
+        expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+          expect.objectContaining({
+            code: "duplicate-row-id",
+            operation: "set-rows",
+            rowId: duplicate,
+          }),
+        );
+        expect(Object.isFrozen(input.rows[0])).toBe(false);
+        expect(input.score).not.toHaveBeenCalled();
+        expect(drafts).toHaveReturnedWith(
+          expect.objectContaining({ size: mixed.length + 1 }),
+        );
+      } finally {
+        drafts.mockRestore();
+      }
     },
   );
 

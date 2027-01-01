@@ -7,6 +7,7 @@ import {
   createCandidateOrderStatisticTree,
   instrumentOrderStatisticTree,
 } from "./persistent/order-statistic-tree";
+import { createPackedMap } from "./persistent/packed-map";
 import {
   createPersistentMap,
   instrumentPersistentMap,
@@ -283,8 +284,8 @@ export function* buildInitialRowStoreCooperatively<
   const rows = captured.finish();
   const idBuilder = new SlotVectorBuilder<TRowId>(count);
   {
-    // A transient trie avoids a whole-set resize during a validation step.
-    const seen = createPersistentMap<TRowId, true>().asTransient();
+    // Packed buckets avoid per-ID leaves and whole-set resizes during validation.
+    const seen = createPackedMap<TRowId, true>().asTransient();
     for (let i = 0; i < count; i++) {
       const rowId = captureRowId(slotVectorGet(rows, i)!, input.getRowId);
       if (seen.has(rowId)) throw duplicateRowIdError(rowId);

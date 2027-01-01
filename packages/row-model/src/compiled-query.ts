@@ -1668,6 +1668,7 @@ class CompiledQueryPlan<TColumns>
   readonly #compiledFilterTree: CompiledFilterMatcher;
   readonly #quickFilter?: ReturnType<typeof compileQuickFilter>;
   readonly #active: readonly RuntimeColumn[];
+  readonly #activeIndex: ReadonlyMap<string, number>;
   readonly #aggregateColumns: readonly RuntimeColumn[];
   readonly #operation: "set-query" | "set-derivations";
   readonly #filterAuthority: CompiledFilterAuthority;
@@ -1772,6 +1773,9 @@ class CompiledQueryPlan<TColumns>
     this.#active = this.#runtimeColumns.filter((column) =>
       activeIds.has(column.id),
     );
+    this.#activeIndex = new Map(
+      this.#active.map((column, index) => [column.id, index]),
+    );
     this.activeColumnIds = Object.freeze(
       this.#active.map((column) => column.id),
     ) as readonly ColumnIdOf<TColumns>[];
@@ -1807,15 +1811,22 @@ class CompiledQueryPlan<TColumns>
     }
 
     let valueOf: (columnId: string) => unknown = noColumnValue;
-    if (this.#active.length > 0) {
-      const values = new Map<string, unknown>();
-      for (const column of this.#active) {
-        values.set(
-          column.id,
-          this.#readColumnValue(column, input.row, input.rowId),
+    const active = this.#active;
+    if (active.length > 0) {
+      // Only the index is shared. An accessor can re-enter this plan.
+      const activeIndex = this.#activeIndex;
+      const values = new Array<unknown>(active.length);
+      for (let index = 0; index < active.length; index += 1) {
+        values[index] = this.#readColumnValue(
+          active[index],
+          input.row,
+          input.rowId,
         );
       }
-      valueOf = (columnId) => values.get(columnId);
+      valueOf = (columnId) => {
+        const index = activeIndex.get(columnId);
+        return index === undefined ? undefined : values[index];
+      };
     }
 
     // Quick Filter can still read the row when no derivations are active.
@@ -1957,7 +1968,7 @@ class CompiledQueryPlan<TColumns>
 
   /*
    * The ONE filter verdict, parameterized over the value source the same way
-   * `#finalizeMetadata` is: `evaluate` supplies its collected value map, the
+   * `#finalizeMetadata` is: `evaluate` supplies its collected values, the
    * verdict-only path supplies live accessor reads. Predicate semantics live
    * in `compileFilterPredicate` and join semantics in `compileFilterNodes`,
    * both reached through the construction-time `#compiledFilterTree` — no

@@ -115,6 +115,93 @@ describe("compileQuery", () => {
     expect(plan.activeColumnIds).toEqual(["sector", "quantity", "label"]);
   });
 
+  test("evaluates active columns without allocating a Map per row", () => {
+    const column = createColumnHelper<{ value: number }>();
+    const columns = [
+      column.accessor("value", { type: "number", aggregate: "sum" }),
+    ] as const;
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: {
+        filters: [{ columnId: "value", operator: "gte", value: 1 }],
+        rowGroups: [],
+        sort: [{ columnId: "value", direction: "asc" }],
+      },
+    });
+    let allocations = 0;
+    class ObservedMap extends Map<unknown, unknown> {
+      constructor(...args: ConstructorParameters<typeof Map>) {
+        super(...args);
+        allocations += 1;
+      }
+    }
+    vi.stubGlobal("Map", ObservedMap);
+    try {
+      for (let id = 0; id < 10; id += 1) {
+        plan.evaluate({
+          rowId: id,
+          row: { value: id },
+          sourceOrder: id,
+          slot: id,
+        });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(allocations).toBe(0);
+  });
+
+  test("keeps active values local when an accessor evaluates another row", () => {
+    const column = createColumnHelper<{ id: number; name: string }>();
+    const input = (id: number, name: string) => ({
+      rowId: id,
+      row: { id, name },
+      sourceOrder: id,
+      slot: id,
+    });
+    const outer = input(1, "outer");
+    const inner = input(2, "inner");
+    const reads: string[] = [];
+    const columns = [
+      column.accessor(
+        "__proto__",
+        (row) => {
+          reads.push(row.name);
+          return row.name;
+        },
+        { type: "text" },
+      ),
+      column.accessor(
+        "constructor",
+        (row): number => {
+          reads.push(String(row.id));
+          if (row === outer.row) plan.evaluate(inner);
+          return row.id;
+        },
+        { type: "number", aggregate: "sum" },
+      ),
+    ] as const;
+    const plan = compileQuery<typeof columns>({
+      derivations: columns,
+      query: {
+        filters: [
+          { columnId: "__proto__", operator: "equals", value: "outer" },
+        ],
+        rowGroups: [{ columnId: "__proto__" }],
+        sort: [],
+      },
+    });
+
+    const result = plan.evaluate(outer);
+    expect(result.groupPath).toEqual([
+      { columnId: "__proto__", value: "outer" },
+    ]);
+    expect(result.aggregateLeaves[0].allLeaf.value).toBe(1);
+    expect(filterVerdict(plan, outer)).toBe(true);
+    expect(filterVerdict(plan, inner)).toBe(false);
+    expect(reads).toEqual(["outer", "1", "inner", "2"]);
+  });
+
   test("shares frozen empty lists while caching Quick Filter verdicts per row", () => {
     const { columns, calls } = setup();
     const read = vi.fn((_row: object, id: string | number) =>
