@@ -87,6 +87,26 @@ test("subclasses share their own shard without changing the parent prototype", (
   expect([first.get(), parent.get(), second.get()]).toEqual([2, 2, 4]);
 });
 
+test("only older shards need a prototype lookup after rotation", () => {
+  const { Box, storage } = createBox();
+  const older = new Box(0);
+  for (let i = 1; i < 2048; i++) new Box(i);
+  const recent = new Box(2048);
+
+  const lookup = vi.spyOn(Object, "getPrototypeOf");
+  try {
+    expect(older.get()).toBe(0);
+    expect(storage.has(older)).toBe(true);
+    expect(recent.get()).toBe(2048);
+    expect(storage.has(recent)).toBe(true);
+    const receivers = lookup.mock.calls.map(([receiver]) => receiver);
+    expect(receivers).toContain(older);
+    expect(receivers).not.toContain(recent);
+  } finally {
+    lookup.mockRestore();
+  }
+});
+
 test("rotates after 2048 writes and keeps old instances readable", () => {
   const writes = new Map<object, number>();
   class ObservedWeakMap extends WeakMap<object, unknown> {

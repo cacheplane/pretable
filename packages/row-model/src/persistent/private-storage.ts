@@ -25,10 +25,10 @@ export function createPrivateStorage() {
   // (or someone holding their prototype) keep the old table reachable.
   const current = new WeakMap<object, Shard>();
   const tables = new WeakMap<object, WeakMap<object, object>>();
+  // Cache only the newest table so its prototype can still be collected.
+  let newest: WeakMap<object, object> | undefined;
 
   return {
-    // Return this from the constructor of a fieldless wrapper. Only the
-    // original prototype is carried over to the replacement instance.
     create<I extends Stored<object>>(
       instance: I,
       state: I[typeof stateType],
@@ -43,6 +43,7 @@ export function createPrivateStorage() {
         };
         current.set(parent, shard);
         tables.set(shard.prototype, shard.states);
+        newest = shard.states;
       }
       const wrapper = Object.create(shard.prototype);
       shard.states.set(wrapper, state);
@@ -50,13 +51,16 @@ export function createPrivateStorage() {
       return wrapper;
     },
     read<T extends object>(instance: Stored<T>): T {
-      const state = tables.get(Object.getPrototypeOf(instance))?.get(instance);
+      const state =
+        newest?.get(instance) ??
+        tables.get(Object.getPrototypeOf(instance))?.get(instance);
       if (!state) throw new TypeError("Invalid private storage receiver.");
       return state as T;
     },
     has(instance: object) {
       return (
-        tables.get(Object.getPrototypeOf(instance))?.has(instance) ?? false
+        newest?.has(instance) ||
+        (tables.get(Object.getPrototypeOf(instance))?.has(instance) ?? false)
       );
     },
   };
