@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.5
+
+### Patch Changes
+
+- Reduce initialization pauses in large grouped datasets by storing private tree, map, and aggregate state in smaller batches. The published packages still support ES2018 syntax. ([#736](https://github.com/cacheplane/pretable/pull/736))
+
 ## 0.38.4
 
 ### Patch Changes
