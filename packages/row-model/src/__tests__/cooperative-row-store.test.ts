@@ -4,6 +4,7 @@ import type { LocalRowModelInstrumentation } from "../diagnostics";
 import { compileQuery, createColumnHelper } from "../index";
 import { instrumentOrderStatisticTree } from "../persistent/order-statistic-tree";
 import { PackedMap } from "../persistent/packed-map";
+import * as persistentMap from "../persistent/persistent-map";
 import { buildInitialRowStoreCooperatively, buildRowStore } from "../row-store";
 import { createSlotAllocator } from "../slot-allocator";
 import { SLOT_VECTOR_CHUNK, slotVectorGet } from "../slot-vector";
@@ -13,7 +14,10 @@ interface Row {
   score: number;
 }
 
-function fixture(rows: readonly Row[]) {
+function fixture(
+  rows: readonly Row[],
+  rowGroups: { columnId: "score" }[] = [],
+) {
   const getRowId = vi.fn((row: Row) => row.id);
   const score = vi.fn((row: Row) => row.score);
   const columns = [
@@ -24,10 +28,17 @@ function fixture(rows: readonly Row[]) {
     query: {
       filters: [],
       sort: [{ columnId: "score", direction: "asc" }],
-      rowGroups: [],
+      rowGroups,
     },
   });
-  return { rows, getRowId, score, queryPlan, slots: createSlotAllocator() };
+  return {
+    rows,
+    getRowId,
+    score,
+    queryPlan,
+    grouped: rowGroups.length > 0,
+    slots: createSlotAllocator(),
+  };
 }
 
 function finish<T>(build: Generator<string, T>) {
@@ -174,6 +185,32 @@ describe("cooperative initial row store", () => {
       }),
     );
     expect(input.getRowId).not.toHaveBeenCalled();
+  });
+
+  test("grouped validation uses the regular trie before reading group values", () => {
+    const input = fixture(
+      [
+        { id: 1, score: 1 },
+        { id: 1, score: 2 },
+      ],
+      [{ columnId: "score" }],
+    );
+    const maps = vi.spyOn(persistentMap, "createPersistentMap");
+    try {
+      const build = buildInitialRowStoreCooperatively(input);
+      for (let i = 0; i < input.rows.length; i++) {
+        expect(build.next().value).toBe("validating");
+      }
+      expect(input.getRowId).not.toHaveBeenCalled();
+      expect(() => finish(build)).toThrow(
+        expect.objectContaining({ code: "duplicate-row-id", rowId: 1 }),
+      );
+      expect(input.score).not.toHaveBeenCalled();
+      expect(Object.isFrozen(input.rows[0])).toBe(false);
+      expect(maps).toHaveBeenCalledOnce();
+    } finally {
+      maps.mockRestore();
+    }
   });
 
   test.each([

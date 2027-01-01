@@ -261,7 +261,9 @@ export function* buildInitialRowStoreCooperatively<
   TRowId extends PretableRowId,
   TColumns,
 >(
-  input: Omit<BuildRowStoreInput<TRow, TRowId, TColumns>, "previous">,
+  input: Omit<BuildRowStoreInput<TRow, TRowId, TColumns>, "previous"> & {
+    readonly grouped: boolean;
+  },
 ): Generator<
   "validating" | "evaluating",
   Pick<
@@ -284,8 +286,13 @@ export function* buildInitialRowStoreCooperatively<
   const rows = captured.finish();
   const idBuilder = new SlotVectorBuilder<TRowId>(count);
   {
-    // Packed buckets avoid per-ID leaves and whole-set resizes during validation.
-    const seen = createPackedMap<TRowId, true>().asTransient();
+    // Packing saves per-ID leaves on flat builds, but increased frame gaps
+    // during grouped preparation in Chromium.
+    const seen = (
+      input.grouped
+        ? createPersistentMap<TRowId, true>()
+        : createPackedMap<TRowId, true>()
+    ).asTransient();
     for (let i = 0; i < count; i++) {
       const rowId = captureRowId(slotVectorGet(rows, i)!, input.getRowId);
       if (seen.has(rowId)) throw duplicateRowIdError(rowId);
