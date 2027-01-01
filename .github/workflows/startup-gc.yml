@@ -1,0 +1,81 @@
+name: Locate V8 pauses during cooperative startup
+on:
+  push:
+    branches: [blove/verify-gc-cd4c461a3]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/startup-gc.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shape: flat, replica: 1}
+          - {shape: flat, replica: 2}
+          - {shape: flat, replica: 3}
+          - {shape: many, replica: 2}
+          - {shape: shuffled, replica: 2}
+          - {shape: many, replica: 1}
+          - {shape: shuffled, replica: 1}
+    env:
+      SHAPE: ${{ matrix.shape }}
+      REPLICA: ${{ matrix.replica }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = cd4c461a3b134f44aee1efeff2372969a5f71dba
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" 6a7c108b094b26188795054c4285266e60736f97
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          pnpm --filter '@pretable/core...' build
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/core...' build
+      - if: matrix.shape != 'website'
+        run: |
+          set -eo pipefail
+          measure=sum
+          if [ "$SHAPE" = flat ]; then measure=none; fi
+          for pass in 1 2 3 4 5 6; do
+            export PASS=$pass
+            export RESULTS="$GITHUB_WORKSPACE/untraced-$pass"
+            mkdir "$RESULTS"
+            versions="baseline candidate"
+            if [ $((pass % 2)) -eq 0 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              node --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$version" "$measure" 1000000 prepare | sed 's/^PREP_RESULT /UNTRACED_RESULT /'
+            done
+            cmp "$RESULTS/$SHAPE"-{baseline,candidate}-prepared-"$measure"-1000000.txt
+          done
+          for pass in 1 2 3 4; do
+            export PASS=$pass
+            export RESULTS="$GITHUB_WORKSPACE/profiles-$pass"
+            mkdir "$RESULTS"
+            versions="baseline candidate"
+            if [ $((pass % 2)) -eq 0 ]; then versions="candidate baseline"; fi
+            for version in $versions; do
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; fi
+              node --trace-event-categories=v8,disabled-by-default-v8.gc --trace-event-file-pattern="$RESULTS/trace.json" --max-old-space-size=8192 scripts/profile-grouped/node.mjs "$SHAPE" "$version" "$measure" 1000000 prepare
+              python3 scripts/profile-grouped/trace.py "$version"
+            done
+            cmp "$RESULTS/$SHAPE"-{baseline,candidate}-prepared-"$measure"-1000000.txt
+          done
