@@ -1,5 +1,11 @@
 # @pretable/core
 
+## 0.38.6
+
+### Patch Changes
+
+- Reduce temporary allocations when checking row IDs during cooperative initialization of flat datasets and evaluating active columns in local datasets. ([#738](https://github.com/cacheplane/pretable/pull/738))
+
 ## 0.38.5
 
 ### Patch Changes
