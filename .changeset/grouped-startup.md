@@ -2,4 +2,4 @@
 "@pretable/core": patch
 ---
 
-Reduce allocations during local row model startup by sharing immutable group paths and using a temporary bitset to check dense numeric row IDs during cooperative preparation.
+Reduce allocations during grouped row model startup by using a bounded cache to share immutable group paths across rows.
