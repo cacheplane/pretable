@@ -13,12 +13,13 @@ import type {
   ColumnIdOf,
   PretableAggregator,
   PretableDerivationsFor,
+  PretableGroupKey,
   PretableQueryFor,
   PretableRowId,
 } from "./column-types";
 import { lowerCalendarDateAggregate } from "./calendar-date-aggregates";
 import { sameAccessor } from "./direct-accessor";
-import { PretableRowModelError } from "./errors";
+import { isPretableGroupKey, PretableRowModelError } from "./errors";
 import type { AggregateTreeLeaf } from "./persistent/aggregate-tree";
 import { hashKey } from "./persistent/persistent-map";
 import {
@@ -462,6 +463,24 @@ interface CachedEvaluation {
 
 type EvaluationCache = WeakMap<object, CachedEvaluation>;
 const EVALUATION_CACHE_SHARDS = 256;
+const GROUP_PATH_CACHE_LIMIT = 64;
+
+type GroupPath<TColumns> = readonly CompiledGroupKey<TColumns>[];
+
+function matchesGroupPath<TColumns>(
+  path: GroupPath<TColumns>,
+  leaf: unknown,
+  valueOf: (columnId: string) => unknown,
+): boolean {
+  // Map treats signed zeros alike. Metadata must preserve the exact value.
+  const last = path.length - 1;
+  if (!Object.is(path[last].value, leaf)) return false;
+  for (let index = 0; index < last; index += 1) {
+    const key = path[index];
+    if (!Object.is(key.value, valueOf(key.columnId))) return false;
+  }
+  return true;
+}
 
 // Empty paths, sort keys and aggregate lists carry no row or plan state.
 const EMPTY_ROW_LIST: readonly never[] = Object.freeze([]);
@@ -1676,6 +1695,8 @@ class CompiledQueryPlan<TColumns>
   // Filter-only changes adopt this entire store by reference.
   #evaluationCache: EvaluationCache | EvaluationCache[];
   readonly #verdictToken = {};
+  readonly #groupPaths?: Map<PretableGroupKey, GroupPath<TColumns>>;
+  #displacedPath?: GroupPath<TColumns>;
 
   /*
    * The recompile cache compares against the PUBLIC query, not the runtime
@@ -1747,6 +1768,7 @@ class CompiledQueryPlan<TColumns>
       filterAuthority,
       sortAuthority,
     );
+    if (this.#runtimeQuery.rowGroups.length > 0) this.#groupPaths = new Map();
     this.#operation = operation;
     this.#byId = new Map(
       this.#runtimeColumns.map((column) => [column.id, column]),
@@ -1833,17 +1855,7 @@ class CompiledQueryPlan<TColumns>
 
     // Quick Filter can still read the row when no derivations are active.
     const filterPasses = this.#filterVerdict(input, valueOf);
-    const groupPath =
-      this.#runtimeQuery.rowGroups.length === 0
-        ? EMPTY_ROW_LIST
-        : (Object.freeze(
-            this.#runtimeQuery.rowGroups.map((entry) =>
-              Object.freeze({
-                columnId: entry.columnId,
-                value: valueOf(entry.columnId),
-              }),
-            ),
-          ) as readonly CompiledGroupKey<TColumns>[]);
+    const groupPath = this.#groupPath(valueOf);
     return this.#finalizeMetadata(cache, {
       rowId: input.rowId,
       row: input.row,
@@ -1852,6 +1864,50 @@ class CompiledQueryPlan<TColumns>
       groupPath,
       valueOf,
     });
+  }
+
+  #groupPath(valueOf: (columnId: string) => unknown): GroupPath<TColumns> {
+    const paths = this.#groupPaths;
+    if (!paths) return EMPTY_ROW_LIST;
+
+    // Group columns are fixed for this plan. The leaf picks a candidate,
+    // and one displaced path covers alternating parents with the same leaf.
+    const groups = this.#runtimeQuery.rowGroups;
+    const last = groups.length - 1;
+    const leaf = valueOf(groups[last].columnId);
+    const validLeaf = isPretableGroupKey(leaf);
+    const candidate = validLeaf ? paths.get(leaf) : undefined;
+    if (candidate) {
+      if (matchesGroupPath(candidate, leaf, valueOf)) return candidate;
+      const displaced = this.#displacedPath;
+      if (displaced && matchesGroupPath(displaced, leaf, valueOf))
+        return displaced;
+    }
+
+    // Leave invalid keys to the group index for contextual errors. Never
+    // retain an accessor's object (possibly the row itself) in this cache.
+    let validParents = true;
+    const keys = new Array<{ columnId: string; value: unknown }>(groups.length);
+    for (let index = 0; index < last; index += 1) {
+      const columnId = groups[index].columnId;
+      const value = valueOf(columnId);
+      if (!isPretableGroupKey(value)) validParents = false;
+      keys[index] = Object.freeze({ columnId, value });
+    }
+    keys[last] = Object.freeze({
+      columnId: groups[last].columnId,
+      value: leaf,
+    });
+    const path = Object.freeze(keys) as GroupPath<TColumns>;
+    if (validLeaf && validParents) {
+      if (candidate) this.#displacedPath = candidate;
+      else if (paths.size >= GROUP_PATH_CACHE_LIMIT) {
+        paths.clear();
+        this.#displacedPath = undefined;
+      }
+      paths.set(leaf, path);
+    }
+    return path;
   }
 
   /*
