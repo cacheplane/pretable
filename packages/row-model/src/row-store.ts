@@ -4,6 +4,12 @@ import type { LocalRowModelInstrumentation } from "./diagnostics";
 import { PretableRowModelError } from "./errors";
 import type { RowRecord, SourceOrderKey } from "./internal-types";
 import {
+  createMembership,
+  setMembershipBit,
+  testMembershipBit,
+  type MembershipBitset,
+} from "./membership-bitset";
+import {
   createCandidateOrderStatisticTree,
   instrumentOrderStatisticTree,
 } from "./persistent/order-statistic-tree";
@@ -13,6 +19,7 @@ import {
   instrumentPersistentMap,
   type PersistentMap,
 } from "./persistent/persistent-map";
+import type { TransientMap } from "./persistent/transient";
 import {
   inspectRowIntegrity,
   type PretableRowIntegrityDiagnostic,
@@ -286,17 +293,33 @@ export function* buildInitialRowStoreCooperatively<
   const rows = captured.finish();
   const idBuilder = new SlotVectorBuilder<TRowId>(count);
   {
-    // Packing saves per-ID leaves on flat builds, but increased frame gaps
-    // during grouped preparation in Chromium.
-    const seen = (
-      input.grouped
-        ? createPersistentMap<TRowId, true>()
-        : createPackedMap<TRowId, true>()
-    ).asTransient();
+    // Include count for one-based IDs. Keep capacity + 31 within uint32
+    // when createMembership rounds up to whole words.
+    const maxDenseId = Math.min(count, 0xffff_ffff - 32);
+    let dense: MembershipBitset | undefined;
+    let other: TransientMap<TRowId, true> | undefined;
     for (let i = 0; i < count; i++) {
       const rowId = captureRowId(slotVectorGet(rows, i)!, input.getRowId);
-      if (seen.has(rowId)) throw duplicateRowIdError(rowId);
-      seen.set(rowId, true);
+      if (
+        typeof rowId === "number" &&
+        Number.isInteger(rowId) &&
+        rowId >= 0 &&
+        rowId <= maxDenseId
+      ) {
+        dense ??= createMembership(maxDenseId + 1);
+        if (testMembershipBit(dense, rowId)) throw duplicateRowIdError(rowId);
+        setMembershipBit(dense, rowId);
+      } else {
+        // Packing saves per-ID leaves on flat builds, but increased frame
+        // gaps during grouped preparation in Chromium.
+        other ??= (
+          input.grouped
+            ? createPersistentMap<TRowId, true>()
+            : createPackedMap<TRowId, true>()
+        ).asTransient();
+        if (other.has(rowId)) throw duplicateRowIdError(rowId);
+        other.set(rowId, true);
+      }
       idBuilder.write(i, rowId);
       yield "validating";
     }

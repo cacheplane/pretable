@@ -187,11 +187,74 @@ describe("cooperative initial row store", () => {
     expect(input.getRowId).not.toHaveBeenCalled();
   });
 
-  test("grouped validation uses the regular trie before reading group values", () => {
+  describe.each([false, true])("ID validation with grouped=%s", (grouped) => {
+    const groups = grouped ? [{ columnId: "score" } as const] : [];
+
+    test("validates IDs from zero through the row count without a map", () => {
+      const rows = Array.from({ length: 64 }, (_, score) => ({
+        id: score === 63 ? 64 : score,
+        score,
+      }));
+      const input = fixture(rows, groups);
+      const build = buildInitialRowStoreCooperatively(input);
+      const maps = vi.spyOn(persistentMap, "createPersistentMap");
+      const packed = vi.spyOn(PackedMap.prototype, "asTransient");
+      try {
+        // Stop before evaluation builds the permanent row and order indexes.
+        let step = build.next();
+        while (step.value === "validating") step = build.next();
+        expect(step.value).toBe("evaluating");
+        expect(input.getRowId).toHaveBeenCalledTimes(rows.length);
+        expect(maps).not.toHaveBeenCalled();
+        expect(packed).not.toHaveBeenCalled();
+      } finally {
+        maps.mockRestore();
+        packed.mockRestore();
+      }
+    });
+
+    test.each([
+      [-0, 0],
+      [31, 31],
+      [32, 32],
+      [33, 33],
+      [NaN, NaN],
+      ["32", "32"],
+    ])(
+      "rejects duplicate %s in mixed IDs before inspection",
+      (first, duplicate) => {
+        // Exactly 32 rows. ID 32 needs a second word and 33 is out of range.
+        const ids = [
+          first,
+          -1,
+          1.5,
+          "1",
+          2 ** 32 + 1,
+          ...Array.from({ length: 26 }, (_, i) => i + 1),
+          duplicate,
+        ];
+        const input = fixture(
+          ids.map((id, score) => ({ id, score })),
+          groups,
+        );
+        expect(() => finish(buildInitialRowStoreCooperatively(input))).toThrow(
+          expect.objectContaining({
+            code: "duplicate-row-id",
+            rowId: duplicate,
+          }),
+        );
+        expect(input.getRowId).toHaveBeenCalledTimes(ids.length);
+        expect(input.score).not.toHaveBeenCalled();
+        expect(Object.isFrozen(input.rows[0])).toBe(false);
+      },
+    );
+  });
+
+  test("grouped validation uses the regular trie for strings before reading group values", () => {
     const input = fixture(
       [
-        { id: 1, score: 1 },
-        { id: 1, score: 2 },
+        { id: "1", score: 1 },
+        { id: "1", score: 2 },
       ],
       [{ columnId: "score" }],
     );
@@ -203,7 +266,7 @@ describe("cooperative initial row store", () => {
       }
       expect(input.getRowId).not.toHaveBeenCalled();
       expect(() => finish(build)).toThrow(
-        expect.objectContaining({ code: "duplicate-row-id", rowId: 1 }),
+        expect.objectContaining({ code: "duplicate-row-id", rowId: "1" }),
       );
       expect(input.score).not.toHaveBeenCalled();
       expect(Object.isFrozen(input.rows[0])).toBe(false);
@@ -214,9 +277,9 @@ describe("cooperative initial row store", () => {
   });
 
   test.each([
-    [1, 1],
+    [-1, -1],
     [NaN, NaN],
-    [-0, 0],
+    [1e9, 1e9],
   ])(
     "packed validation rejects %s and %s as duplicates after a bucket split",
     (first, duplicate) => {
