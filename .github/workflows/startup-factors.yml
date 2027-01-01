@@ -1,0 +1,72 @@
+name: Compare grouped startup configurations
+on:
+  push:
+    branches: [blove/verify-factors-cd4c461a3]
+    paths:
+      ["scripts/profile-grouped/**", ".github/workflows/startup-factors.yml"]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shape: many, replica: 2}
+          - {shape: many, replica: 1}
+          - {shape: many, replica: 3}
+    env:
+      SHAPE: ${{ matrix.shape }}
+      REPLICA: ${{ matrix.replica }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - run: |
+          test "$(git rev-parse HEAD^)" = cd4c461a3b134f44aee1efeff2372969a5f71dba
+          git diff --exit-code HEAD^ HEAD -- packages
+          git worktree add --detach "$RUNNER_TEMP/previous" 6a7c108b094b26188795054c4285266e60736f97
+          cp -R scripts/profile-grouped "$RUNNER_TEMP/previous/scripts/"
+          lscpu | grep 'Model name'
+          free -h
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          pnpm --filter '@pretable/react...' build
+          cp packages/core/dist/index.mjs "$RUNNER_TEMP/both.mjs"
+          git show 6a7c108b094b26188795054c4285266e60736f97:packages/row-model/src/row-store.ts >packages/row-model/src/row-store.ts
+          pnpm --filter '@pretable/react...' build
+          cp packages/core/dist/index.mjs "$RUNNER_TEMP/paths.mjs"
+          git show HEAD:packages/row-model/src/row-store.ts >packages/row-model/src/row-store.ts
+          git show 6a7c108b094b26188795054c4285266e60736f97:packages/row-model/src/compiled-query.ts >packages/row-model/src/compiled-query.ts
+          pnpm --filter '@pretable/react...' build
+          cp packages/core/dist/index.mjs "$RUNNER_TEMP/bits.mjs"
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm --filter '@pretable/react...' build
+      - if: matrix.shape == 'many'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.shape == 'many'
+        run: |
+          orders=("baseline both paths bits" "paths baseline bits both" "both bits baseline paths" "bits paths both baseline")
+          for pass in 1 2 3 4 5 6; do
+            export PASS=$pass
+            versions="${orders[$(((pass-1)%4))]}"
+            for version in $versions; do
+              export VERSION=$version
+              cd "$GITHUB_WORKSPACE"
+              if [ "$version" = baseline ]; then cd "$RUNNER_TEMP/previous"; else cp "$RUNNER_TEMP/$version.mjs" packages/core/dist/index.mjs; fi
+              if [ "$pass" -lt 5 ]; then
+                node scripts/profile-grouped/browser.mjs "$SHAPE" model 1000000 prepare
+              else
+                node scripts/profile-grouped/trace/browser.mjs "$SHAPE" model 1000000 prepare
+              fi
+            done
+          done
